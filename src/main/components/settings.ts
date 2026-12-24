@@ -1,12 +1,12 @@
-// 组件设置(ComponentSettings)：从配置文件和预装列表读出来并收窄、按清单给出各组件的设置值、把主窗口的改动并进去、
-// 打开一个组件依赖的组件、卸载组件后清除其设置、按装着的组合包规整分组。
+// 组件设置(ComponentSettings)：从配置文件读出来并收窄、按清单给出各组件的设置值、把主窗口的改动并进去、打开一个组件依赖的组件、
+// 卸载组件后清除其设置、按装着的组件和组合包规整分组树；预装列表的读取。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultConfig, everyServices, isProviderOf, needsOf, ownerKey, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { ComponentPatch, ComponentSettings, GroupItem, MarketSettings, PackInfo } from '../../shared/public/components.ts';
 import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
-import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
+import { GROUP_DEPTH, idsIn, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
 import { DEFAULT_MARKET } from '../../shared/types.ts';
 import { isObject, ownValue } from '../../shared/util.ts';
 import { isSession, type Installed } from './package.ts';
@@ -18,17 +18,17 @@ const ALL_USED = '该服务的提供者全部都用，不需选用';   // 选用
 // secret 类型的设置项
 export type SecretDef = Extract<SettingDef, { type: 'secret' }>;
 
-// 配置文件里的组件设置：缺的项用默认值，格式无效的项予以舍弃；没有 groups 时用预装列表(preinstalledDir 下)的分组
-export function readComponents(raw: unknown, preinstalledDir: string): ComponentSettings {
+// 配置文件里的组件设置：缺的项用默认值，格式无效的项予以舍弃。没有 groups 时(首次启动)分组树为空，由 ComponentManager.start 填入
+export function readComponents(raw: unknown): ComponentSettings {
   const o = isObject(raw) ? raw : {};
   const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   const entries = (v: unknown): [string, unknown][] => (isObject(v) ? Object.entries(v) : []);
   return {
-    order: ids(o['order']), off: ids(o['off']),
+    off: ids(o['off']),
     config: Object.fromEntries(entries(o['config']).filter((e): e is [string, Record<string, unknown>] => isObject(e[1]))),
     chosen: Object.fromEntries(entries(o['chosen']).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== '')),
     dev: ids(o['dev']), devMode: o['devMode'] === true,
-    groups: o['groups'] === undefined ? readPreinstalled(preinstalledDir).groups : readGroups(o['groups']), folded: ids(o['folded']),
+    groups: readGroups(o['groups']), folded: ids(o['folded']),
     names: Object.fromEntries(entries(o['names']).filter((e): e is [string, string] => typeof e[1] === 'string')),
     market: readMarket(o['market']),
   };
@@ -95,6 +95,13 @@ export function readGroups(v: unknown): GroupItem[] {
   return read(v, 1);
 }
 
+// 把 ids 里分组树未列出的组件依次补在顶层最后；均已列出时返回原 groups
+export function withIds(groups: GroupItem[], ids: readonly string[]): GroupItem[] {
+  const listed = new Set(idsIn(groups));
+  const missing = ids.filter(id => !listed.has(id));
+  return missing.length ? [...groups, ...missing] : groups;
+}
+
 // 分组树里组合包的位置以领头的组件为准：包里别的组件紧跟在它后面、按包里的顺序；它不在树里时别的也都不在。
 // 无需调整时返回原 groups
 export function packedGroups(groups: GroupItem[], packs: readonly PackInfo[]): GroupItem[] {
@@ -118,20 +125,11 @@ export function secretKey(id: string, d: SecretDef): [string, string] {
   return d.share ? [`share:${d.share}`, 'value'] : [id, d.key];
 }
 
-// 按设置里的顺序排；未列入顺序的排在末尾，按 id 排
-export function sortByOrder<T extends { manifest: Manifest }>(list: readonly T[], order: readonly string[]): T[] {
-  // id → 在顺序里第一次出现的位置
-  const at = new Map<string, number>();
-  order.forEach((id, i) => { if (!at.has(id)) at.set(id, i); });
+// 按组件顺序排：分组树从上到下的次序；树里未列出的排在末尾，按 id 排
+export function sortByTree<T extends { manifest: Manifest }>(list: readonly T[], groups: readonly GroupItem[]): T[] {
+  const at = new Map(idsIn(groups).map((id, i) => [id, i]));
   const rank = (id: string): number => at.get(id) ?? Number.MAX_SAFE_INTEGER;
   return [...list].sort((a, b) => rank(a.manifest.id) - rank(b.manifest.id) || a.manifest.id.localeCompare(b.manifest.id));
-}
-
-// 全部组件的顺序：设置里的顺序，其后追加未列入顺序的组件
-function withAll(order: readonly string[], all: readonly Installed[]): string[] {
-  const out = [...order];
-  for (const c of sortByOrder(all, order)) if (!out.includes(c.manifest.id)) out.push(c.manifest.id);
-  return out;
 }
 
 // 组件的设置：默认值上叠保存的值(只认清单里有的非 secret 项)；provider 设置项的值不存在这里，
@@ -231,14 +229,14 @@ export function dependencyOwner(patch: ComponentPatch, all: readonly Installed[]
   }
 }
 
-// 卸载多个组件后的设置：移除它们的设置、顺序、开关和选用它们的记录
+// 卸载多个组件后的设置：移除它们的设置、开关和选用它们的记录；分组树里的位置保留，再次安装时位于原处
 export function withoutComponents(s: ComponentSettings, ids: readonly string[]): ComponentSettings {
   const gone = new Set(ids);
   return {
     ...s,
     config: Object.fromEntries(Object.entries(s.config).filter(([owner]) => !gone.has(owner))),
     chosen: Object.fromEntries(Object.entries(s.chosen).filter(([, chosen]) => !gone.has(chosen))),
-    order: s.order.filter(x => !gone.has(x)), off: s.off.filter(x => !gone.has(x)),
+    off: s.off.filter(x => !gone.has(x)),
   };
 }
 
@@ -270,11 +268,6 @@ export function parsePatch(raw: unknown): ComponentPatch {
   };
   switch (o['kind']) {
     case 'on': return { kind: 'on', id: str('id'), on: bool('on') };
-    case 'order': {
-      const ids = o['ids'];
-      if (!Array.isArray(ids) || !ids.every((x): x is string => typeof x === 'string')) throw bad();
-      return { kind: 'order', ids };
-    }
     case 'configs': {
       const values = o['values'];
       if (!isObject(values)) throw bad();
@@ -325,14 +318,6 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       const ids = all.filter(x => singleKey(x.manifest, single) === patch.key).map(x => x.manifest.id);
       if (!ids.length) throw new Error('没有这一类组件');
       return { ...s, chosen: chosenWith(s, patch.key, ''), off: [...s.off.filter(x => !ids.includes(x)), ...ids] };
-    }
-    case 'order': {
-      // 同类组件的新顺序：按顺序填进这些组件在总顺序里占的位置
-      const ids = patch.ids.filter(id => all.some(x => x.manifest.id === id));
-      const set = new Set(ids);
-      const order = withAll(s.order, all);
-      let i = 0;
-      return { ...s, order: order.map(x => (set.has(x) ? ids[i++]! : x)) };
     }
     case 'configs': {
       // 选用组件的设置项(provider)：值要是能选的组件(见 isPick)的 id，空 = 不选；该值登记为对应服务选用的提供者，不存在组件的设置里

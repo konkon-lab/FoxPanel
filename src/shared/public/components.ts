@@ -3,10 +3,8 @@
 import type { Text } from './base.ts';
 import type { ComponentForm, ConfigSection, Manifest, SettingDef } from './manifest.ts';
 
-// 组件：顺序(按安装先后，可调整)、已停用的组件、各组件的设置、开发者模式加载的文件夹、
-// 自建分组、折叠的分组、改过的显示名、组件市场
+// 组件：已停用的组件、各组件的设置、开发者模式加载的文件夹、分组树、折叠的分组、改过的显示名、组件市场
 export interface ComponentSettings {
-  order: string[];
   off: string[];
   config: Record<string, Record<string, unknown>>;
   // 选用记录：键 → 选用的组件 id。键是服务名(选用的提供者)、「skin:」(皮肤)、「slot:<插槽名>」(单选插槽的部件)、
@@ -14,7 +12,7 @@ export interface ComponentSettings {
   chosen: Record<string, string>;
   dev: string[];
   devMode: boolean;
-  groups: GroupItem[];              // 组件树顶层的各项；哪里都没列的组件排在顶层最后
+  groups: GroupItem[];              // 组件树顶层的各项，装着的组件均列在树里；从上到下的次序即组件顺序
   folded: string[];               // 默认折叠的分组 key(u:分组 id)
   names: Record<string, string>;    // 组件 id → 显示名
   market: MarketSettings;
@@ -209,7 +207,6 @@ export type InstallResult = ComponentResult | { ok: false; unusable: UnusablePac
 // 主窗口对组件的改动
 export type ComponentPatch =
   | { kind: 'on'; id: string; on: boolean }
-  | { kind: 'order'; ids: string[] }                              // 同类组件的新顺序
   | { kind: 'configs'; id: string; values: Record<string, unknown> }   // 保存一项或几项设置
   | { kind: 'choose'; key: string; id: string }                   // 选用一个组件并启用它：key 为选用记录中的键；id 为空串 = 移除这个键的记录
   | { kind: 'devMode'; on: boolean }

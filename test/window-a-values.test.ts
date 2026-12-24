@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clone, dropsAfter, moveNear, readTag, same, writeSecret } from '../components/window-components/src/values.ts';
+import { clone, dropsAfter, readTag, same, writeSecret } from '../components/window-components/src/values.ts';
 import { hasProtected, isProtected } from '../components/_shared/window/protect.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 
@@ -41,16 +41,6 @@ test('dropsAfter：往下拖落在目标后面，往上拖或不在这个列表�
   assert.equal(dropsAfter(list, 'd', 'b'), false);
   assert.equal(dropsAfter(list, 'x', 'b'), false);
   assert.equal(dropsAfter(list, 'b', 'b'), false);
-});
-
-test('moveNear：挪到目标旁边，其余顺序不变', () => {
-  const list = ['a', 'b', 'c', 'd'];
-  assert.deepEqual(moveNear(list, 'a', 'c'), ['b', 'c', 'a', 'd']);
-  assert.deepEqual(moveNear(list, 'a', 'd'), ['b', 'c', 'd', 'a']);
-  assert.deepEqual(moveNear(list, 'd', 'b'), ['a', 'd', 'b', 'c']);
-  assert.deepEqual(moveNear(list, 'd', 'a'), ['d', 'a', 'b', 'c']);
-  assert.deepEqual(moveNear(list, 'b', 'c'), ['a', 'c', 'b', 'd']);
-  assert.deepEqual(list, ['a', 'b', 'c', 'd']);
 });
 
 test('readTag：文字忽略首尾空白，数字要读得出并在范围内', () => {

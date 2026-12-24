@@ -83,7 +83,7 @@ test('扫描：开发文件夹里的主窗口外壳不适用于当前程序时�
   store.scan([work], { [pkg]: '1.0.0' });
   assert.deepEqual(store.unusable.map(u => [u.folder, u.version, u.ids, u.reason]), [[work, '2.0.0', ['test.shell'], { kind: 'appOld', needs: '0.6.0-beta.1' }]]);
   assert.deepEqual([store.get('test.shell')?.manifest.version, store.get('test.shell')?.source], ['1.0.0', { kind: 'npm', name: pkg }]);
-  const settings: ComponentSettings = { ...EMPTY, order: ['test.shell'] };
+  const settings: ComponentSettings = { ...EMPTY, groups: ['test.shell'] };
   assert.deepEqual(windowComponents(store, settings).map(c => c.id), ['test.shell']);
   // 适用的程序版本运行同样的文件夹：加载开发文件夹里的一份
   const next = new ComponentStore({ version: '0.6.0', project, preinstalled: path.join(root, 'pre'), log: () => undefined });

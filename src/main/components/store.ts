@@ -5,8 +5,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isGroup, rewrite } from '../../shared/groups.ts';
 import { everyServices } from '../../shared/manifest.ts';
-import type { PackInfo, UnusablePackage } from '../../shared/public/components.ts';
+import type { GroupItem, PackInfo, UnusablePackage } from '../../shared/public/components.ts';
 import type { Log } from '../logs.ts';
 import { insideDir } from '../paths.ts';
 import {
@@ -102,6 +103,11 @@ export class ComponentStore {
   // 预装组件的 id(按默认顺序)
   preinstalledIds(): string[] {
     return readPreinstalled(this.deps.preinstalled).ids;
+  }
+
+  // 预装列表的分组树，只含装着的组件
+  preinstalledGroups(): GroupItem[] {
+    return rewrite(readPreinstalled(this.deps.preinstalled).groups, list => list.filter(it => isGroup(it) || this.byId.has(it)));
   }
 
   // 扫描各来源，按优先级从低到高读取：组件目录里的文件夹、npm 包、预装的构建产物(从源码运行时)、开发文件夹、

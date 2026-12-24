@@ -13,7 +13,7 @@ import type { XrFragment } from '../../shared/xr-thread.ts';
 import { insideDir } from '../paths.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
-import { secretKey, sortByOrder } from './settings.ts';
+import { secretKey, sortByTree } from './settings.ts';
 
 // 一个 secret 设置项：设置的 key 和它在 SecretStore 里的位置
 export interface SecretRef {
@@ -75,10 +75,10 @@ function partOf(m: Manifest, a: Active, defs: readonly SettingDef[]): SettingsPa
   return { config: Object.fromEntries(defs.flatMap(d => (d.type === 'secret' ? [] : [[d.key, all[d.key]]]))), secrets: secretsOf(m.id, defs) };
 }
 
-// 应用信息里的组件一栏：装着的全部组件，按设置顺序
+// 应用信息里的组件一栏：装着的全部组件，按组件顺序
 export function appComponents(a: Active): AppInfo['components'] {
   const s = a.settings;
-  return sortByOrder(a.all, s.order).map(({ dir, manifest: m }) => ({
+  return sortByTree(a.all, s.groups).map(({ dir, manifest: m }) => ({
     id: m.id, name: m.name, dir, manifest: m, on: !s.off.includes(m.id), active: a.has(m.id),
     serves: providesOf(m).filter(name => a.effective(name).some(c => c.manifest.id === m.id)),
   }));
@@ -186,6 +186,6 @@ export const windowComponents = (a: Active): CodeComponent[] =>
 
 // 装着的组件(不管开关，含只在这次运行加载的)里带动作声明(包里有 vr/actions.json)的，按组件顺序；VR 运行时据此合成动作清单
 export const xrFragments = (a: Active): XrFragment[] =>
-  inOrder(a.loaded, a.settings.order)
+  inOrder(a.loaded, a.settings.groups)
     .filter(c => fs.existsSync(path.join(c.dir, XR_ACTIONS)))
     .map(c => ({ component: c.manifest.id, dir: c.dir }));

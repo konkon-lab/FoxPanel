@@ -22,9 +22,10 @@ const picking = (name: string): Record<string, unknown> =>
 const idsOf = (list: readonly Installed[]): string[] => list.map(c => c.manifest.id);
 const used = (loaded: readonly Installed[], s: ComponentSettings): string[] => idsOf(new Active(loaded, s).list);
 
-test('排序：按设置里的顺序，没列的按 id 排在后面，只在这次运行加载的排在最前', () => {
-  const list = [installed('a.two', part('sidepage')), installed('a.one', part('sidepage')), extraOf('dev.x', part('sidepage')), installed('a.three', part('sidepage'))];
-  assert.deepEqual(idsOf(inOrder(list, ['a.three', 'dev.x'])), ['dev.x', 'a.three', 'a.one', 'a.two']);
+test('组件顺序：按分组树从上到下，没列的按 id 排在后面，只在这次运行加载的排在最前', () => {
+  const list = [installed('a.two', part('sidepage')), installed('a.one', part('sidepage')), extraOf('dev.x', part('sidepage')), installed('a.three', part('sidepage')), installed('a.four', part('sidepage'))];
+  const inner = { id: 'in', name: '里', items: ['a.four'] };
+  assert.deepEqual(idsOf(inOrder(list, [{ id: 'g', name: '组', items: [inner, 'a.three'] }, 'dev.x'])), ['dev.x', 'a.four', 'a.three', 'a.one', 'a.two']);
 });
 
 test('开关和顺序：关掉的不加载；单选插槽的部件有选用记录时只算记录里的那个，没有记录时仅当启用的恰为一个时才计入；可同时启用多块面板', () => {
@@ -35,7 +36,7 @@ test('开关和顺序：关掉的不加载；单选插槽的部件有选用记�
   ];
   const ids = (x: ComponentSettings): string[] => used(loaded, x);
   const rest = ['yanuo.quick', 'yanuo.numpad', 'yanuo.kb-b', 'yanuo.kb-a'];
-  const s = { ...EMPTY, order: ['yanuo.cand-b', 'yanuo.cand-a', ...rest] };
+  const s = { ...EMPTY, groups: ['yanuo.cand-b', 'yanuo.cand-a', ...rest] };
   // 两个都开着、没有选用记录：都不在用；侧栏页的插槽不是单选的，两个都在用
   assert.deepEqual(ids(s), rest);
   // 启用的恰为一个：即为该组件，排序靠后亦然
@@ -81,17 +82,17 @@ test('必需的服务没有在用的提供者：逐层依赖它的组件均不�
   assert.deepEqual([a.get('a.cloud')?.manifest.id, a.get('a.none')], ['a.cloud', undefined]);
 });
 
-test('远程服务的提供者：开着的组件里清单 provides 有这个名字的，按设置顺序；关着的、要的服务没开的不算', () => {
+test('远程服务的提供者：开着的组件里清单 provides 有这个名字的，按组件顺序；关着的、要的服务没开的不算', () => {
   const loaded = [
     installed('a.vr', service(['panels'])), installed('b.desk', service(['panels', 'desk'])),
     installed('c.needy', service(['panels'], { requires: { cloud: {} } })), installed('d.side', part('sidepage')),
   ];
   const providers = (name: string, s: ComponentSettings): string[] => new Active(loaded, s).providers(name);
-  let s: ComponentSettings = { ...EMPTY, order: ['a.vr', 'b.desk', 'c.needy', 'd.side'] };
+  let s: ComponentSettings = { ...EMPTY, groups: ['a.vr', 'b.desk', 'c.needy', 'd.side'] };
   assert.deepEqual(providers('panels', s), ['a.vr', 'b.desk']);
   assert.deepEqual([providers('desk', s), providers('cloud', s), providers('d.side', s)], [['b.desk'], [], []]);
   // 顺序变化时随之变化；排在首位的停用后，其后一个排在首位
-  s = { ...s, order: ['b.desk', 'a.vr', 'c.needy', 'd.side'] };
+  s = { ...s, groups: ['b.desk', 'a.vr', 'c.needy', 'd.side'] };
   assert.deepEqual(providers('panels', s), ['b.desk', 'a.vr']);
   s = { ...s, off: ['b.desk'] };
   assert.deepEqual([providers('panels', s), providers('desk', s)], [['a.vr'], []]);

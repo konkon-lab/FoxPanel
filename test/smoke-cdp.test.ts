@@ -17,7 +17,7 @@ import {
   stepLines, summary, wristPoses,
 } from '../scripts/smoke.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
-import { sortByOrder } from '../src/main/components/settings.ts';
+import { sortByTree } from '../src/main/components/settings.ts';
 import type { LogEntry } from '../src/shared/public/base.ts';
 import { configOf } from './component-config.ts';
 import { displaySettings } from './display-settings.ts';
@@ -363,10 +363,10 @@ test('检查用的面板组件：三块均为合格的面板清单，仅一块�
   assert.deepEqual(seeds.map(seed => seed.id), manifests.map(m => m.id));
   // 页面是一个默认导出插件的模块，名字是组件 id
   for (const seed of seeds) assert.match(seed.page, new RegExp(`^export default \\{\\n  name: '${seed.id}',`));
-  // 未列入设置顺序的组件按 id 排序：同时显示上限为 4 时，键盘之后依次为检查面板、时钟、第一块填充面板，第二块填充面板排在上限之后
+  // 分组树未列出的组件按 id 排在最后：同时显示上限为 4 时，键盘之后依次为检查面板、时钟、第一块填充面板，第二块填充面板排在上限之后
   const clock = parseManifest({ id: 'yanuo.panel-clock', name: 'Clock', version: '1.0.0', author: 'a', license: 'MIT', panel: { page: 'panel.js', width: 480, height: 200 } });
   if (!clock.ok) assert.fail(clock.errors.join('；'));
-  const sorted = sortByOrder([clock.manifest, ...manifests].reverse().map(manifest => ({ manifest })), []);
+  const sorted = sortByTree([clock.manifest, ...manifests].reverse().map(manifest => ({ manifest })), []);
   assert.deepEqual(sorted.map(c => c.manifest.id), ['smoke.probe', 'yanuo.panel-clock', 'zsmoke.fill-a', 'zsmoke.fill-b']);
 });
 

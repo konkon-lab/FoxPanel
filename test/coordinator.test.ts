@@ -1,8 +1,6 @@
 // 核心各部分之间的协调(src/main/coordinator.ts)：组件在内存里由清单直接得出，各部分均为假对象，调用依次记进 calls。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import os from 'node:os';
 import { Active } from '../src/main/components/active.ts';
 import type { HostsComponent } from '../src/main/components/hosts.ts';
 import { Coordinator, type CoordinatorDeps } from '../src/main/coordinator.ts';
@@ -33,13 +31,13 @@ interface Rig {
 function rig(over: Partial<CoordinatorDeps> = {}): Rig {
   const calls: unknown[][] = [];
   const note = (name: string) => (...args: unknown[]): void => { calls.push([name, ...args]); };
-  const settings = readSettings({ language: 'en' }, path.join(os.tmpdir(), 'foxpanel-coordinator-none'));
+  const settings = readSettings({ language: 'en' });
   const state: Rig['state'] = { stopped: false, media: true, window: true, system: 'ko-KR' };
   const secrets: Rig['secrets'] = [];
   const coordinator = new Coordinator({
     config: { value: settings },
     components: {
-      active: new Active(LOADED, { ...EMPTY, order: LOADED.map(c => c.manifest.id) }),
+      active: new Active(LOADED, { ...EMPTY, groups: LOADED.map(c => c.manifest.id) }),
       mainComponents: () => new Promise(resolve => { secrets.push(resolve); }),
     },
     senders: { add: note('add'), addPanel: note('addPanel'), addCanvas: note('addCanvas'), remove: note('remove') },

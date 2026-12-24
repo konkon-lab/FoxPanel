@@ -115,7 +115,7 @@ test('键盘面板里的组件：没有页面代码的布局把数据交给按�
 
 test('预装组件的面板：只有键盘一块，根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分，可访问 keyboard 和输入法清单中声明的远程服务', t => {
   const store = install(t);
-  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
+  const on: ComponentSettings = { ...EMPTY, groups: [...preinstalled.keys()], off: offAtInstall };
   const infos = panelInfos(store, on);
   assert.deepEqual(infos.map(p => p.id), [KEYBOARD_PANEL]);
   const info = infos[0];
@@ -162,7 +162,7 @@ test('预装组件的面板：启用手柄输入后多一块它的面板，页�
   const KEYS = 'yanuo.layout-t9';
   const LANG = 'yanuo.lang-t9';
   const store = install(t);
-  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall.filter(id => id !== PAD) };
+  const on: ComponentSettings = { ...EMPTY, groups: [...preinstalled.keys()], off: offAtInstall.filter(id => id !== PAD) };
   const plan = panelPlans(store, on).find(p => p.id === PAD) ?? assert.fail('没有手柄输入面板的计划');
   // 九宫格键盘是键盘面板的部件：不加载进手柄输入的页面，它要的按键渲染同样不加载
   assert.deepEqual([plan.parts, plan.services.map(c => c.id)], [{}, [IME]]);
@@ -176,7 +176,7 @@ test('预装组件的面板：启用手柄输入后多一块它的面板，页�
 
 test('预装组件的面板：停用输入法后键盘面板仍存在，插槽中仅保留不使用 kb 的部件，不含服务，无法访问 keyboard', t => {
   const store = install(t);
-  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
+  const on: ComponentSettings = { ...EMPTY, groups: [...preinstalled.keys()], off: offAtInstall };
   const off: ComponentSettings = { ...on, off: [...offAtInstall, IME] };
   const plan = panelPlans(store, off)[0] ?? assert.fail('没有键盘面板的计划');
   assert.equal(plan.id, KEYBOARD_PANEL);

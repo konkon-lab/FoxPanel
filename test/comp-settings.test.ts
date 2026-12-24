@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyPatch, parsePatch, readGroups, sortByOrder } from '../src/main/components/settings.ts';
+import { applyPatch, parsePatch, readGroups, sortByTree, withIds } from '../src/main/components/settings.ts';
 import { groupsIn, heightOf, idsIn } from '../src/shared/groups.ts';
 import type { ComponentPatch } from '../src/shared/public/components.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
@@ -38,7 +38,6 @@ test('改动收窄：合格的原样通过，多余字段予以舍弃；groups�
   const ok: ComponentPatch[] = [
     { kind: 'on', id: 'a.b', on: false },
     { kind: 'choose', key: 'skin:', id: 'a.b' },
-    { kind: 'order', ids: ['a.b', 'c.d'] },
     { kind: 'configs', id: 'a.b', values: { n: 1, list: [1] } },
     { kind: 'devMode', on: true },
     { kind: 'market', market: { registry: 'https://example.com', scripts: true } },
@@ -58,7 +57,7 @@ test('改动收窄：不是对象、kind 不认识、字段类型不对的都拒
   const bad: unknown[] = [
     undefined, null, 'on', [], {}, { kind: 'x' }, { kind: 'config', id: 'a.b', key: 'n', value: 1 },
     { kind: 'on', id: 'a.b' }, { kind: 'on', id: 'a.b', on: 1 }, { kind: 'on', id: 5, on: true },
-    { kind: 'choose', id: 'a.b' }, { kind: 'choose', key: 'skin:' }, { kind: 'order', ids: 'a.b' }, { kind: 'order', ids: ['a.b', 1] },
+    { kind: 'choose', id: 'a.b' }, { kind: 'choose', key: 'skin:' },
     { kind: 'configs', id: 'a.b' }, { kind: 'configs', id: 'a.b', values: [1] },
     { kind: 'devMode', on: 1 }, { kind: 'devMode' },
     { kind: 'market' }, { kind: 'market', market: 'https://example.com' }, { kind: 'market', market: { registry: 'https://example.com' } },
@@ -75,8 +74,14 @@ test('归并改动：运行时遇到不认识的 kind 抛出异常，不返回 u
   assert.throws(() => applyPatch(EMPTY, raw, []), /无法识别的改动/);
 });
 
-test('按顺序排：顺序里重复的 id 按第一次出现的位置，没排进顺序的放最后按 id 排', () => {
+test('组件顺序：分组树从上到下的次序，没装的组件不占位置，树里未列出的放最后按 id 排', () => {
   const item = (id: string): { manifest: Manifest } => ({ manifest: { id } as Manifest });
-  const sorted = sortByOrder(['z.z', 'a.a', 'b.b', 'c.c'].map(item), ['c.c', 'b.b', 'c.c', 'x.x']);
-  assert.deepEqual(sorted.map(x => x.manifest.id), ['c.c', 'b.b', 'a.a', 'z.z']);
+  const sorted = sortByTree(['z.z', 'a.a', 'b.b', 'c.c', 'd.d'].map(item), [{ id: 'g', name: '组', items: ['c.c', 'x.x', 'd.d'] }, 'b.b']);
+  assert.deepEqual(sorted.map(x => x.manifest.id), ['c.c', 'd.d', 'b.b', 'a.a', 'z.z']);
+});
+
+test('补进分组树：未列出的组件依次排在顶层最后，均已列出时返回原来的树', () => {
+  const tree = ['c.c', { id: 'g', name: '组', items: ['a.a'] }];
+  assert.deepEqual(withIds(tree, ['z.z', 'a.a', 'b.b']), [...tree, 'z.z', 'b.b']);
+  assert.equal(withIds(tree, ['a.a', 'c.c']), tree);
 });

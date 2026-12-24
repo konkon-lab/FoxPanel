@@ -39,7 +39,7 @@ interface Rig {
 function rig(over: Partial<CoreIpcDeps> = {}): Rig {
   const calls: unknown[][] = [];
   const note = (name: string) => (...args: unknown[]): void => { calls.push([name, ...args]); };
-  let settings = readSettings({}, path.join(os.tmpdir(), 'foxpanel-core-ipc-none'));
+  let settings = readSettings({});
   registerCoreIpc(ipc, {
     config: {
       get value() { return settings; },

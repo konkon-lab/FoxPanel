@@ -71,7 +71,7 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
   assert.deepEqual(s.unusable, []);
   assert.equal(s.resolve('test.tts', 'page.js'), path.join(moduleDir(r.dir, PACK), 'tts', 'page.js'));
   assert.equal(s.resolve('test.tts', '../main/page.js'), null);
-  const rows = rowsOf(s, { ...EMPTY, order: IDS }, () => false);
+  const rows = rowsOf(s, { ...EMPTY, groups: IDS }, () => false);
   assert.deepEqual(rows.map(x => [x.id, x.pack, x.npm]), [...IDS.map(id => [id, PACK, PACK]), ['test.solo', undefined, 'foxpanel-component-solo']]);
   // 没写主组件
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
@@ -294,12 +294,12 @@ test('分组规整：组合包内其余组件紧随领头组件之后、按包�
   assert.equal(packedGroups(plain, [pack(['p.a'])]), plain);
 });
 
-test('卸载若干组件后的设置：一并删除其设置、顺序、开关及选用记录，保留分组和显示名', () => {
+test('卸载若干组件后的设置：一并删除其设置、开关及选用记录，保留分组和显示名', () => {
   const s: ComponentSettings = {
-    ...EMPTY, order: ['p.a', 'x.1', 'p.b'], off: ['p.b', 'x.1'], config: { 'p.a': { n: 1 }, 'x.1': { n: 2 } },
+    ...EMPTY, off: ['p.b', 'x.1'], config: { 'p.a': { n: 1 }, 'x.1': { n: 2 } },
     chosen: { tts: 'p.a', asr: 'p.b', mt: 'x.1' }, groups: [group('g', ['p.a', 'p.b'])], names: { 'p.a': 'A' },
   };
-  assert.deepEqual(withoutComponents(s, ['p.a', 'p.b']), { ...s, order: ['x.1'], off: ['x.1'], config: { 'x.1': { n: 2 } }, chosen: { mt: 'x.1' } });
+  assert.deepEqual(withoutComponents(s, ['p.a', 'p.b']), { ...s, off: ['x.1'], config: { 'x.1': { n: 2 } }, chosen: { mt: 'x.1' } });
   assert.deepEqual(withoutComponents(s, []), s);
 });
 
@@ -312,19 +312,20 @@ const json = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSy
 const deps = (dir: string): unknown => json(path.join(dir, 'package.json'))['dependencies'];
 const record = (dir: string): unknown => json(path.join(dir, 'preinstalled-versions.json'));
 
-test('预装的组合包：整个文件夹安装为一个包并记录一项，返回其中全部组件(按默认顺序)；升级版本时更新，用户已卸载的不重新安装', t => {
+test('预装的组合包：整个文件夹安装为一个包并记录一项，返回其中新安装的组件(按默认顺序)；升级版本时更新，用户已卸载的不重新安装', t => {
   const r = rig(t);
   writePack(path.join(r.packs, 'x'), { members: IDS, main: 'test.main', pkg: PACK });
   single(path.join(r.pre, 'test.solo'), 'test.solo', '1.0.0', 'foxpanel-component-solo');
-  for (const id of IDS) fs.mkdirSync(path.join(r.dir, id));
+  // test.main 已由组件目录里的文件夹提供
+  fs.mkdirSync(path.join(r.dir, 'test.main'));
   const order = ['test.asr', 'test.solo', 'test.main'];
-  assert.deepEqual(preinstall(r, order), ['test.asr', 'test.solo', 'test.main', 'test.tts']);
+  assert.deepEqual(preinstall(r, order), ['test.asr', 'test.solo', 'test.tts']);
   assert.deepEqual(deps(r.dir), { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
   assert.deepEqual(record(r.dir), { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
   assert.deepEqual(r.logs, ['info x installed 1.0.0', 'info test.solo installed 1.0.0']);
   assert.equal(readPackage(moduleDir(r.dir, PACK))?.version, '1.0.0');
-  // 组件目录中同 id 的文件夹均已删除
-  assert.deepEqual(IDS.filter(id => fs.existsSync(path.join(r.dir, id))), []);
+  // 组件目录中同 id 的文件夹已删除
+  assert.equal(fs.existsSync(path.join(r.dir, 'test.main')), false);
   const s = store(r);
   s.scan([], deps(r.dir) as Record<string, string>);
   assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids]), [[PACK, 'test.main', IDS]]);
@@ -351,6 +352,10 @@ test('预装的组合包：装着的一份不能使用时，不论版本高低�
   assert.deepEqual(preinstall(r, IDS), []);
   assert.deepEqual([readPackage(at)?.version, deps(r.dir), record(r.dir)], ['1.0.0', { [PACK]: '1.0.0' }, { [PACK]: '1.0.0' }]);
   assert.deepEqual(r.logs, ['info x updated to 1.0.0 (the installed copy cannot be used: pack.json：未知字段 unknown)']);
+  // pack.json 损坏、无法读出各组件的 id：同样不计为新安装
+  fs.writeFileSync(path.join(at, 'pack.json'), '{');
+  assert.deepEqual(preinstall(r, IDS), []);
+  assert.deepEqual(packageIds(at), IDS);
 
   fs.rmSync(at, { recursive: true });
   projectAt(r.dir).write({});
@@ -375,7 +380,7 @@ test('预装的组合包：不合格、包名不是组合包的、两处版本�
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', 'foxpanel-pack-bad')), false);
 });
 
-test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、node_modules 和记录中移除，其他包不变', t => {
+test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、node_modules 和记录中移除，其他包不变；旧包里的组件不计为新安装，用户卸载过的计入', t => {
   const r = rig(t);
   const old = (id: string): string => `@test/foxpanel-component-${id.split('.')[1]}`;
   // 上一个版本的程序装的三个单组件包，和一个市场装的无关的包；用户此前已卸载 test.asr 的包(记录中有、依赖清单中无)
@@ -383,7 +388,7 @@ test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、n
   fs.writeFileSync(path.join(r.dir, 'package.json'), JSON.stringify({ dependencies: Object.fromEntries(['test.main', 'test.tts', 'test.other'].map(id => [old(id), '1.0.0'])) }));
   fs.writeFileSync(path.join(r.dir, 'preinstalled-versions.json'), JSON.stringify(Object.fromEntries(IDS.map(id => [old(id), '1.0.0']))));
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', members: IDS, main: 'test.main', pkg: PACK });
-  assert.deepEqual(preinstall(r, IDS), IDS);
+  assert.deepEqual(preinstall(r, IDS), ['test.asr']);
   assert.deepEqual(deps(r.dir), { [old('test.other')]: '1.0.0', [PACK]: '2.0.0' });
   assert.deepEqual(record(r.dir), { [old('test.asr')]: '1.0.0', [PACK]: '2.0.0' });
   // 再装一次：没有要取代的包
@@ -416,7 +421,7 @@ test('预装的组合包换不上时，提供同 id 的旧包保留；旧包的�
     if (dir === moduleDir(r.dir, old)) throw new Error('EBUSY');
     remove(dir, options);
   });
-  assert.deepEqual(preinstall(r, IDS), IDS);
+  assert.deepEqual(preinstall(r, IDS), ['test.tts', 'test.asr']);
   busy.mock.restore();
   assert.deepEqual([deps(r.dir), record(r.dir)], [{ [PACK]: '2.0.0' }, { [PACK]: '2.0.0' }]);
   assert.deepEqual(r.logs, [`info x ${old} replaced by ${PACK}`, 'info x installed 2.0.0', `warn  cannot remove ${old}: EBUSY`]);

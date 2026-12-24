@@ -1,4 +1,4 @@
-// 组件页中与界面无关的函数：深拷贝与比较设置值、将 secret 的输入记入草稿、将列表项移至另一项相邻位置、解析标签输入框的文本。
+// 组件页中与界面无关的函数：深拷贝与比较设置值、将 secret 的输入记入草稿、拖动时落在目标的前面还是后面、解析标签输入框的文本。
 
 // 深拷贝一个能存成 JSON 的值(store 里的是响应式代理，不能用 structuredClone)
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -16,15 +16,6 @@ export function writeSecret(secrets: Record<string, string>, key: string, value:
 export function dropsAfter(list: readonly string[], id: string, target: string): boolean {
   const from = list.indexOf(id);
   return from >= 0 && from < list.indexOf(target);
-}
-
-// 将 id 移至 target 相邻位置(前后由 dropsAfter 决定)，返回新列表
-export function moveNear(list: readonly string[], id: string, target: string): string[] {
-  const after = dropsAfter(list, id, target);
-  const out = list.filter(x => x !== id);
-  const at = out.indexOf(target);
-  out.splice(after ? at + 1 : at, 0, id);
-  return out;
 }
 
 // 将标签输入框的文本解析为标签；为空、无法解析为数字或超出 min / max 范围时返回 null

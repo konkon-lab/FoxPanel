@@ -78,7 +78,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   fs.mkdirSync(pre);
   fs.mkdirSync(dir, { recursive: true });
   prepare(dir, pre);
-  let settings = readComponents(undefined, pre);
+  let settings = readComponents(undefined);
   let saves = 0;
   const changed: number[] = [];
   const sent: [string, unknown][] = [];
@@ -145,7 +145,6 @@ test('修改设置、保存 secret 不触发重新扫描，仍正常发布；格
     { kind: 'on', id: 'test.a', on: true },
     { kind: 'configs', id: 'test.a', values: { n: 2 } },
     { kind: 'name', id: 'test.a', name: '甲' },
-    { kind: 'order', ids: ['test.a'] },
     { kind: 'groups', groups: [{ id: 'g', name: '组', items: ['test.a'] }] },
     { kind: 'market', market: { registry: 'https://example.com', scripts: false } },
     { kind: 'none', key: 'skin:' },
@@ -193,7 +192,7 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
   assert.equal(r.scans(), 3);
   assert.deepEqual(r.manager.store.get('test.dev')?.source, { kind: 'dev', root: work });
-  assert.deepEqual(r.settings().order, ['test.dev']);
+  assert.deepEqual(r.settings().groups, ['test.dev']);
   // 文件夹里的文件改了：监视排定一次重载，过 RELOAD_MS 才进行
   writeComponent(path.join(r.root, 'work'), 'test.dev', { version: '1.1.0' });
   await until(() => r.clock.pending > 0);
@@ -321,7 +320,7 @@ test('移除不能使用的组件按来源处理：npm 包从组件项目中卸�
   electron.fork = () => assert.fail('卸载不运行 yarn');
   assert.deepEqual(await invoke(IPC.compRemoveUnusable, pkg), { ok: true });
   assert.deepEqual([r.manager.project.dependencies(), fs.existsSync(pkg), await unusable()], [{}, false, []]);
-  assert.deepEqual([version(), r.settings().order, r.bus], ['1.0.0', ['test.dev'], []]);
+  assert.deepEqual([version(), r.settings().groups, r.bus], ['1.0.0', ['test.dev'], []]);
 });
 
 // 组件的设置、secret、数据各写一份
@@ -330,14 +329,14 @@ async function fill(id: string): Promise<void> {
   assert.deepEqual(await invoke(IPC.compSecret, id, 'apiKey', 'sk-1'), { ok: true });
   await invoke(IPC.storageCall, id, { op: 'set', key: 'k', value: 1 });
 }
-// 组件保存着的设置、secret、数据、顺序和关闭：[n 的值, 有 secret, 数据, 在顺序里, 关着]
+// 组件保存着的设置、secret、数据和关闭：[n 的值, 有 secret, 数据, 关着]
 const kept = async (r: Rig, id: string): Promise<unknown[]> => [
   r.settings().config[id]?.['n'], r.manager.secrets.has(id, 'apiKey'), await invoke(IPC.storageCall, id, { op: 'get', key: 'k' }),
-  r.settings().order.includes(id), r.settings().off.includes(id),
+  r.settings().off.includes(id),
 ];
-const GONE = [undefined, false, null, false, false];
+const GONE = [undefined, false, null, false];
 
-test('移除不能使用的组件后清理它的设置、secret、数据、顺序和开关并经总线通知；同 id 的另一份装着时保留，那一份也移除后才清理', async t => {
+test('移除不能使用的组件后清理它的设置、secret、数据和开关并经总线通知；同 id 的另一份装着时保留，那一份也移除后才清理', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.zip', { config: config() });
     writeComponent(dir, 'test.both', { config: config() });
@@ -347,7 +346,6 @@ test('移除不能使用的组件后清理它的设置、secret、数据、顺�
   r.manager.start();
   for (const id of ['test.zip', 'test.both']) await fill(id);
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.zip', on: false }), { ok: true });
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'order', ids: ['test.zip', 'test.both'] }), { ok: true });
   // 三份均变为不能使用；test.zip 的清单无法读取，id 取自文件夹名
   const [zip, folder, pkg] = [path.join(r.dir, 'test.zip'), path.join(r.dir, 'test.both'), path.join(r.dir, 'node_modules', PACKAGE)];
   fs.writeFileSync(path.join(zip, 'component.json'), '{');
@@ -355,13 +353,13 @@ test('移除不能使用的组件后清理它的设置、secret、数据、顺�
   writeComponent(path.join(r.dir, 'node_modules'), 'test.both', { sdk: '^9.0.0' }, PACKAGE);
   r.manager.start();
   assert.deepEqual((await r.list()).unusable.map(u => [u.folder, u.ids]).sort(), [[pkg, ['test.both']], [folder, ['test.both']], [zip, ['test.zip']]]);
-  assert.deepEqual(await kept(r, 'test.zip'), [7, true, 1, true, true]);
+  assert.deepEqual(await kept(r, 'test.zip'), [7, true, 1, true]);
   electron.fork = () => assert.fail('卸载不运行 yarn');
 
   assert.deepEqual(await invoke(IPC.compRemoveUnusable, zip), { ok: true });
   assert.deepEqual([await kept(r, 'test.zip'), r.bus], [GONE, [[BUS_COMPONENT_REMOVED, 'test.zip']]]);
   assert.deepEqual(await invoke(IPC.compRemoveUnusable, folder), { ok: true });
-  assert.deepEqual([await kept(r, 'test.both'), r.bus.length], [[7, true, 1, true, false], 1]);
+  assert.deepEqual([await kept(r, 'test.both'), r.bus.length], [[7, true, 1, false], 1]);
   assert.deepEqual(await invoke(IPC.compRemoveUnusable, pkg), { ok: true });
   assert.deepEqual([await kept(r, 'test.both'), r.bus.slice(1)], [GONE, [[BUS_COMPONENT_REMOVED, 'test.both']]]);
   assert.deepEqual([(await r.list()).unusable, r.manager.project.dependencies()], [[], {}]);
@@ -458,7 +456,7 @@ test('安装 zip、卸载、删除不能使用的文件夹均重新扫描；卸�
   assert.deepEqual(await invoke(IPC.compInstall, true), { ok: true });
   assert.equal(r.scans(), 2);
   assert.deepEqual((await r.list()).rows.map(x => x.id), ['test.zip']);
-  assert.deepEqual(r.settings().order, ['test.zip']);
+  assert.deepEqual(r.settings().groups, ['test.zip']);
   // 未选定安装包时确认安装报错(安装失败同样扫描)，取消安装不报错
   assert.equal((await invoke(IPC.compInstall, true) as { ok: boolean }).ok, false);
   assert.equal(r.scans(), 3);
@@ -487,7 +485,7 @@ test('安装 zip、卸载、删除不能使用的文件夹均重新扫描；卸�
   assert.deepEqual(await invoke(IPC.compRemove, 'test.zip'), { ok: true });
   assert.equal(r.scans(), 5);
   assert.ok(!fs.existsSync(path.join(r.dir, 'test.zip')));
-  assert.deepEqual([r.settings().order, r.settings().config], [[], {}]);
+  assert.deepEqual(r.settings().config, {});
   assert.equal(r.manager.secrets.has('test.zip', 'apiKey'), false);
   assert.equal(await invoke(IPC.storageCall, 'test.zip', { op: 'get', key: 'k' }), null);
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.zip']]);
@@ -583,12 +581,12 @@ test('npm 安装、卸载均重新扫描；参数无效的请求不执行', asyn
   assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }), { ok: true });
   assert.equal(r.scans(), 2);
   assert.deepEqual(r.manager.store.get('test.npm')?.source, { kind: 'npm', name: PACKAGE });
-  assert.deepEqual(r.settings().order, ['test.npm']);
+  assert.deepEqual(r.settings().groups, ['test.npm']);
   assert.equal(r.changed.length, 1);
   // 按组件 id 卸载经 npm 安装的组件：卸载对应的包
   assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: true });
   assert.equal(r.scans(), 3);
-  assert.deepEqual([r.manager.store.all.length, r.manager.project.dependencies(), r.settings().order], [0, {}, []]);
+  assert.deepEqual([r.manager.store.all.length, r.manager.project.dependencies()], [0, {}]);
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.npm']]);
 });
 
@@ -623,7 +621,7 @@ test('npm 安装完成后发现包内组件 id 与 package.json 不一致：卸�
   t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
   const result = await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }) as { ok: boolean; error?: string };
   assert.match(result.error ?? '', /不一致/);
-  assert.deepEqual([r.manager.store.all.length, r.manager.project.dependencies(), r.settings().order], [0, {}, []]);
+  assert.deepEqual([r.manager.store.all.length, r.manager.project.dependencies(), r.settings().groups], [0, {}, []]);
 });
 
 test('npm 安装未通过校验而包文件夹无法删除：错误写明原因和残留的位置，该包不在依赖清单里，也不加载', async t => {
@@ -643,7 +641,7 @@ test('npm 安装未通过校验而包文件夹无法删除：错误写明原因�
   assert.ok(result.error?.includes(left));
   assert.equal(fs.existsSync(path.join(left, 'component.json')), true);
   const list = await r.list();
-  assert.deepEqual([list.rows, list.unusable, r.manager.project.dependencies(), r.settings().order], [[], [], {}, []]);
+  assert.deepEqual([list.rows, list.unusable, r.manager.project.dependencies(), r.settings().groups], [[], [], {}, []]);
 });
 
 test('移除不能使用的组件：清除其设置、secret、数据并经总线通知；同 id 的组件另有来源时保留', async t => {
@@ -686,10 +684,10 @@ test('开发文件夹的数据文件无法读取：报出原因，不登记', as
   const refused = await invoke(IPC.compDevAdd) as InstallResult;
   assert.ok('unusable' in refused && refused.unusable.reason.kind === 'invalid');
   assert.match(refused.unusable.reason.errors.join(), /无法读取 layout\.json/);
-  assert.deepEqual([r.settings().dev, r.settings().order], [[], []]);
+  assert.deepEqual([r.settings().dev, r.settings().groups], [[], []]);
   fs.writeFileSync(path.join(dir, 'layout.json'), '{}');
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
-  assert.deepEqual([r.settings().dev, r.settings().order], [[dir], ['test.data']]);
+  assert.deepEqual([r.settings().dev, r.settings().groups], [[dir], ['test.data']]);
 });
 
 test('卸载覆盖同 id 文件夹组件的 npm 包：设置、secret、数据保留给文件夹组件', async t => {
@@ -753,13 +751,13 @@ function writePreinstalled(pre: string, more: Record<string, unknown> = {}): voi
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.held']));
 }
 
-test('启动时预装组件安装到组件项目，新安装的排在顺序末尾，清单声明 enabled: false 的保持停用；已卸载的下次启动不重新安装', async t => {
+test('首次启动时预装组件安装到组件项目，按预装列表的分组树排，其余组件排在最后，清单声明 enabled: false 的保持停用；已卸载的下次启动不重新安装', async t => {
   const r = rig(t, (dir, pre) => {
     writeComponent(dir, 'test.old');
     writePreinstalled(pre);
   });
   r.manager.start();
-  assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
+  assert.deepEqual([r.settings().groups, r.settings().off], [['test.on', 'test.held', 'test.old'], ['test.held']]);
   assert.deepEqual(r.manager.active.list.map(c => c.manifest.id), ['test.on', 'test.old']);
   assert.deepEqual(r.manager.project.dependencies(), { 'foxpanel-component-test-held': '1.0.0', 'foxpanel-component-test-on': '1.0.0' });
   assert.deepEqual(r.manager.store.get('test.on')?.source, { kind: 'npm', name: 'foxpanel-component-test-on' });
@@ -771,7 +769,66 @@ test('启动时预装组件安装到组件项目，新安装的排在顺序末�
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.on']]);
   r.manager.start();
   assert.equal(r.manager.store.get('test.on'), undefined);
-  assert.deepEqual(r.settings().order, ['test.held']);
+  // 位置保留，再次安装时位于原处
+  assert.deepEqual(r.settings().groups, ['test.on', 'test.held', 'test.old']);
+});
+
+test('新版本程序附带的新预装组件排在顶层最后；卸载后再次安装的组件位于原处，组件顺序即分组树从上到下的次序', async t => {
+  const r = rig(t, (_dir, pre) => writePreinstalled(pre));
+  r.manager.start();
+  const groups = [{ id: 'g', name: '组', items: ['test.held', { id: 'in', name: '里', items: ['test.on'] }] }];
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'groups', groups }), { ok: true });
+  const pre = path.join(r.root, 'pre');
+  fs.writeFileSync(path.join(writeComponent(pre, 'test.new', { enabled: false }), 'package.json'), JSON.stringify({ name: 'foxpanel-component-test-new', version: '1.0.0' }));
+  fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.new', 'test.on', 'test.held']));
+  r.manager.start();
+  assert.deepEqual([r.settings().groups, r.settings().off], [[...groups, 'test.new'], ['test.held', 'test.new']]);
+  assert.deepEqual((await r.list()).rows.map(row => row.id), ['test.held', 'test.on', 'test.new']);
+  // 卸载后从 npm 装回
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.on'), { ok: true });
+  assert.deepEqual((await r.list()).rows.map(row => row.id), ['test.held', 'test.new']);
+  electron.fork = fakeYarn('test.on', {});
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.on')))));
+  assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }), { ok: true });
+  assert.deepEqual(r.settings().groups, [...groups, 'test.new']);
+  assert.deepEqual((await r.list()).rows.map(row => row.id), ['test.held', 'test.on', 'test.new']);
+  // 改动未列出的已装组件补在顶层最后
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'groups', groups: ['test.new'] }), { ok: true });
+  assert.deepEqual(r.settings().groups, ['test.new', 'test.held', 'test.on']);
+});
+
+test('首次启动时未能安装的预装组件不列入分组树：下次启动安装后排在顶层最后，清单声明 enabled: false 的保持停用', t => {
+  const r = rig(t, (_dir, pre) => writePreinstalled(pre));
+  const cp = fs.cpSync.bind(fs);
+  const held = path.join(r.root, 'pre', 'test.held');
+  const busy = t.mock.method(fs, 'cpSync', (src: string, dest: string, options: fs.CopySyncOptions) => {
+    if (src === held) throw new Error('EBUSY: resource busy or locked');
+    cp(src, dest, options);
+  });
+  r.manager.start();
+  busy.mock.restore();
+  assert.deepEqual([r.settings().groups, r.settings().off], [['test.on'], []]);
+  r.manager.start();
+  assert.deepEqual([r.settings().groups, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
+});
+
+test('版本记录无法读取、程序重新装上卸载过的预装组件时：位于原处，清单声明 enabled: false 的默认停用；一直装着的组件开关不变', async t => {
+  const r = rig(t, (_dir, pre) => writePreinstalled(pre));
+  r.manager.start();
+  const groups = ['test.held', 'test.on'];
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'groups', groups }), { ok: true });
+  const record = path.join(r.dir, 'preinstalled-versions.json');
+  // 卸载已启用的 test.held
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.held', on: true }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.held'), { ok: true });
+  fs.writeFileSync(record, '{');
+  r.manager.start();
+  assert.deepEqual([r.settings().groups, r.settings().off], [groups, ['test.held']]);
+  // test.held 仍装着且已启用
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.held', on: true }), { ok: true });
+  fs.writeFileSync(record, '{');
+  r.manager.start();
+  assert.deepEqual([r.settings().groups, r.settings().off], [groups, []]);
 });
 
 test('启动时清除上次遗留的、等待确认的 zip 内容', t => {
@@ -815,8 +872,8 @@ test('启动时新出现的预装组件让一个服务名、皮肤在用的由�
       fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.held', 'test.skin-b']));
     }, [], workspace);
     r.manager.start();
-    const { chosen, order, off } = r.settings();
-    assert.deepEqual([chosen, order, off], [{ synth: 'test.old', 'skin:': 'test.skin' }, ['test.on', 'test.held', 'test.skin-b'], ['test.held']]);
+    const { chosen, groups, off } = r.settings();
+    assert.deepEqual([chosen, groups, off], [{ synth: 'test.old', 'skin:': 'test.skin' }, ['test.on', 'test.held', 'test.skin-b', 'test.old', 'test.skin'], ['test.held']]);
     assert.deepEqual([r.saves(), r.scans()], [1, 1]);
     // 再次启动：没有新出现的组件
     r.manager.start();
@@ -831,13 +888,13 @@ test('首次启动时预装组件里有几个同名的提供者：不登记选�
     fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.b']));
   }, [], true);
   r.manager.start();
-  assert.deepEqual([r.settings().chosen, r.settings().order], [{}, ['test.on', 'test.b']]);
+  assert.deepEqual([r.settings().chosen, r.settings().groups], [{}, ['test.on', 'test.b']]);
 });
 
 test('从源码运行：预装组件不安装到组件项目，直接读取构建产物，顺序和开关正常生效；不可卸载', async t => {
   const r = rig(t, (_dir, pre) => writePreinstalled(pre), [], true);
   r.manager.start();
-  assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
+  assert.deepEqual([r.settings().groups, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
   assert.deepEqual(r.manager.project.dependencies(), {});
   const on = r.manager.store.get('test.on');
   assert.deepEqual([on?.source, on?.dir], [{ kind: 'built' }, path.join(r.root, 'pre', 'test.on')]);
@@ -1214,5 +1271,5 @@ test('仅本次运行加载的组件：不在列表中，不可卸载，组件�
   const removed = await invoke(IPC.compRemove, 'dev.display') as { ok: boolean };
   assert.equal(removed.ok, false);
   assert.ok(fs.existsSync(path.join(extra, 'component.json')));
-  assert.ok(!r.settings().order.includes('dev.display'));
+  assert.deepEqual(r.settings().groups, ['test.a']);
 });

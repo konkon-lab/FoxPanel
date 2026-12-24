@@ -277,7 +277,7 @@ export function createCore(platform: Platform): Core {
   const log: Log = (text, level = 'info', source = '') => logs.add(source, text, level);
 
   const config = new Config({
-    file: path.join(paths.data, 'config.json'), preinstalled: path.join(paths.dist, 'components'), log,
+    file: path.join(paths.data, 'config.json'), log,
     changed: settings => { parts?.window.send(IPC.settingsEvent, settings); },
   });
   const graphics = new Graphics(config.value.app.gpu, { ...platform.graphics, log });

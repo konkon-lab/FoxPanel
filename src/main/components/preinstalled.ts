@@ -100,7 +100,7 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   return units;
 }
 
-// 把预装的包装进组件项目；返回新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
+// 把预装的包装进组件项目；返回新装上的组件 id：装上之前组件项目里没有的，包括用户卸载过的(按默认顺序，不在预装列表里的排在后面)
 export function installPreinstalled(deps: PreinstalledDeps): string[] {
   const { project } = deps;
   const recordFile = path.join(project.dir, RECORD);
@@ -131,8 +131,13 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
       } else if (fresh || listed || unusable) {
         // 组合包里的组件在组件项目里由其他包提供时，由组合包取代这些包
         const others = unit.pack ? Object.keys(wanted).filter(name => name !== unit.name && packageIds(project.folderOf(name)).some(id => unit.ids.includes(id))) : [];
-        // 更新组合包时，新版本中增加的组件同样计为新装上的
-        const had = !listed ? [] : unit.pack ? packageIds(dest) : unit.ids;
+        // 装上之前已有的组件不计为新装上的：装着的这个包里的(无法读出 id 时视为全部已有)，被取代的包里的，组件目录里有同 id 文件夹的
+        const own = listed ? packageIds(dest) : [];
+        const had = new Set([
+          ...(listed && !own.length ? unit.ids : own),
+          ...others.flatMap(name => packageIds(project.folderOf(name))),
+          ...unit.ids.filter(id => fs.existsSync(path.join(project.dir, id))),
+        ]);
         staging.clear();
         fs.cpSync(unit.src, staging.fresh, { recursive: true });
         staging.swapIn(dest);
@@ -145,7 +150,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
         // 依赖清单中没有该包而有记录时按已卸载处理，所以文件夹在清单保存之后才删除
         if (unusable && !listed) replaced.push(...unit.ids.map(id => ({ name: id, dir: path.join(project.dir, id) })));
         wanted[unit.name] = unit.version;
-        added.push(...unit.ids.filter(id => !had.includes(id)));
+        added.push(...unit.ids.filter(id => !had.has(id)));
         const why = unusable ? ` (the installed copy cannot be used: ${reasonLog(unusable)})` : '';
         deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}${why}`, 'info', unit.label);
       }

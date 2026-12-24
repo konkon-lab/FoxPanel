@@ -50,20 +50,20 @@ export function readPanels(v: unknown): PanelSettings {
   return { dark: isObject(v) && v['dark'] === true };
 }
 
-// 配置文件里 settings 的内容 → Settings；preinstalledDir 是预装列表所在的目录(没有分组时用它的)
-export function readSettings(raw: unknown, preinstalledDir: string): Settings {
+// 配置文件里 settings 的内容 → Settings
+export function readSettings(raw: unknown): Settings {
   const o = isObject(raw) ? raw : {};
   return {
     language: isLanguage(o['language']) ? o['language'] : 'system',
-    components: readComponents(o['components'], preinstalledDir),
+    components: readComponents(o['components']),
     app: readApp(o['app']),
     panels: readPanels(o['panels']),
   };
 }
 
 // 读配置文件。没有文件(首次启动)、文件无法读取时用默认设置
-export function loadSettings(file: string, preinstalledDir: string, log: Log): Settings {
-  return readSettings(fromV04(readDataFile(file, log).data['settings']), preinstalledDir);
+export function loadSettings(file: string, log: Log): Settings {
+  return readSettings(fromV04(readDataFile(file, log).data['settings']));
 }
 
 // 整份保存
@@ -73,7 +73,6 @@ export function saveSettings(file: string, settings: Settings): void {
 
 export interface ConfigDeps {
   file: string;                          // 配置文件
-  preinstalled: string;                  // 预装列表所在的目录
   changed(settings: Settings): void;     // 设置已保存并生效：通知主窗口
   log: Log;
 }
@@ -85,7 +84,7 @@ export class Config {
 
   constructor(deps: ConfigDeps) {
     this.deps = deps;
-    this.current = loadSettings(deps.file, deps.preinstalled, deps.log);
+    this.current = loadSettings(deps.file, deps.log);
   }
 
   get value(): Readonly<Settings> {

@@ -12,11 +12,12 @@ import { ComponentStore } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { ComponentProject } from './project.ts';
 import { reasonLog } from './sdk-range.ts';
-import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
+import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withIds, withoutComponents, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
 import { Yarn, type YarnFork } from './yarn.ts';
 import { ZipComponents } from './zip.ts';
 import { Market } from './market.ts';
+import { idsIn, sameTree } from '../../shared/groups.ts';
 import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
@@ -147,13 +148,14 @@ export class ComponentManager {
     this.secrets = new SecretStore(path.join(deps.userData, 'secrets.json'), deps.cipher, deps.log);
   }
 
-  // 预装组件装进组件项目(从源码运行时不装，直接读构建产物)，扫描，开始监视开发文件夹；尚未列入顺序的预装组件追加到末尾
+  // 预装组件装进组件项目(从源码运行时不装，直接读构建产物)，扫描，开始监视开发文件夹；
+  // 首次启动时(分组树为空)取预装列表的分组树，此后新装上的预装组件未列入分组树的排在顶层最后
   start(): void {
     const ids = this.store.preinstalledIds();
     // 上次换版本或替换文件夹时中断的，换回此前的一份后再查看装着什么
     this.yarn.recover();
     this.zip.discard();
-    // 这次新装上的预装组件；从源码运行时不装
+    // 这次新装上的预装组件，包括卸载过的；从源码运行时不装
     const installed = this.deps.workspace ? [] : installPreinstalled({
       version: this.deps.version, bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
       ids, project: this.project, log: this.deps.log,
@@ -161,16 +163,16 @@ export class ComponentManager {
     this.yarn.prepare();
     this.read();
     const s = this.deps.get();
-    // 可能要排进顺序的：这次新装上的；从源码运行时是全部预装组件，和预装的组合包里不在预装列表里的组件
-    const candidates = this.deps.workspace
-      ? [...ids, ...this.store.all.filter(c => c.source.kind === 'built' && !ids.includes(c.manifest.id)).map(c => c.manifest.id)]
-      : installed;
-    const added = candidates.filter(id => !s.order.includes(id) && this.store.get(id));
-    // 新装上的预装组件：清单声明 enabled: false 的默认停用
+    // 新出现的组件：这次新装上的；从源码运行时是分组树未列出的预装组件，组合包里不在预装列表里的排在后面
+    const listed = new Set(idsIn(s.groups));
+    const built = this.store.all.filter(c => c.source.kind === 'built').map(c => c.manifest.id);
+    const added = (this.deps.workspace ? [...new Set([...ids, ...built])].filter(id => !listed.has(id)) : installed).filter(id => this.store.get(id));
+    // 其中清单声明 enabled: false 的默认停用
     const off = added.filter(id => this.store.get(id)?.manifest.enabled === false);
     // 登记选用项时，改动之前的样子是这次新出现的组件均未启用
     const before = new Active(this.store.loaded, { ...s, off: [...s.off, ...added] }).sole();
-    this.save(before, added.length ? { ...s, order: [...s.order, ...added], off: [...s.off, ...off.filter(id => !s.off.includes(id))] } : s);
+    const groups = withIds(s.groups.length ? s.groups : this.store.preinstalledGroups(), added);
+    this.save(before, !added.length && sameTree(groups, s.groups) ? s : { ...s, groups, off: [...s.off, ...off.filter(id => !s.off.includes(id))] });
     this.watch();
     // secret 解密完，列表里才有预览
     void this.secrets.warm().then(() => this.pushList());
@@ -221,11 +223,11 @@ export class ComponentManager {
 
   // 保存组件设置，各处改动均经由此处：移除全部提供者都用的服务名的选用记录；
   // before 是改动设置或重新读磁盘之前 active.sole() 给的，改动让其中的键候选多出来时，将此前唯一的组件登记为选用项；
-  // 分组中组合包的组件排列在领头组件之后。next 就是现在的设置、又无需规整时不保存
+  // 装着的组件均列入分组树(未列出的按 id 排在顶层最后)，组合包的组件排列在领头组件之后。next 就是现在的设置、又无需规整时不保存
   private save(before: ReadonlyMap<string, string>, next: ComponentSettings): void {
-    const { loaded, packs } = this.store;
+    const { all, loaded, packs } = this.store;
     const chosen = kept(loaded, before, withoutEvery(loaded, next));
-    const groups = packedGroups(chosen.groups, packs);
+    const groups = packedGroups(withIds(chosen.groups, all.map(c => c.manifest.id).sort()), packs);
     const s = groups === chosen.groups ? chosen : { ...chosen, groups };
     if (s !== this.deps.get()) this.deps.save(s);
   }
@@ -352,8 +354,8 @@ export class ComponentManager {
   }
 
   // 安装或卸载组件(已重新读过磁盘)之后，保存一次、发布一次。before 是读磁盘之前 sample 给的，按最终的设置登记选用项；
-  // added 为已安装的组件：追加到末尾，其中新安装的(fresh)只能开一个的类别或清单写了不开的默认停用；
-  // gone 为已卸载的组件：删除其设置、secret、数据和顺序，别的组件里选中它们的 provider 设置项清空，经总线通知各组件；
+  // added 为已安装的组件：其中新安装的(fresh)只能开一个的类别或清单写了不开的默认停用；
+  // gone 为已卸载的组件：删除其设置、secret 和数据，别的组件里选中它们的 provider 设置项清空，经总线通知各组件；
   // 市场组件已卸载时，组件来源和安装脚本恢复默认
   private settle(before: Before, added: readonly Manifest[], fresh: (id: string) => boolean, gone: readonly string[] = []): void {
     for (const id of gone) {
@@ -361,14 +363,9 @@ export class ComponentManager {
       this.storage.removeAll(id);
     }
     const s = withoutComponents(this.deps.get(), gone);
-    const order = [...s.order];
-    const off = [...s.off];
-    for (const m of added) {
-      if (!order.includes(m.id)) order.push(m.id);
-      const hold = fresh(m.id) && (!m.enabled || singleOf(this.store.loaded, m) !== null);
-      if (hold && !off.includes(m.id)) off.push(m.id);
-    }
-    this.save(before.sole, { ...s, order, off, market: before.market && !this.hasMarket() ? DEFAULT_MARKET : s.market });
+    const held = added.filter(m => fresh(m.id) && (!m.enabled || singleOf(this.store.loaded, m) !== null)).map(m => m.id);
+    const off = [...s.off, ...held.filter(id => !s.off.includes(id))];
+    this.save(before.sole, { ...s, off, market: before.market && !this.hasMarket() ? DEFAULT_MARKET : s.market });
     this.publish();
     for (const id of gone) this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }
@@ -526,18 +523,17 @@ export class ComponentManager {
     return { ok: true, value: await this.secrets.get(...secretKey(id, def)) };
   }
 
-  // 选一个文件夹按开发中的组件加载：能加载的才登记到 dev，其中的组件(组合包时为全部组件)追加到顺序末尾
+  // 选一个文件夹按开发中的组件加载：能加载的才登记到 dev
   private async addDevFolder(): Promise<void> {
     const picked = await this.deps.pickPaths({ title: '从文件夹加载组件', properties: ['openDirectory'] });
     const dir = picked.filePaths[0];
     if (picked.canceled || !dir) return;
     const r = loadPackage(dir, this.deps.version);
     if (!r.ok) throw new UnusableError(unusableOf(r, path.basename(dir)));
-    const ids = r.items.map(c => c.manifest.id);
     const s = this.deps.get();
-    this.save(this.active.sole(), { ...s, dev: s.dev.includes(dir) ? s.dev : [...s.dev, dir], order: [...s.order, ...ids.filter(id => !s.order.includes(id))] });
+    this.save(this.active.sole(), { ...s, dev: s.dev.includes(dir) ? s.dev : [...s.dev, dir] });
     this.refresh();
-    this.deps.log(`loading dev folder ${dir}`, 'info', ids[0]);
+    this.deps.log(`loading dev folder ${dir}`, 'info', r.items[0].manifest.id);
   }
 
   // 在资源管理器里打开一个文件夹；只打开登记过的组件文件夹

@@ -24,7 +24,7 @@ interface Store {
 
 export const store = reactive<Store>({
   ready: false,
-  settings: { language: 'system', components: { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: DEFAULT_MARKET }, app: DEFAULT_APP, panels: { dark: false } },
+  settings: { language: 'system', components: { off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: DEFAULT_MARKET }, app: DEFAULT_APP, panels: { dark: false } },
   comps: { rows: [], packs: [], unusable: [], host: 'idle' },
   update: { state: 'idle' },
   version: '',

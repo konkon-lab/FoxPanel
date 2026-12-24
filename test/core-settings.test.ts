@@ -28,24 +28,19 @@ test('设置：语言只认 system 和五种界面语言；整份不是对象时
   assert.ok(isLanguage('ko'));
   assert.ok(!isLanguage('fr'));
   assert.ok(!isLanguage(undefined));
-  const dir = tmp();
-  try {
-    for (const raw of [undefined, null, 5, 'x', []]) {
-      const s = readSettings(raw, dir);
-      assert.equal(s.language, 'system');
-      assert.deepEqual(s.app, DEFAULT_APP);
-      assert.deepEqual(s.components.order, []);
-      assert.deepEqual(s.panels, { dark: false });
-    }
-    const s = readSettings({ language: 'ja', app: { theme: 'light' }, components: { order: ['a.b', 5], off: 'a.b', groups: [] } }, dir);
-    assert.equal(s.language, 'ja');
-    assert.equal(s.app.theme, 'light');
-    assert.deepEqual(s.components.order, ['a.b']);
-    assert.deepEqual(s.components.off, []);
-    assert.equal(readSettings({ language: 'fr' }, dir).language, 'system');
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  for (const raw of [undefined, null, 5, 'x', []]) {
+    const s = readSettings(raw);
+    assert.equal(s.language, 'system');
+    assert.deepEqual(s.app, DEFAULT_APP);
+    assert.deepEqual(s.components.groups, []);
+    assert.deepEqual(s.panels, { dark: false });
   }
+  const s = readSettings({ language: 'ja', app: { theme: 'light' }, components: { off: 'a.b', groups: ['a.b', 5] } });
+  assert.equal(s.language, 'ja');
+  assert.equal(s.app.theme, 'light');
+  assert.deepEqual(s.components.groups, ['a.b']);
+  assert.deepEqual(s.components.off, []);
+  assert.equal(readSettings({ language: 'fr' }).language, 'system');
 });
 
 test('配置文件：没有文件时用默认设置且不报；保存后读回来一样，不留临时文件', () => {
@@ -54,21 +49,21 @@ test('配置文件：没有文件时用默认设置且不报；保存后读回�
     const file = path.join(dir, 'config.json');
     const logged: string[] = [];
     const log = (text: string): void => { logged.push(text); };
-    const first = loadSettings(file, dir, log);
+    const first = loadSettings(file, log);
     assert.equal(logged.length, 0);
     assert.equal(first.language, 'system');
     first.language = 'en';
     first.app = { ...first.app, zoom: 1.2, closeAction: 'quit', gpu: `gpu:${'a'.repeat(64)}` };
-    first.components.order = ['yanuo.keys'];
+    first.components.groups = ['yanuo.keys'];
     saveSettings(file, first);
     assert.deepEqual(fs.readdirSync(dir), ['config.json']);
     assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')) as object), ['settings']);
-    assert.deepEqual(loadSettings(file, dir, log), first);
+    assert.deepEqual(loadSettings(file, log), first);
     assert.equal(logged.length, 0);
     // 再次保存：替换已有文件
     first.language = 'ko';
     saveSettings(file, first);
-    assert.equal(loadSettings(file, dir, () => undefined).language, 'ko');
+    assert.equal(loadSettings(file, () => undefined).language, 'ko');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -78,18 +73,18 @@ test('配置文件：config.json 正被别的句柄开着时保存仍成功，�
   const dir = tmp();
   try {
     const file = path.join(dir, 'config.json');
-    const s = loadSettings(file, dir, () => undefined);
+    const s = loadSettings(file, () => undefined);
     saveSettings(file, s);
     const fd = fs.openSync(file, 'r');
     try {
       s.language = 'ja';
-      s.components.order = ['yanuo.keys'];
+      s.components.groups = ['yanuo.keys'];
       saveSettings(file, s);
     } finally {
       fs.closeSync(fd);
     }
     assert.deepEqual(fs.readdirSync(dir), ['config.json']);
-    assert.deepEqual(loadSettings(file, dir, () => undefined), s);
+    assert.deepEqual(loadSettings(file, () => undefined), s);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -102,7 +97,7 @@ test('配置文件：不是 JSON 或内容不是对象时用默认设置，写�
       const file = path.join(dir, 'config.json');
       fs.writeFileSync(file, content);
       const logged: [string, LogLevel | undefined][] = [];
-      const s = loadSettings(file, dir, (text, level) => logged.push([text, level]));
+      const s = loadSettings(file, (text, level) => logged.push([text, level]));
       assert.equal(s.language, 'system', content);
       assert.deepEqual(s.app, DEFAULT_APP, content);
       assert.equal(logged.length, 1, content);
@@ -124,24 +119,44 @@ test('配置文件：0.4 保存在组件配置里的界面语言、应用设置�
   fs.writeFileSync(file, JSON.stringify({ settings: {
     language: 'ja', app: { ...DEFAULT_APP, theme: 'dark', zoom: 1.2, gpu },
     components: {
-      order: ['a.b'], groups: [], market: { registry: 'https://registry.npmjs.org', scripts: true },
+      groups: ['a.b'], market: { registry: 'https://registry.npmjs.org', scripts: true },
       config: {
         ...others, 'yanuo.window-market': { registry: 'https://example.com' }, 'yanuo.window-components': { devMode: true },
         'yanuo.window-settings': { language: 'ko', theme: 'dark', closeAction: 'quit', zoom: 9, autoCheck: 'x' },
       },
     },
   } }));
-  const s = loadSettings(file, dir, () => undefined);
+  const s = loadSettings(file, () => undefined);
   assert.equal(s.language, 'ko');
   assert.deepEqual(s.app, { ...DEFAULT_APP, theme: 'dark', closeAction: 'quit', zoom: 1.5, gpu });
   assert.deepEqual(s.components.market, { registry: 'https://example.com', scripts: true });
   assert.equal(s.components.devMode, true);
   assert.deepEqual(s.components.config, others);
-  assert.deepEqual(s.components.order, ['a.b']);
+  assert.deepEqual(s.components.groups, ['a.b']);
   // 保存一次之后，核心的值不再受组件配置影响
   saveSettings(file, { ...s, language: 'en', app: { ...s.app, closeAction: 'tray' } });
-  const again = loadSettings(file, dir, () => undefined);
+  const again = loadSettings(file, () => undefined);
   assert.deepEqual([again.language, again.app.closeAction, again.components.config], ['en', 'tray', others]);
+});
+
+test('配置文件：0.4 单独保存的组件顺序里，分组树未列出的组件依次排在顶层最后；已列出的位置不变，0.3 的分组成员同样算列出', t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  const read = (components: object): unknown => {
+    fs.writeFileSync(file, JSON.stringify({ settings: { components } }));
+    return loadSettings(file, () => undefined).components.groups;
+  };
+  const group = { id: 'g', name: '组', items: ['a.b', 'a.c'] };
+  const order = ['b.z', 'a.c', 'a.b', 5, 'b.a'];
+  assert.deepEqual(read({ order, groups: [group, 'c.c'], config: {} }), [group, 'c.c', 'b.z', 'b.a']);
+  assert.deepEqual(read({ order, groups: [{ id: 'g', name: '组', ids: ['a.b', 'a.c'] }] }), [group, 'b.z', 'b.a']);
+  assert.deepEqual(read({ order, groups: [] }), ['b.z', 'a.c', 'a.b', 'b.a']);
+  assert.deepEqual(read({ order: 'a.b', groups: [group] }), [group]);
+  // 保存之后不含 order
+  const saved = loadSettings(file, () => undefined);
+  saveSettings(file, saved);
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('"order"'));
 });
 
 test('当前的设置：改动保存成功后生效并通知一次，没写的键保持原来的引用，通知时文件已写入', t => {
@@ -151,10 +166,10 @@ test('当前的设置：改动保存成功后生效并通知一次，没写的�
   const sent: Settings[] = [];
   const stored: Settings[] = [];
   const config = new Config({
-    file, preinstalled: dir, log: () => undefined,
+    file, log: () => undefined,
     changed: s => {
       sent.push(s);
-      stored.push(loadSettings(file, dir, () => undefined));
+      stored.push(loadSettings(file, () => undefined));
     },
   });
   const before = config.value;
@@ -171,7 +186,7 @@ test('当前的设置：改动保存成功后生效并通知一次，没写的�
 test('当前的设置：配置文件所在的文件夹不存在、保存失败时抛出异常，设置不变、不通知', () => {
   const dir = tmp();
   let sent = 0;
-  const config = new Config({ file: path.join(dir, 'config.json'), preinstalled: dir, log: () => undefined, changed: () => { sent++; } });
+  const config = new Config({ file: path.join(dir, 'config.json'), log: () => undefined, changed: () => { sent++; } });
   const before = config.value;
   fs.rmSync(dir, { recursive: true, force: true });
   assert.throws(() => config.update({ language: 'en' }), { code: 'ENOENT' });
@@ -186,13 +201,13 @@ test('面板的外观：只有写了 true 才是深色，别的都是浅色；�
   assert.deepEqual(readPanels({ dark: true, extra: 1 }), { dark: true });
   const dir = tmp();
   try {
-    assert.deepEqual(readSettings({ panels: { dark: true } }, dir).panels, { dark: true });
+    assert.deepEqual(readSettings({ panels: { dark: true } }).panels, { dark: true });
     const file = path.join(dir, 'config.json');
-    const s = loadSettings(file, dir, () => undefined);
+    const s = loadSettings(file, () => undefined);
     assert.deepEqual(s.panels, { dark: false });
     s.panels = { dark: true };
     saveSettings(file, s);
-    assert.deepEqual(loadSettings(file, dir, () => undefined).panels, { dark: true });
+    assert.deepEqual(loadSettings(file, () => undefined).panels, { dark: true });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -84,12 +84,12 @@ test('几个提供者：有选用记录时对照记录中的组件，它不符�
   assert.deepEqual(judged(loaded, { chosen: { lyrics: 'a.old' }, off: ['a.old'] }), { used: ['a.right', 'b.karaoke'], mismatches: {} });
 });
 
-test('可改用的提供者：装着的、版本在范围内的另一个，停用的也算，按设置顺序取第一个；使用方自己和自己要的服务版本不符的不算', () => {
+test('可改用的提供者：装着的、版本在范围内的另一个，停用的也算，按组件顺序取第一个；使用方自己和自己要的服务版本不符的不算', () => {
   const other = (more: readonly Installed[], s: Partial<ComponentSettings> = {}): unknown =>
     judged([comp('a.old', { lyrics: '1.0.0' }), user('^1.2.0'), ...more], { chosen: { lyrics: 'a.old' }, ...s }).mismatches['b.karaoke']?.map(x => x.other);
   const two = [comp('c.one', { lyrics: '1.2.0' }), comp('c.two', { lyrics: '1.4.0' })];
   assert.deepEqual(other(two), [{ id: 'c.one', version: '1.2.0' }]);
-  assert.deepEqual(other(two, { order: ['c.two', 'c.one'], off: ['c.two'] }), [{ id: 'c.two', version: '1.4.0' }]);
+  assert.deepEqual(other(two, { groups: ['c.two', 'c.one'], off: ['c.two'] }), [{ id: 'c.two', version: '1.4.0' }]);
   assert.deepEqual(other([comp('c.new', { lyrics: '2.0.0' }), comp('c.plain', { lyrics: null }), comp('c.none', { other: '1.2.0' })]), [null]);
   assert.deepEqual(other([comp('c.broken', { lyrics: '1.2.0' }, { base: { version: '^2.0.0' } }), comp('c.base', { base: '1.0.0' })]), [null]);
   // 使用方自己也提供这个服务
@@ -141,12 +141,12 @@ test('互相依赖成环：结果和原因与组件的先后无关', () => {
   ];
   for (const [loaded, used, reasons] of cycles) {
     const all = orders(loaded);
-    // 装着的先后和设置里的顺序都换
+    // 装着的先后和分组树里的先后都换
     for (const list of all) {
-      for (const order of [idsOf(list), idsOf(list).reverse(), []]) {
-        const r = judged(list, { order });
-        assert.deepEqual(r.used, used, order.join());
-        assert.deepEqual(Object.fromEntries(Object.entries(r.mismatches).sort(([a], [b]) => a.localeCompare(b)).map(([id, x]) => [id, x.map(y => y.service)])), reasons, order.join());
+      for (const groups of [idsOf(list), idsOf(list).reverse(), []]) {
+        const r = judged(list, { groups });
+        assert.deepEqual(r.used, used, groups.join());
+        assert.deepEqual(Object.fromEntries(Object.entries(r.mismatches).sort(([a], [b]) => a.localeCompare(b)).map(([id, x]) => [id, x.map(y => y.service)])), reasons, groups.join());
       }
     }
   }

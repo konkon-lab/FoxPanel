@@ -264,7 +264,8 @@ test('预装组件：首次安装失败时组件目录里同 id 的文件夹保�
   copy.mock.restore();
   assert.equal(readPackage(path.join(r.dir, 'yanuo.a'))?.version, '0.9.0');
   assert.deepEqual([r.deps(), r.record()], [{}, {}]);
-  assert.deepEqual(r.install(['yanuo.a']), ['yanuo.a']);
+  // 由包取代文件夹，不计为新安装
+  assert.deepEqual(r.install(['yanuo.a']), []);
   assert.deepEqual([r.installed('yanuo.a'), fs.existsSync(path.join(r.dir, 'yanuo.a'))], ['1.0.0', false]);
 });
 

@@ -9,7 +9,7 @@ import { ComponentManager } from '../src/main/components/manager.ts';
 import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeComponent } from './comp-helpers.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { systemProgram } from '../src/main/paths.ts';
-import type { ComponentGroup, ComponentList, ComponentSettings, InstallResult } from '../src/shared/public/components.ts';
+import type { ComponentGroup, ComponentList, ComponentSettings, GroupItem, InstallResult } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 import { ManualClock } from './manual-clock.ts';
 import { folderOf, packSummary, writePack, type PackFixture } from './pack-helpers.ts';
@@ -42,7 +42,7 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
   fs.mkdirSync(pre);
   fs.mkdirSync(dir, { recursive: true });
   prepare(dir);
-  let settings = readComponents({ groups: [], ...saved }, pre);
+  let settings = readComponents(saved);
   const changed: number[] = [];
   const bus: [string, unknown][] = [];
   const manager = new ComponentManager({
@@ -111,11 +111,11 @@ test('从 npm 安装组合包：包内组件全部安装，按包内顺序排在
   electron.fork = fakeYarn({ members: ['test.main', { id: 'test.tts', extra: { enabled: false } }, 'test.asr'], main: 'test.main' });
   registry(t, { '1.0.0': IDS }, 'test.main');
   assert.deepEqual(await add(), { ok: true });
-  assert.deepEqual([r.settings().order, r.settings().off], [IDS, ['test.tts']]);
+  assert.deepEqual([r.settings().groups, r.settings().off], [['test.old', ...IDS], ['test.tts']]);
   assert.equal(r.changed.length, 1);
   const list = await r.list();
   assert.deepEqual(list.rows.map(x => [x.id, x.pack, x.npm, x.on]), [
-    ['test.main', PACK, PACK, true], ['test.tts', PACK, PACK, false], ['test.asr', PACK, PACK, true], ['test.old', undefined, undefined, true],
+    ['test.old', undefined, undefined, true], ['test.main', PACK, PACK, true], ['test.tts', PACK, PACK, false], ['test.asr', PACK, PACK, true],
   ]);
   assert.deepEqual(list.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: 'test.main', ids: IDS, lead: 'test.main' }]);
   assert.equal(r.manager.store.get('test.tts')?.dir, path.join(r.dir, 'node_modules', PACK, 'tts'));
@@ -154,7 +154,7 @@ test('安装组合包：包内有不合格的组件、与 package.json 不一致
       assert.deepEqual(await add(), result);
       assert.deepEqual(await r.ids(), ['test.old']);
       assert.deepEqual([(await r.list()).packs, (await r.list()).unusable], [[], []]);
-      assert.deepEqual([r.manager.project.dependencies(), r.settings().order, r.settings().off], [{}, [], []]);
+      assert.deepEqual([r.manager.project.dependencies(), r.settings().groups, r.settings().off], [{}, ['test.old'], []]);
       assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', PACK)), false);
       assert.deepEqual(r.bus, []);
     });
@@ -167,7 +167,7 @@ test('装组合包：里面的组件已经由组件目录里的文件夹或别�
     writeComponent(dir, 'test.tts', { config });
     writeComponent(path.join(dir, 'node_modules'), 'test.asr', {}, other);
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [other]: '1.0.0' } }));
-  }, { order: ['test.tts', 'test.asr'], config: { 'test.tts': { n: 3 } } });
+  }, { groups: ['test.tts', 'test.asr'], config: { 'test.tts': { n: 3 } } });
   r.manager.start();
   registry(t, { '1.0.0': IDS });
   electron.fork = noYarn;
@@ -187,7 +187,7 @@ test('装组合包：里面的组件已经由组件目录里的文件夹或别�
   assert.deepEqual(await installed, { ok: true });
   assert.deepEqual(await r.ids(), ['test.main']);
   assert.deepEqual(r.manager.store.get('test.main')?.source, { kind: 'zip' });
-  assert.deepEqual([r.manager.project.dependencies(), r.settings().order, (await r.list()).packs], [{}, ['test.main'], []]);
+  assert.deepEqual([r.manager.project.dependencies(), (await r.list()).packs], [{}, []]);
 });
 
 test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不安装，不运行 yarn；安装后发现重复时卸载该包，组合包保持安装', async t => {
@@ -228,7 +228,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
 test('安装组合包失败(包内组件的 id 与摘要不一致)：设置没有保存过，分组和选用记录和装之前一样', async t => {
   // test.old 是服务 tts 唯一的提供者；分组中保留一个已卸载组件的 id，与待安装包内的组件 id 相同
   const groups = [group('g', ['test.old', 'test.tts'])];
-  const r = rig(t, dir => writeComponent(dir, 'test.old', { provides: { tts: {} } }), { order: ['test.old'], groups });
+  const r = rig(t, dir => writeComponent(dir, 'test.old', { provides: { tts: {} } }), { groups });
   r.manager.start();
   const before = r.settings();
   assert.deepEqual([before.groups, before.chosen], [groups, {}]);
@@ -237,12 +237,12 @@ test('安装组合包失败(包内组件的 id 与摘要不一致)：设置没�
   const result = await add() as { ok: boolean; error?: string };
   assert.match(result.error ?? '', /不一致/);
   assert.equal(r.settings(), before);
-  assert.deepEqual([r.settings().groups, r.settings().chosen, r.settings().order, r.settings().off], [groups, {}, ['test.old'], []]);
+  assert.deepEqual([r.settings().groups, r.settings().chosen, r.settings().off], [groups, {}, []]);
   assert.deepEqual([await r.ids(), r.manager.project.dependencies()], [['test.old'], {}]);
-  // 合格的包安装后再规整：此前唯一的提供者记为选用，分组中没有领头组件时其他成员不在分组中
+  // 合格的包安装后再规整：此前唯一的提供者记为选用；领头组件排在顶层最后，包里别的组件随之移出分组
   electron.fork = fakeYarn({ members: IDS, main: 'test.main' });
   assert.deepEqual(await add(), { ok: true });
-  assert.deepEqual([r.settings().groups, r.settings().chosen], [[group('g', ['test.old'])], { tts: 'test.old' }]);
+  assert.deepEqual([r.settings().groups, r.settings().chosen], [[group('g', ['test.old']), ...IDS], { tts: 'test.old' }]);
 });
 
 test('安装 zip：组件 id 属于已安装的 npm 组合包时在选择文件时即拒绝，不保留暂存文件；选择文件后才安装该组合包的，在确认安装时拒绝', async t => {
@@ -264,7 +264,7 @@ test('安装 zip：组件 id 属于已安装的 npm 组合包时在选择文件�
   assert.deepEqual([r.settings(), r.manager.store.get('test.tts')?.source, (await r.list()).packs.map(p => p.ids)], [before, { kind: 'npm', name: PACK }, [IDS]]);
 });
 
-test('组合包更换版本：不视为与自身重复；包中移除的组件按卸载清理，新增的组件排在末尾，其他组件的启停、设置和分组位置不变', async t => {
+test('组合包更换版本：不视为与自身重复；包中移除的组件按卸载清理，新增的组件排在领头组件之后，其他组件的启停、设置和分组位置不变', async t => {
   const r = rig(t);
   r.manager.start();
   registry(t, { '1.0.0': IDS, '1.1.0': ['test.main', 'test.asr', 'test.mt'] }, 'test.main');
@@ -287,7 +287,7 @@ test('组合包更换版本：不视为与自身重复；包中移除的组件�
   assert.equal(r.changed.length, before + 1);
   assert.deepEqual(await r.ids(), ['test.asr', 'test.main', 'test.mt']);
   const s = r.settings();
-  assert.deepEqual([s.order, s.off, s.config, s.chosen], [['test.main', 'test.asr', 'test.mt'], ['test.asr'], { 'test.asr': { n: 7 } }, {}]);
+  assert.deepEqual([s.off, s.config, s.chosen], [['test.asr'], { 'test.asr': { n: 7 } }, {}]);
   assert.deepEqual([r.manager.secrets.has('test.tts', 'apiKey'), r.manager.secrets.has('test.asr', 'apiKey')], [false, true]);
   assert.equal(await invoke(IPC.storageCall, 'test.asr', { op: 'get', key: 'k' }), 1);
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.tts']]);
@@ -317,7 +317,7 @@ test('组合包更换版本后复核不合格：此前的版本、依赖清单�
   assert.equal(await invoke(IPC.storageCall, 'test.tts', { op: 'get', key: 'k' }), 1);
 });
 
-test('卸载组合包中的任一组件：卸载整个包，清除全部组件的设置、secret、数据、顺序和选用记录，各发送一条通知；仅发布一次', async t => {
+test('卸载组合包中的任一组件：卸载整个包，清除全部组件的设置、secret、数据和选用记录，各发送一条通知；仅发布一次', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.old'));
   r.manager.start();
   registry(t, { '1.0.0': IDS }, 'test.main');
@@ -338,7 +338,7 @@ test('卸载组合包中的任一组件：卸载整个包，清除全部组件�
   assert.deepEqual(await r.ids(), ['test.old']);
   assert.deepEqual((await r.list()).packs, []);
   const s = r.settings();
-  assert.deepEqual([s.order, s.off, s.config, s.chosen, r.manager.project.dependencies()], [[], [], {}, {}, {}]);
+  assert.deepEqual([s.off, s.config, s.chosen, r.manager.project.dependencies()], [[], {}, {}, {}]);
   assert.deepEqual(IDS.map(id => r.manager.secrets.has(id, 'apiKey')), [false, false, false]);
   for (const id of IDS) assert.equal(await invoke(IPC.storageCall, id, { op: 'get', key: 'k' }), null);
   assert.deepEqual(r.bus, IDS.map(id => [BUS_COMPONENT_REMOVED, id]));
@@ -362,7 +362,7 @@ test('不能使用的组合包换成能用的版本：各组件的开关和设�
   electron.fork = fakeYarn({ version: '1.1.0', members: [{ id: 'test.main', extra: { config, enabled: false } }, { id: 'test.asr', extra: { config } }], main: 'test.main' });
   assert.deepEqual(await add('1.1.0'), { ok: true });
   assert.deepEqual((await r.list()).rows.map(x => [x.id, x.on]), [['test.main', true], ['test.asr', false]]);
-  assert.deepEqual([r.settings().order, r.settings().config, r.manager.secrets.has('test.tts', 'apiKey')], [['test.main', 'test.asr'], { 'test.asr': { n: 7 } }, false]);
+  assert.deepEqual([r.settings().config, r.manager.secrets.has('test.tts', 'apiKey')], [{ 'test.asr': { n: 7 } }, false]);
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.tts']]);
 });
 
@@ -380,52 +380,54 @@ test('移除不能使用的组合包：按包里 pack.json 和各清单写的 id
   r.manager.start();
   const list = await r.list();
   assert.deepEqual([list.rows, list.packs, list.unusable.map(u => [u.folder, u.npm, u.ids])], [[], [], [[at, PACK, IDS]]]);
-  assert.deepEqual(r.settings().order, IDS);
   assert.deepEqual(await invoke(IPC.compRemoveUnusable, at), { ok: true });
-  assert.deepEqual([r.settings().order, r.settings().config, r.manager.secrets.has('test.tts', 'apiKey'), r.manager.project.dependencies()], [[], {}, false, {}]);
+  assert.deepEqual([r.settings().config, r.manager.secrets.has('test.tts', 'apiKey'), r.manager.project.dependencies()], [{}, false, {}]);
   assert.deepEqual(r.bus.map(([, id]) => id).sort(), [...IDS].sort());
   assert.deepEqual((await r.list()).unusable, []);
 });
 
-test('分组中的位置：页面单独移动子组件时恢复到领头组件之后；整体移动后保持位置，重启或启停组件均不改变', async t => {
+test('分组中的位置：页面单独移动子组件时恢复到领头组件之后；整体移动后保持位置，组件顺序随之改变，重启或启停组件均不改变', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.old'), { groups: [group('a', ['test.old']), group('b', [])] });
   r.manager.start();
   registry(t, { '1.0.0': IDS }, 'test.main');
   electron.fork = fakeYarn({ members: IDS, main: 'test.main' });
   assert.deepEqual(await add(), { ok: true });
-  // 刚装上的不在分组树里
-  assert.deepEqual(r.settings().groups, [group('a', ['test.old']), group('b', [])]);
-  const set = (groups: ComponentGroup[]): Promise<unknown> => invoke(IPC.compSet, { kind: 'groups', groups });
+  // 刚装上的排在顶层最后
+  const added = [group('a', ['test.old']), group('b', []), ...IDS];
+  assert.deepEqual(r.settings().groups, added);
+  const set = (groups: GroupItem[]): Promise<unknown> => invoke(IPC.compSet, { kind: 'groups', groups });
   // 只拖了子组件进分组：领头的不在分组里，子组件也不在
-  assert.deepEqual(await set([group('a', ['test.old', 'test.tts']), group('b', [])]), { ok: true });
-  assert.deepEqual(r.settings().groups, [group('a', ['test.old']), group('b', [])]);
+  assert.deepEqual(await set([group('a', ['test.old', 'test.tts']), group('b', []), 'test.main', 'test.asr']), { ok: true });
+  assert.deepEqual(r.settings().groups, added);
   // 标题行拖进分组：整包进去
   assert.deepEqual(await set([group('a', ['test.main', 'test.old']), group('b', [])]), { ok: true });
   assert.deepEqual(r.settings().groups, [group('a', [...IDS, 'test.old']), group('b', [])]);
+  const rows = async (): Promise<string[]> => (await r.list()).rows.map(x => x.id);
+  assert.deepEqual(await rows(), [...IDS, 'test.old']);
   // 子组件单独挪到别的分组
   assert.deepEqual(await set([group('a', ['test.main', 'test.tts', 'test.old']), group('b', ['test.asr'])]), { ok: true });
   assert.deepEqual(r.settings().groups, [group('a', [...IDS, 'test.old']), group('b', [])]);
   // 整体挪到另一个分组
   assert.deepEqual(await set([group('a', ['test.old']), group('b', IDS)]), { ok: true });
   const moved = [group('a', ['test.old']), group('b', IDS)];
-  assert.deepEqual(r.settings().groups, moved);
-  const order = r.settings().order;
+  assert.deepEqual([r.settings().groups, await rows()], [moved, ['test.old', ...IDS]]);
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.main', on: false }), { ok: true });
   r.manager.start();
-  assert.deepEqual([r.settings().groups, r.settings().order, r.settings().off], [moved, order, ['test.main']]);
+  assert.deepEqual([r.settings().groups, await rows(), r.settings().off], [moved, ['test.old', ...IDS], ['test.main']]);
   // 停用主组件不动别的组件的开关
   assert.deepEqual((await r.list()).rows.filter(x => x.pack === PACK).map(x => [x.id, x.on]), [['test.main', false], ['test.tts', true], ['test.asr', true]]);
 });
 
-test('预装的组合包取代旧的单组件包：组件的设置、secret、数据、开关、选用记录和顺序都还在，整包在主组件所在的分组；不发卸载通知', async t => {
+test('预装的组合包取代旧的单组件包：组件的设置、secret、数据、开关和选用记录都还在，整包在主组件所在的分组；不发卸载通知；用户卸载过的组件随组合包装上时，按清单的声明默认停用', async t => {
   const old = (id: string): string => `foxpanel-component-${id.replace('.', '-')}`;
   const r = rig(t, dir => {
     for (const id of ['test.main', 'test.tts']) writeComponent(path.join(dir, 'node_modules'), id, { slot: undefined, provides: { [folderOf(id)]: {} }, config }, old(id));
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [old('test.main')]: '1.0.0', [old('test.tts')]: '1.0.0' } }));
-    fs.writeFileSync(path.join(dir, 'preinstalled-versions.json'), JSON.stringify({ [old('test.main')]: '1.0.0', [old('test.tts')]: '1.0.0' }));
+    fs.writeFileSync(path.join(dir, 'preinstalled-versions.json'), JSON.stringify(Object.fromEntries(IDS.map(id => [old(id), '1.0.0']))));
   }, {
-    order: ['test.tts', 'test.main'], off: ['test.tts'], config: { 'test.main': { n: 5 }, 'test.tts': { n: 6 } }, chosen: { tts: 'test.tts' },
-    groups: [group('service', ['test.main']), group('output', ['test.tts'])], names: { 'test.tts': '合成' },
+    // test.asr 已卸载，分组树中保留它的位置
+    off: ['test.tts'], config: { 'test.main': { n: 5 }, 'test.tts': { n: 6 } }, chosen: { tts: 'test.tts' },
+    groups: [group('service', ['test.main']), group('output', ['test.tts', 'test.asr'])], names: { 'test.tts': '合成' },
   });
   r.manager.start();
   assert.deepEqual(await r.ids(), ['test.main', 'test.tts']);
@@ -433,19 +435,19 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
   await invoke(IPC.storageCall, 'test.tts', { op: 'set', key: 'k', value: 1 });
   const before = r.settings();
 
-  // 新版本程序附带组合包：包含已有的两个组件和一个清单声明默认停用的新组件
+  // 新版本程序附带组合包：包含已有的两个组件和卸载过的一个。test.main 的清单也声明默认停用，它已启用，保持不变
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', pkg: PACK, main: 'test.main', members: [
-    { id: 'test.main', extra: { config } }, { id: 'test.tts', extra: { config } }, { id: 'test.asr', extra: { enabled: false } },
+    { id: 'test.main', extra: { config, enabled: false } }, { id: 'test.tts', extra: { config } }, { id: 'test.asr', extra: { enabled: false } },
   ] });
   electron.fork = noYarn;
   r.manager.start();
   assert.deepEqual(r.manager.project.dependencies(), { [PACK]: '2.0.0' });
   assert.deepEqual((await r.list()).rows.map(x => [x.id, x.version, x.npm, x.pack, x.on]), [
-    ['test.tts', '2.0.0', PACK, PACK, false], ['test.main', '2.0.0', PACK, PACK, true], ['test.asr', '2.0.0', PACK, PACK, false],
+    ['test.main', '2.0.0', PACK, PACK, true], ['test.tts', '2.0.0', PACK, PACK, false], ['test.asr', '2.0.0', PACK, PACK, false],
   ]);
   const s = r.settings();
   assert.deepEqual([s.config, s.chosen, s.names], [before.config, before.chosen, before.names]);
-  assert.deepEqual([s.order, s.off], [['test.tts', 'test.main', 'test.asr'], ['test.tts', 'test.asr']]);
+  assert.deepEqual(s.off, ['test.tts', 'test.asr']);
   assert.deepEqual(s.groups, [group('service', IDS), group('output', [])]);
   assert.equal(r.manager.secrets.has('test.main', 'apiKey'), true);
   assert.equal(await invoke(IPC.storageCall, 'test.tts', { op: 'get', key: 'k' }), 1);
@@ -458,25 +460,24 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
 
 test('首次启动：分组依据预装列表，预装组合包中的主组件不移动', t => {
   const listed = [{ group: 'service', ids: ['test.main'] }, { group: 'output', ids: ['test.tts', 'test.asr'] }];
-  // 预装列表在读设置之前写好
-  const r = rig(t, dir => fs.writeFileSync(path.join(dir, '..', '..', 'pre', 'preinstalled.json'), JSON.stringify(listed)), { groups: undefined });
+  const r = rig(t, dir => fs.writeFileSync(path.join(dir, '..', '..', 'pre', 'preinstalled.json'), JSON.stringify(listed)));
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', pkg: PACK, main: 'test.main', members: IDS });
   electron.fork = noYarn;
   r.manager.start();
-  assert.deepEqual([r.manager.project.dependencies(), r.settings().order], [{ [PACK]: '2.0.0' }, IDS]);
+  assert.deepEqual(r.manager.project.dependencies(), { [PACK]: '2.0.0' });
   assert.deepEqual(r.settings().groups, [group('service', IDS), group('output', [])]);
 });
 
-test('从源码运行：直接读取构建产物中的组合包，其中的组件加入顺序，不可卸载', async t => {
+test('从源码运行：直接读取构建产物中的组合包，其中的组件列入分组树，不可卸载', async t => {
   const r = rig(t, () => undefined, {}, true);
   writePack(path.join(r.packs, 'x'), { pkg: PACK, main: 'test.main', members: ['test.main', { id: 'test.tts', extra: { enabled: false } }] });
   r.manager.start();
-  assert.deepEqual([r.settings().order, r.settings().off, r.manager.project.dependencies()], [['test.main', 'test.tts'], ['test.tts'], {}]);
+  assert.deepEqual([r.settings().groups, r.settings().off, r.manager.project.dependencies()], [['test.main', 'test.tts'], ['test.tts'], {}]);
   assert.deepEqual((await r.list()).packs.map(p => [p.name, p.main, p.ids]), [[PACK, 'test.main', ['test.main', 'test.tts']]]);
   assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: false, error: '从源码运行时，随程序附带的组件不能卸载' });
 });
 
-test('开发文件夹登记组合包的根目录：里面的组件都加载、排进顺序；卸载其中一个取消登记整个文件夹；不合格的不登记', async t => {
+test('开发文件夹登记组合包的根目录：里面的组件都加载、列入分组树；卸载其中一个取消登记整个文件夹；不合格的不登记', async t => {
   const r = rig(t);
   r.manager.start();
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'devMode', on: true }), { ok: true });
@@ -486,7 +487,7 @@ test('开发文件夹登记组合包的根目录：里面的组件都加载、�
   const list = await r.list();
   assert.deepEqual(list.rows.map(x => [x.id, x.dev, x.pack, x.folder]), [['test.main', true, 'dev-pack', path.join(dev, 'main')], ['test.tts', true, 'dev-pack', path.join(dev, 'tts')]]);
   assert.deepEqual(list.packs.map(p => [p.name, p.main, p.ids]), [['dev-pack', 'test.main', ['test.main', 'test.tts']]]);
-  assert.deepEqual([r.settings().dev, r.settings().order], [[dev], ['test.main', 'test.tts']]);
+  assert.deepEqual([r.settings().dev, r.settings().groups], [[dev], ['test.main', 'test.tts']]);
   assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: true });
   assert.deepEqual([r.settings().dev, await r.ids()], [[], []]);
   assert.ok(fs.existsSync(path.join(dev, 'tts', 'component.json')));

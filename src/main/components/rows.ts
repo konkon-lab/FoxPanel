@@ -9,27 +9,27 @@ import { ownValue } from '../../shared/util.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
 import { componentUrl, secretsOf } from './plans.ts';
-import { sortByOrder } from './settings.ts';
+import { sortByTree } from './settings.ts';
 import type { UnusableFolder } from './store.ts';
 
 // 部件挂进的插槽、数据给的服务的名字：由声明该扩展点的组件命名(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
-// 多个组件均有命名时取设置顺序最前者；均未命名时为 undefined
+// 多个组件均有命名时取组件顺序最前者；均未命名时为 undefined
 function labelOf(shape: ComponentShape, a: Active): Text | undefined {
   const { form, of } = shape;
   if (of === undefined) return undefined;
-  for (const { manifest: m } of sortByOrder(a.all, a.settings.order)) {
+  for (const { manifest: m } of sortByTree(a.all, a.settings.groups)) {
     const text = form === 'part' ? ownValue(m.panel?.names, of) : form === 'data' ? ownValue(m.accepts, of) : undefined;
     if (text !== undefined) return text;
   }
   return undefined;
 }
 
-// 显示的提供某个服务的组件：正在提供着的(不止一个时取最前者)；没有时依次取选用记录中的、已启用的、已安装的，按设置顺序
+// 显示的提供某个服务的组件：正在提供着的(不止一个时取最前者)；没有时依次取选用记录中的、已启用的、已安装的，按组件顺序
 function provider(name: string, a: Active): Installed | null {
   const [first] = a.effective(name);
   if (first) return first;
   const s = a.settings;
-  const all = inOrder(a.loaded.filter(c => isProviderOf(c.manifest, name)), s.order);
+  const all = inOrder(a.loaded.filter(c => isProviderOf(c.manifest, name)), s.groups);
   return all.find(c => c.manifest.id === ownValue(s.chosen, name)) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
 }
 
@@ -52,12 +52,12 @@ const picksOf = (m: Manifest, a: Active): ComponentRow['picks'] => m.settings.fl
   return [{ name: d.service, id: id || null, on: a.has(id) }];
 });
 
-// 按设置顺序的各行(不含只在这次运行加载的组件)；secretSet、secretHint 给出一个密钥是否已设置和它的预览
+// 按组件顺序的各行(不含只在这次运行加载的组件)；secretSet、secretHint 给出一个密钥是否已设置和它的预览
 export function componentRows(a: Active, secretSet: (id: string, key: string) => boolean, secretHint: (id: string, key: string) => string = () => ''): ComponentRow[] {
   const s = a.settings;
   const singles = singleSlots(a.loaded.map(c => c.manifest));
   const owners = a.owners();
-  return sortByOrder(a.all, s.order).map(({ dir, manifest: m, source, pack, code }) => {
+  return sortByTree(a.all, s.groups).map(({ dir, manifest: m, source, pack, code }) => {
     const secrets = secretsOf(m.id, m.settings);
     const shape = shapeOf(m);
     const label = labelOf(shape, a);

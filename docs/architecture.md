@@ -332,7 +332,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 
 | 路径 | 内容 | 谁写 |
 |---|---|---|
-| `config.json` | `{ "settings": { language, components, app, panels } }`：界面语言、组件的顺序、开关、设置和分组、应用设置、面板外观(`panels.dark`)。无法读取时使用默认设置 | 核心，`src/main/settings.ts` |
+| `config.json` | `{ "settings": { language, components, app, panels } }`：界面语言、组件的开关、设置和分组树(组件顺序由它得出)、应用设置、面板外观(`panels.dark`)。无法读取时使用默认设置 | 核心，`src/main/settings.ts` |
 | `components/` | 组件项目(yarn)：组件包(预装组件、从市场装的)在 `node_modules/`，zip 装的组件在 `<id>/` | 核心，见 [组件管理](component-manager.md)、[组件市场](market.md) |
 | `component-data/<id>.json` | 组件自己的数据(`ctx.storage`)。SteamVR 组件的面板布局在它的 `layout` 键里 | 核心 |
 | `secrets.json` | 加密的密钥 | 核心 |
@@ -376,7 +376,7 @@ src/
 │   ├─ states.ts         组件自己的状态：记着最新的一份，发给主窗口和加载了它的面板页面
 │   ├─ pages.ts          媒体页面
 │   ├─ settings.ts       config.json 的读写，当前的设置 Config
-│   ├─ settings-v04.ts   0.4 的配置文件里保存在组件配置中的核心设置的读取
+│   ├─ settings-v04.ts   0.4 的配置文件的换算：保存在组件配置中的核心设置、单独保存的组件顺序
 │   ├─ logs.ts           运行日志的内存缓冲
 │   ├─ datadir.ts        数据文件夹的目录浏览
 │   ├─ desktop.ts        托盘、管理员权限、CPU 和内存、Windows 安全验证

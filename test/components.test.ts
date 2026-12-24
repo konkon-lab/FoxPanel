@@ -141,7 +141,7 @@ test('动作声明的名单：装着的组件里包中有 vr/actions.json 的，
   }
   fs.mkdirSync(path.join(dir, 'yanuo.b', 'vr'));
   store.scan([]);
-  const s = { ...EMPTY, order: ['yanuo.c', 'yanuo.b', 'yanuo.a'], off: ['yanuo.c'] };
+  const s = { ...EMPTY, groups: ['yanuo.c', 'yanuo.b', 'yanuo.a'], off: ['yanuo.c'] };
   assert.deepEqual(xrFragments(store, s), [
     { component: 'yanuo.c', dir: path.join(dir, 'yanuo.c') },
     { component: 'yanuo.a', dir: path.join(dir, 'yanuo.a') },
@@ -295,7 +295,7 @@ test('npm 装的组件：读 node_modules/<包名>，同 id 时优先于文件�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('改动：选用单选插槽的部件(记进选用记录并打开，顺序不动)、同类排序、设置值校验和夹紧', () => {
+test('改动：选用单选插槽的部件(记进选用记录并打开，顺序不动)、设置值校验和夹紧', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'yanuo.cand-a', { slot: 'candidates' });
@@ -305,12 +305,10 @@ test('改动：选用单选插槽的部件(记进选用记录并打开，顺序�
   component(dir, 'yanuo.kb', { page: undefined, panel: { page: 'page.js', width: 480, height: 200, slots: { candidates: { single: true }, sidepage: {} } } });
   store.scan([]);
   const order = ['yanuo.cand-a', 'yanuo.p1', 'yanuo.cand-b', 'yanuo.p2', 'yanuo.kb'];
-  let s: ComponentSettings = { ...EMPTY, order, off: ['yanuo.cand-b'] };
+  let s: ComponentSettings = { ...EMPTY, groups: order, off: ['yanuo.cand-b'] };
   s = applyPatch(s, { kind: 'choose', key: 'slot:candidates', id: 'yanuo.cand-b' }, store.all);
-  assert.deepEqual([s.chosen, s.off, s.order], [{ 'slot:candidates': 'yanuo.cand-b' }, [], order]);
+  assert.deepEqual([s.chosen, s.off, s.groups], [{ 'slot:candidates': 'yanuo.cand-b' }, [], order]);
   assert.deepEqual(active(store, s).filter(c => c.manifest.slot === 'candidates').map(c => c.manifest.id), ['yanuo.cand-b']);
-  s = applyPatch(s, { kind: 'order', ids: ['yanuo.p2', 'yanuo.p1'] }, store.all);
-  assert.deepEqual(s.order, ['yanuo.cand-a', 'yanuo.p2', 'yanuo.cand-b', 'yanuo.p1', 'yanuo.kb']);
   s = applyPatch(s, { kind: 'configs', id: 'yanuo.p1', values: { n: 99 } }, store.all);
   assert.equal(rowsOf(store, s, () => false).find(r => r.id === 'yanuo.p1')?.config['n'], 10);
   assert.throws(() => applyPatch(s, { kind: 'configs', id: 'yanuo.p1', values: { n: 'x' } }, store.all));
@@ -358,9 +356,9 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   assert.deepEqual(active(store, { ...s, off: [] }).filter(c => c.manifest.skin !== undefined), []);
   assert.deepEqual([singleOf(store, store.get('t.skin')?.manifest ?? assert.fail('t.skin')), singleOf(store, store.get('t.ru')?.manifest ?? assert.fail('t.ru'))], ['skin:', null]);
   // 选用一个：记进选用记录并打开，顺序不动，只有它在用；它关着时没有在用的皮肤
-  const order = ['t.skin', 't.warm'];
-  const warm = applyPatch({ ...s, order }, { kind: 'choose', key: 'skin:', id: 't.warm' }, store.all);
-  assert.deepEqual([warm.chosen, warm.off, warm.order], [{ 'skin:': 't.warm' }, [], order]);
+  const groups = ['t.skin', 't.warm'];
+  const warm = applyPatch({ ...s, groups }, { kind: 'choose', key: 'skin:', id: 't.warm' }, store.all);
+  assert.deepEqual([warm.chosen, warm.off, warm.groups], [{ 'skin:': 't.warm' }, [], groups]);
   assert.match(skinOf(warm) ?? '', /^fox:\/\/component\/t\.warm\/skin\.css\?t=\d+$/);
   assert.equal(skinOf(applyPatch(warm, { kind: 'on', id: 't.warm', on: false }, store.all)), null);
   // 都不用：全部停用并删除选用记录；卸载选用的皮肤时同步删除记录
@@ -416,7 +414,7 @@ test('分组和名字：自建分组去重、一个组件只在一个分组；�
   component(dir, 'yanuo.p1', { fields: [{ key: 'n', type: 'number', label: 'n', default: 1, min: 0, max: 10 }, { key: 'b', type: 'toggle', label: 'b', default: false }] });
   component(dir, 'yanuo.p2');
   store.scan([]);
-  let s: ComponentSettings = { ...EMPTY, order: ['yanuo.p1', 'yanuo.p2'] };
+  let s: ComponentSettings = { ...EMPTY, groups: ['yanuo.p1', 'yanuo.p2'] };
   const groups = [{ id: 'a', name: ' 常用 ', items: ['yanuo.p1', 'yanuo.p2'] }, { id: 'a', name: '重复', items: [] }, { id: 'b', name: '', items: [] }, { id: 'c', name: '第二', items: ['yanuo.p1'] }];
   s = applyPatch(s, parsePatch({ kind: 'groups', groups }), store.all);
   assert.deepEqual(s.groups, [{ id: 'a', name: '常用', items: ['yanuo.p1', 'yanuo.p2'] }, { id: 'c', name: '第二', items: [] }]);
@@ -455,7 +453,7 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
     fields: [{ key: 'x', type: 'text', label: 'x', default: 'own' }, { key: 'apiKey', type: 'secret', label: 'k' }],
   });
   store.scan([]);
-  let s: ComponentSettings = { ...EMPTY, order: ['yanuo.cloud', 'yanuo.out'] };
+  let s: ComponentSettings = { ...EMPTY, groups: ['yanuo.cloud', 'yanuo.out'] };
   assert.deepEqual(active(store, s).map(c => c.manifest.id), ['yanuo.cloud', 'yanuo.out']);
   assert.deepEqual(mainComponents(store, s).map(c => c.id), ['yanuo.out']);
   const [main] = mainComponents(store, s);
@@ -519,7 +517,7 @@ test('选用组件的设置项(provider)：仅接受已安装、提供该服务�
   store.scan([]);
   const picksOf = (x: ComponentSettings, id = 'a.tts'): unknown => rowsOf(store, x, () => false).find(r => r.id === id)?.picks;
   const off = ['a.synth', 'b.synth', 'c.synth', 'a.cloud', 'a.other'];
-  let s: ComponentSettings = { ...EMPTY, order: ['a.tts', ...off], off };
+  let s: ComponentSettings = { ...EMPTY, groups: ['a.tts', ...off], off };
   // 没选：列表里有这一条，选中的组件是 null
   assert.deepEqual(picksOf(s), [{ name: 'synth', id: null, on: false }]);
   // 不提供这个服务的、没装的、只在这次运行加载的组件和不是字符串的值不收
@@ -553,7 +551,7 @@ test('选用组件的设置项：同名提供者里有只在这次运行加载�
   component(dir, 'a.synth', serviceOf('synth'));
   component(path.join(root, 'dev'), 'dev.synth', serviceOf('synth', { page: undefined, main: 'page.js', fields: [pickField('synth')] }));
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.tts', 'a.synth'], chosen: { synth: 'a.synth' } };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.tts', 'a.synth'], chosen: { synth: 'a.synth' } };
   assert.equal(mainOf(store, s, 'a.tts')?.config['provider'], 'dev.synth');
   assert.equal(rowsOf(store, s, () => false).find(r => r.id === 'a.tts')?.config['provider'], 'a.synth');
   // 它自己的设置项不指向自己
@@ -571,7 +569,7 @@ test('开关、选用的改动仅修改指定的组件：其必需服务与选�
   component(dir, 'a.kb', { page: undefined, panel: { page: 'page.js', width: 480, height: 200, slots: { candidates: { single: true } } } });
   store.scan([]);
   const all = ['a.user', 'a.cand', 'a.cloud', 'a.synth'];
-  const s: ComponentSettings = { ...EMPTY, order: all, off: all, config: { 'a.user': { provider: 'a.synth' } } };
+  const s: ComponentSettings = { ...EMPTY, groups: all, off: all, config: { 'a.user': { provider: 'a.synth' } } };
   assert.deepEqual(applyPatch(s, { kind: 'on', id: 'a.user', on: true }, store.all).off, ['a.cand', 'a.cloud', 'a.synth']);
   assert.deepEqual(applyPatch(s, { kind: 'choose', key: 'slot:candidates', id: 'a.cand' }, store.all).off, ['a.user', 'a.cloud', 'a.synth']);
   assert.deepEqual(applyPatch({ ...s, off: [] }, { kind: 'on', id: 'a.cloud', on: false }, store.all).off, ['a.cloud']);
@@ -603,7 +601,7 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   // 只有 id 开着、别的都关着时，打开它依赖的组件之后被打开的那些
   const opened = (id: string, chosen: ComponentSettings['chosen'] = {}, all = store.loaded): string[] => {
     const off = order.filter(x => x !== id);
-    const left = openDependencies({ ...EMPTY, order, off, chosen }, id, all).off;
+    const left = openDependencies({ ...EMPTY, groups: order, off, chosen }, id, all).off;
     return off.filter(x => !left.includes(x));
   };
   // 必需的服务：同名的提供者都关着、装着不止一个、没有选用记录时一个都不打开
@@ -613,7 +611,7 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   assert.deepEqual(opened('a.user', CLOUD), ['a.cloud', 'a.net']);
   assert.deepEqual(opened('a.user', { cloud: 'b.cloud' }), ['b.cloud']);
   // 已有开着的提供者(排在后面的也算)：不打开别的，设置原样返回
-  const settled: ComponentSettings = { ...EMPTY, order, off: order.filter(x => x !== 'a.user' && x !== 'b.cloud') };
+  const settled: ComponentSettings = { ...EMPTY, groups: order, off: order.filter(x => x !== 'a.user' && x !== 'b.cloud') };
   assert.equal(openDependencies(settled, 'a.user', store.loaded), settled);
   // provider 设置项的服务选用的组件和它必需的；选用组件自身 provider 设置项所选的组件一并启用
   assert.deepEqual(opened('a.user', { ...CLOUD, synth: 'a.synth' }), ['a.cloud', 'a.net', 'a.synth', 'a.key']);
@@ -625,12 +623,12 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   // 要的服务没有组件提供：没有要打开的
   assert.deepEqual(opened('a.lone'), []);
   // 这个组件自己关着、没装：设置原样返回
-  const closed: ComponentSettings = { ...EMPTY, order, off: order, chosen: { synth: 'a.synth' } };
+  const closed: ComponentSettings = { ...EMPTY, groups: order, off: order, chosen: { synth: 'a.synth' } };
   assert.equal(openDependencies(closed, 'a.user', store.loaded), closed);
   assert.equal(openDependencies(closed, 'x.none', store.loaded), closed);
   // 仅在本次运行加载的提供者始终视为启用：不启用已安装的同名提供者，其必需服务正常启用，设置中的开关保持不变
   assert.deepEqual(opened('a.pan'), ['a.net']);
-  const withDev: ComponentSettings = { ...EMPTY, order, off: ['dev.display', 'a.vr', 'a.net'] };
+  const withDev: ComponentSettings = { ...EMPTY, groups: order, off: ['dev.display', 'a.vr', 'a.net'] };
   assert.deepEqual(openDependencies(withDev, 'a.pan', store.loaded).off, ['dev.display', 'a.vr']);
   // 不存在时启用已安装的提供者
   assert.deepEqual(opened('a.pan', {}, store.all), ['a.vr']);
@@ -645,7 +643,7 @@ test('一个服务生效的提供者：有选用记录时只认它，没有时�
   component(dir, 'a.other', serviceOf('other'));
   component(dir, 'a.side');
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['b.synth', 'a.synth', 'a.other', 'a.side'], off: ['b.synth'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['b.synth', 'a.synth', 'a.other', 'a.side'], off: ['b.synth'] };
   const provides = (x: ComponentSettings, id: string): unknown => rowsOf(store, x, () => false).find(r => r.id === id)?.provides;
   // 没有记录：在用的恰为一个时即为该提供者；不止一个时没有，和组件顺序无关
   assert.equal(servingId(store, 'synth', s), 'a.synth');
@@ -687,7 +685,7 @@ test('全部提供者都用的服务名：在用的提供者均算正在提供�
   component(dir, 'a.user', { ...bare, provides: { ime: {} }, requires: { notes: { every: true } } });
   component(dir, 'a.pick', { ...bare, provides: { x: {} }, requires: { notes: { optional: true } }, fields: [{ key: 'one', type: 'provider', label: 'p', service: 'notes' }] });
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['b.out', 'a.out', 'c.out', 'a.user', 'a.pick'], off: ['c.out'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['b.out', 'a.out', 'c.out', 'a.user', 'a.pick'], off: ['c.out'] };
   assert.deepEqual(['notes', 'other', 'ime'].map(name => viewOf(store, EMPTY).isEvery(name)), [true, false, false]);
   assert.ok(logs.some(l => l.includes('setting one selects a provider of notes')));
   // 没有唯一的一个：不交出设置，provider 设置项为空；全部提供者、应用信息和列表里在用的都算
@@ -735,7 +733,7 @@ test('皮肤和单选插槽的部件：没有选用记录、启用的恰为一�
   component(dir, 'a.side');
   component(dir, 'a.kb', { page: undefined, panel: { page: 'page.js', width: 480, height: 200, slots: { candidates: { single: true, name: candidates }, sidepage: {} } } });
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['b.cand', 'a.cand', 'b.skin', 'a.skin', 'a.side', 'a.kb'], off: ['b.cand', 'b.skin'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['b.cand', 'a.cand', 'b.skin', 'a.skin', 'a.side', 'a.kb'], off: ['b.cand', 'b.skin'] };
   const single = (x: ComponentSettings): string[] => active(store, x).map(c => c.manifest.id).filter(id => id.endsWith('.cand') || id.endsWith('.skin'));
   // 没起名的插槽的部件没有 label，不是单选的没有 single
   const rows = rowsOf(store, s, () => false);
@@ -784,14 +782,14 @@ test('主窗口的改动需一并启用哪些组件的依赖：打开、选用�
   assert.equal(owner({ kind: 'configs', id: 'a.cand', values: { provider: 'a.user' } }), null);
   assert.equal(owner({ kind: 'configs', id: 'x.none', values: { provider: 'a.user' } }), null);
   const others: ComponentPatch[] = [
-    { kind: 'order', ids: ['a.user'] }, { kind: 'none', key: 'slot:candidates' }, { kind: 'name', id: 'a.user', name: 'x' },
+    { kind: 'none', key: 'slot:candidates' }, { kind: 'name', id: 'a.user', name: 'x' },
     { kind: 'devMode', on: true }, { kind: 'fold', key: 'u:g', folded: true }, { kind: 'groups', groups: [] }, { kind: 'market', market: EMPTY.market },
   ];
   for (const patch of others) assert.equal(owner(patch), null, patch.kind);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('卸载组件后的设置：删除其设置、顺序、开关及选用它的记录，其余保持不变', () => {
+test('卸载组件后的设置：删除其设置、开关及选用它的记录，分组树里的位置和其余各项保持不变', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.tts', serviceOf('output', { fields: [pickField('synth'), { key: 'n', type: 'number', label: 'n', default: 1 }] }));
@@ -800,14 +798,14 @@ test('卸载组件后的设置：删除其设置、顺序、开关及选用它�
   component(dir, 'b.synth', serviceOf('synth'));
   store.scan([]);
   const s: ComponentSettings = {
-    ...EMPTY, order: ['a.tts', 'a.synth', 'b.tts', 'b.synth'], off: ['a.synth', 'b.synth'],
+    ...EMPTY, groups: ['a.tts', 'a.synth', 'b.tts', 'b.synth'], off: ['a.synth', 'b.synth'],
     // 设置里值等于它的 id 的项不是选用记录：不动
     config: { 'a.tts': { n: 3 }, 'a.synth': { voice: 'x' }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
     chosen: { synth: 'a.synth', voice: 'a.synth', other: 'b.synth' },
   };
   const next = withoutComponents(s, ['a.synth']);
   assert.deepEqual(next, {
-    ...s, order: ['a.tts', 'b.tts', 'b.synth'], off: ['b.synth'],
+    ...s, off: ['b.synth'],
     config: { 'a.tts': { n: 3 }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
     chosen: { other: 'b.synth' },
   });
@@ -838,7 +836,7 @@ test('交出的设置：提供者一项都没写 expose 或没有设置项时，
   component(dir, 'a.bare', serviceOf('bare'));
   component(dir, 'a.out', serviceOf('output', { requires: { cloud: {}, bare: {} } }));
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.bare', 'a.out'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.cloud', 'a.bare', 'a.out'] };
   assert.deepEqual(mainComponents(store, s).map(c => [c.id, c.config, c.secrets, c.exposed]), [
     ['a.cloud', { domain: 'a.com' }, [{ key: 'apiKey', at: ['share:cloud', 'value'] }], {}],
     ['a.bare', {}, [], {}],
@@ -860,7 +858,7 @@ test('交出的设置：requires 几个服务时各在各的服务名下，同�
     fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.out' }, { key: 'apiKey', type: 'secret', label: 'k' }],
   }));
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.key', 'a.twin', 'a.out'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.cloud', 'a.key', 'a.twin', 'a.out'] };
   const out = mainOf(store, s, 'a.out');
   assert.deepEqual([out?.config, out?.secrets], [{ from: 'a.out' }, [{ key: 'apiKey', at: ['a.out', 'apiKey'] }]]);
   assert.deepEqual(out?.exposed, {
@@ -892,7 +890,7 @@ test('交出的设置：同名提供者仅取选用的组件，它没写 expose 
   const { root, store } = setup();
   fill(path.join(root, 'installed'));
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'b.cloud', 'c.cloud', 'a.net', 'a.out'], chosen: { cloud: 'a.cloud' } };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.cloud', 'b.cloud', 'c.cloud', 'a.net', 'a.out'], chosen: { cloud: 'a.cloud' } };
   // 选用的没写 expose：别的两个写了也不给
   assert.deepEqual(seen(store, s), [[{ name: 'cloud', id: 'a.cloud', on: true }], {}]);
   // 选用另一个：和组件顺序无关
@@ -941,7 +939,7 @@ test('交出的设置：只给清单 requires 里必需的服务，可选的不�
   component(dir, 'a.out', serviceOf('output', { requires: { key: {}, cloud: { optional: true } } }));
   component(dir, 'b.out', serviceOf('output', { requires: { cloud: { optional: true }, key: { optional: true } } }));
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.key', 'a.out', 'b.out'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.cloud', 'a.key', 'a.out', 'b.out'] };
   assert.deepEqual(mainOf(store, s, 'a.out')?.exposed, { key: partFrom('a.key') });
   assert.deepEqual(mainOf(store, s, 'b.out')?.exposed, {});
   fs.rmSync(root, { recursive: true, force: true });
@@ -959,10 +957,10 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   component(dir, 'a.self', { provides: { self: {} }, requires: { self: {} } });
   component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } }, requires: { self: {}, keyboard: {} } });
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.d68', 'a.deep', 'a.extra', 'a.keys', 'a.ime', 'a.shell', 'a.self', 'a.zh'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.d68', 'a.deep', 'a.extra', 'a.keys', 'a.ime', 'a.shell', 'a.self', 'a.zh'] };
   const ids = (x: ComponentSettings): string[] => active(store, x).map(c => c.manifest.id);
   const needs = (x: ComponentSettings, id: string): unknown => rowsOf(store, x, () => false).find(r => r.id === id)?.requires;
-  assert.deepEqual(ids(s), s.order);
+  assert.deepEqual(ids(s), s.groups);
   assert.deepEqual(needs(s, 'a.d68'), [{ name: 'keys', id: 'a.keys', on: true }]);
   assert.deepEqual(needs(s, 'a.zh'), [{ name: 'self', id: 'a.self', on: true }, { name: 'keyboard', id: 'a.ime', on: true }]);
 
@@ -985,7 +983,7 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   // 同名的提供者有两个：排前面的缺服务不算时，必需服务一栏指向在用的提供者
   component(dir, 'b.keys', { provides: { keys: {} } });
   store.scan([]);
-  const two = { ...off, order: [...off.order, 'b.keys'] };
+  const two = { ...off, groups: [...off.groups, 'b.keys'] };
   assert.deepEqual(ids(two), ['a.d68', 'a.shell', 'a.self', 'b.keys']);
   assert.deepEqual(needs(two, 'a.d68'), [{ name: 'keys', id: 'b.keys', on: true }]);
   fs.rmSync(root, { recursive: true, force: true });
@@ -1001,7 +999,7 @@ test('一个页面可访问的远程服务：这一页加载的组件清单 requ
   component(dir, 'a.plain', {});
   component(dir, 'a.asr', { page: undefined, media: 'page.js', main: 'page.js', provides: { dictation: {} }, requires: { keyboard: { optional: true }, keys: {} } });
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain', 'a.asr'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain', 'a.asr'] };
   // 一页加载的组件各自写的名字，重复的只留一个；没写的组件不带来名字
   const page = ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain'];
   assert.deepEqual(viewOf(store, EMPTY).remotesOf(page), ['keyboard', 'keys', 'panels']);
@@ -1018,7 +1016,7 @@ test('一个页面可访问的远程服务：这一页加载的组件清单 requ
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('应用信息里的组件：装着的全部，按设置顺序，带目录、清单、开关和是否正在用', () => {
+test('应用信息里的组件：装着的全部，按组件顺序，带目录、清单、开关和是否正在用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.out', { page: undefined, main: 'page.js', provides: { output: {} }, requires: { cloud: {} } });
@@ -1028,7 +1026,7 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
   component(dir, 'a.skin', { page: undefined, skin: 'page.js' });
   component(dir, 'b.skin', { page: undefined, skin: 'page.js' });
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.zh', 'a.out', 'b.skin', 'a.skin', 'a.cloud', 'a.ime'], off: ['a.cloud'], chosen: { 'skin:': 'a.skin' } };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.zh', 'a.out', 'b.skin', 'a.skin', 'a.cloud', 'a.ime'], off: ['a.cloud'], chosen: { 'skin:': 'a.skin' } };
   const list = appComponents(store, s);
   assert.deepEqual(list.map(c => [c.id, c.on, c.active]), [
     ['a.zh', true, true],
@@ -1044,33 +1042,29 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('配置文件里的组件设置：缺的项用默认值，格式错误的项予以舍弃；没有 groups 时用预装列表的分组', () => {
-  const pre = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-pre-'));
-  fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.a'] }]));
-  assert.deepEqual(readComponents(undefined, pre), { ...EMPTY, groups: [{ id: 'basic', name: 'basic', items: ['yanuo.a'] }] });
-  assert.deepEqual(readComponents([], pre).order, []);
+test('配置文件里的组件设置：缺的项用默认值，格式错误的项予以舍弃', () => {
+  for (const raw of [undefined, []]) assert.deepEqual(readComponents(raw), EMPTY);
   const s = readComponents({
-    order: ['yanuo.a', 1], off: 'x', devMode: 1, groups: [], folded: ['u:a', null],
+    off: 'x', devMode: 1, groups: ['yanuo.a', 1], folded: ['u:a', null],
     config: { 'yanuo.a': { n: 1 }, 'yanuo.b': 5, 'yanuo.c': 'x', 'yanuo.d': [1], 'yanuo.e': null },
     names: { 'yanuo.a': '甲', 'yanuo.b': 2 }, market: { registry: 'ftp://x', scripts: true },
-  }, pre);
+  });
   assert.deepEqual(s, {
-    ...EMPTY, order: ['yanuo.a'], folded: ['u:a'], config: { 'yanuo.a': { n: 1 } }, names: { 'yanuo.a': '甲' },
+    ...EMPTY, groups: ['yanuo.a'], folded: ['u:a'], config: { 'yanuo.a': { n: 1 } }, names: { 'yanuo.a': '甲' },
     market: { registry: 'https://registry.npmmirror.com', scripts: true },
   });
   // 各项在配置文件里的顺序
-  assert.deepEqual(Object.keys(s), ['order', 'off', 'config', 'chosen', 'dev', 'devMode', 'groups', 'folded', 'names', 'market']);
+  assert.deepEqual(Object.keys(s), ['off', 'config', 'chosen', 'dev', 'devMode', 'groups', 'folded', 'names', 'market']);
   // 选用记录：只留值是非空字符串的
-  assert.deepEqual(readComponents({ chosen: { synth: 'a.synth', bad: 5, empty: '', none: null } }, pre).chosen, { synth: 'a.synth' });
-  assert.deepEqual(readComponents({ chosen: ['a.synth'] }, pre).chosen, {});
-  fs.rmSync(pre, { recursive: true, force: true });
+  assert.deepEqual(readComponents({ chosen: { synth: 'a.synth', bad: 5, empty: '', none: null } }).chosen, { synth: 'a.synth' });
+  assert.deepEqual(readComponents({ chosen: ['a.synth'] }).chosen, {});
 });
 
 test('组件设置里某个组件的 config 不是对象时按默认值，不影响别的组件', () => {
   const { root, store } = setup();
   component(path.join(root, 'installed'), 'yanuo.p1', { fields: [{ key: 'n', type: 'number', label: 'n', default: 1 }] });
   store.scan([]);
-  const s = readComponents({ config: { 'yanuo.p1': 7 } }, path.join(root, 'pre'));
+  const s = readComponents({ config: { 'yanuo.p1': 7 } });
   assert.deepEqual(rowsOf(store, s, () => false)[0]?.config, { n: 1 });
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -1103,7 +1097,7 @@ test('面板目录：开着的组件声明的面板，按组件顺序，带清�
   fs.mkdirSync(pre, { recursive: true });
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([{ group: 'panels', ids: ['a.kb'] }, 'a.wrist']));
   store.scan([]);
-  const s = { ...EMPTY, order: ['a.kb', 'a.clock', 'a.wrist', 'a.svc', 'a.needy', 'a.side'] };
+  const s = { ...EMPTY, groups: ['a.kb', 'a.clock', 'a.wrist', 'a.svc', 'a.needy', 'a.side'] };
   const list = panelInfos(store, s);
   assert.deepEqual(list.map(p => p.id), ['a.kb', 'a.clock', 'a.wrist', 'a.svc']);
   assert.deepEqual(list[0], {
@@ -1116,7 +1110,7 @@ test('面板目录：开着的组件声明的面板，按组件顺序，带清�
   });
   assert.deepEqual([list[2]?.anchor, list[2]?.glance, list[2]?.meters], ['left', true, 0.14]);
   // 关掉、换顺序
-  assert.deepEqual(panelInfos(store, { ...s, off: ['a.kb'], order: ['a.wrist', 'a.clock'] }).map(p => p.id), ['a.wrist', 'a.clock', 'a.svc']);
+  assert.deepEqual(panelInfos(store, { ...s, off: ['a.kb'], groups: ['a.wrist', 'a.clock'] }).map(p => p.id), ['a.wrist', 'a.clock', 'a.svc']);
   // 没有声明面板的组件
   assert.deepEqual(panelInfos(store, { ...s, off: ['a.kb', 'a.clock', 'a.wrist', 'a.svc'] }), []);
   fs.rmSync(root, { recursive: true, force: true });
@@ -1164,7 +1158,7 @@ test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺
   store.scan([]);
   const ids = (s: ComponentSettings): string[] => active(store, s).map(c => c.manifest.id);
   const parts = (s: ComponentSettings): string[] => (panelPlans(store, s)[0]?.parts['layout'] ?? []).map(c => c.id);
-  const all = { ...EMPTY, order: ['a.ime', 'a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9'] };
+  const all = { ...EMPTY, groups: ['a.ime', 'a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9'] };
   assert.deepEqual([parts(all), ids(all)], [['a.nine', 'a.d68', 'a.wide'], ['a.ime', 'a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9']]);
   assert.deepEqual(rowsOf(store, all, () => false).map(r => [r.id, r.form, r.of, r.label]), [
     ['a.ime', 'service', undefined, undefined], ['a.kb', 'panel', undefined, undefined],
@@ -1209,7 +1203,7 @@ test('面板的计划：各插槽里是在用的、清单 slot 等于插槽名�
   component(dir, 'a.svc', { provides: { wrist: {} } });
   for (const id of ['a.cand', 'a.quick', 'a.numpad']) touch(path.join(dir, id, 'page.js'), 1000);
   store.scan([]);
-  const s = { ...EMPTY, order: ['a.kb', 'a.numpad', 'a.quick'], off: ['a.off'] };
+  const s = { ...EMPTY, groups: ['a.kb', 'a.numpad', 'a.quick'], off: ['a.off'] };
   const [plan, ...more] = panelPlans(store, s);
   assert.equal(more.length, 0);
   assert.deepEqual(Object.keys(plan?.parts ?? {}), ['candidates', 'sidepage', 'layout', 'service', 'wrist', 'widgets', 'badge']);
@@ -1230,7 +1224,7 @@ test('面板的计划：各插槽里是在用的、清单 slot 等于插槽名�
   assert.deepEqual(badge(s), []);
   assert.deepEqual(badge({ ...s, off: ['a.off', 'a.b1'] }), ['a.b2']);
   const used = applyPatch(s, { kind: 'choose', key: 'slot:badge', id: 'a.b1' }, store.all);
-  assert.deepEqual([used.chosen, used.order, badge(used)], [{ 'slot:badge': 'a.b1' }, s.order, ['a.b1']]);
+  assert.deepEqual([used.chosen, used.groups, badge(used)], [{ 'slot:badge': 'a.b1' }, s.groups, ['a.b1']]);
   assert.deepEqual(badge(applyPatch(used, { kind: 'on', id: 'a.b1', on: false }, store.all)), []);
   // 没写 single 的插槽里的部件不能选用
   assert.throws(() => applyPatch(s, { kind: 'choose', key: 'slot:widgets', id: 'a.gauge' }, store.all), /不能作为 slot:widgets 的选用项/);
@@ -1250,37 +1244,37 @@ test('面板的计划：几块面板写了同一个插槽名时仅属于选用�
     [p.id, Object.fromEntries(Object.entries(p.parts).map(([slot, list]) => [slot, list.map(c => c.id)]))]
   )));
   const first = { 'panel:candidates': 'a.kb1', 'panel:sidepage': 'a.kb1' };
-  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first }), {
+  assert.deepEqual(ids({ ...EMPTY, groups: ['a.kb1', 'a.kb2'], chosen: first }), {
     'a.kb1': { sidepage: ['a.side'], candidates: ['a.cand'] },
     'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] },
   });
   // 和组件顺序无关；各插槽分别选用
-  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb2', 'a.kb1'], chosen: { 'panel:candidates': 'a.kb1', 'panel:sidepage': 'a.kb2' } }), {
+  assert.deepEqual(ids({ ...EMPTY, groups: ['a.kb2', 'a.kb1'], chosen: { 'panel:candidates': 'a.kb1', 'panel:sidepage': 'a.kb2' } }), {
     'a.kb2': { candidates: [], sidepage: ['a.side'], sidebutton: ['a.button'] },
     'a.kb1': { sidepage: [], candidates: ['a.cand'] },
   });
   // 没有选用记录、两块都在用：这两个插槽都空着；只有一块写的插槽照常
-  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'] }), {
+  assert.deepEqual(ids({ ...EMPTY, groups: ['a.kb1', 'a.kb2'] }), {
     'a.kb1': { sidepage: [], candidates: [] },
     'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] },
   });
   // 仅一块在用时属于该面板；选用的面板停用时不改用其他面板
-  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'] }), { 'a.kb2': { candidates: ['a.cand'], sidepage: ['a.side'], sidebutton: ['a.button'] } });
-  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'], chosen: first }), { 'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] } });
+  assert.deepEqual(ids({ ...EMPTY, groups: ['a.kb1', 'a.kb2'], off: ['a.kb1'] }), { 'a.kb2': { candidates: ['a.cand'], sidepage: ['a.side'], sidebutton: ['a.button'] } });
+  assert.deepEqual(ids({ ...EMPTY, groups: ['a.kb1', 'a.kb2'], off: ['a.kb1'], chosen: first }), { 'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] } });
   // 组件列表里各面板的插槽写明所属的面板，与计划一致；不是面板的组件为空
   const owners = (s: ComponentSettings): Record<string, unknown> => Object.fromEntries(rowsOf(store, s, () => false).flatMap(r => (
     r.slots.length ? [[r.id, Object.fromEntries(r.slots.map(x => [x.key, x.owner]))]] : []
   )));
-  assert.deepEqual(owners({ ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first }), {
+  assert.deepEqual(owners({ ...EMPTY, groups: ['a.kb1', 'a.kb2'], chosen: first }), {
     'a.kb1': { 'panel:sidepage': 'a.kb1', 'panel:candidates': 'a.kb1' },
     'a.kb2': { 'panel:candidates': 'a.kb1', 'panel:sidepage': 'a.kb1', 'panel:sidebutton': 'a.kb2' },
   });
-  assert.deepEqual(owners({ ...EMPTY, order: ['a.kb1', 'a.kb2'] }), {
+  assert.deepEqual(owners({ ...EMPTY, groups: ['a.kb1', 'a.kb2'] }), {
     'a.kb1': { 'panel:sidepage': null, 'panel:candidates': null },
     'a.kb2': { 'panel:candidates': null, 'panel:sidepage': null, 'panel:sidebutton': 'a.kb2' },
   });
   // 部件只进一块面板：另一块的登记里没有它
-  const second =panelPlans(store, { ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first })[1];
+  const second = panelPlans(store, { ...EMPTY, groups: ['a.kb1', 'a.kb2'], chosen: first })[1];
   assert.ok(second && !JSON.stringify(second).includes('a.side'));
   // 选用：只收写了这个插槽的面板
   assert.deepEqual(applyPatch(EMPTY, { kind: 'choose', key: 'panel:sidepage', id: 'a.kb2' }, store.all).chosen, { 'panel:sidepage': 'a.kb2' });
@@ -1307,7 +1301,7 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   component(dir, 'a.keys2', { provides: { keys: {} } });
   for (const id of ['a.keys', 'a.ime', 'a.deep']) touch(path.join(dir, id, 'page.js'), 5);
   store.scan([]);
-  const s = { ...EMPTY, order: ['a.kb', 'a.clock', 'a.notes', 'a.deep', 'a.keys', 'a.ime'], chosen: { keys: 'a.keys' } };
+  const s = { ...EMPTY, groups: ['a.kb', 'a.clock', 'a.notes', 'a.deep', 'a.keys', 'a.ime'], chosen: { keys: 'a.keys' } };
   const [kb, clock, notes] = panelPlans(store, s);
   assert.deepEqual(kb?.services, [
     { id: 'a.deep', name: 'a.deep', config: {}, url: 'fox://component/a.deep/page.js?t=5000' },
@@ -1345,7 +1339,7 @@ test('面板的计划：部件提供的名字不把它的页面代码作为服�
   component(dir, 'a.keys', { provides: { keys: {} } });
   component(dir, 'a.ime', { provides: { keyboard: {} } });
   store.scan([]);
-  const s = { ...EMPTY, order: ['a.kb', 'a.pad', 'a.nine', 'a.side', 'a.keys', 'a.ime'] };
+  const s = { ...EMPTY, groups: ['a.kb', 'a.pad', 'a.nine', 'a.side', 'a.keys', 'a.ime'] };
   const ids = (list: readonly { id: string }[] | undefined): string[] | undefined => list?.map(c => c.id);
   const [kb, pad] = panelPlans(store, s);
   // 别的面板的根组件要这个名字：部件和它要的按键渲染都不进该面板的页面
@@ -1373,7 +1367,7 @@ test('媒体页面的计划：开着的组件里清单写了 media 入口的，�
     touch(path.join(dir, id, 'media.js'), 7);
   }
   store.scan([]);
-  const s = { ...EMPTY, order: ['a.side', 'a.tts', 'a.asr'] };
+  const s = { ...EMPTY, groups: ['a.side', 'a.tts', 'a.asr'] };
   assert.deepEqual(mediaPlan(store, s), {
     kind: 'media',
     components: [
@@ -1443,7 +1437,7 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   // 无法读取的文件夹仅记录一行日志，不列进不能使用的包
   assert.deepEqual([store.unusable, logs.length], [[], 1]);
   assert.match(logs[0] ?? '', /^missing cannot be used: 无法读取 component\.json：/);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.vr', 'a.side'] };
+  const s: ComponentSettings = { ...EMPTY, groups: ['a.vr', 'a.side'] };
   assert.deepEqual(active(store, s).map(c => c.manifest.id), ['dev.display', 'a.vr', 'a.side']);
   assert.deepEqual(providers(store, 'panels', s), ['dev.display', 'a.vr']);
   assert.deepEqual(mainComponents(store, s).map(c => c.id), ['dev.display', 'a.vr']);
@@ -1454,7 +1448,6 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   assert.deepEqual(store.loaded.map(c => c.manifest.id).sort(), ['a.side', 'a.vr', 'dev.display']);
   assert.deepEqual(rowsOf(store, s, () => false).map(r => r.id), ['a.vr', 'a.side']);
   assert.deepEqual(appComponents(store, s).map(c => c.id), ['a.vr', 'a.side']);
-  assert.deepEqual(applyPatch(s, { kind: 'order', ids: ['a.side', 'a.vr'] }, store.all).order, ['a.side', 'a.vr']);
   // 它的文件照常能取到
   assert.equal(store.resolve('dev.display', 'page.js'), path.join(dev, 'dev.display', 'page.js'));
   assert.deepEqual(store.get('dev.display')?.source, { kind: 'session' });

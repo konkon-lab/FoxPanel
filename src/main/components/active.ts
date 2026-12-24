@@ -2,16 +2,16 @@
 // 不读磁盘；结果只取决于传入的两份内容，一次操作要用几项结果时共用一个 Active。
 
 import { everyServices, isProviderOf, needsOf, ownerKey, providesOf, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
-import type { ComponentSettings, MismatchReason, ServiceMismatch } from '../../shared/public/components.ts';
+import type { ComponentSettings, GroupItem, MismatchReason, ServiceMismatch } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
 import { ownValue } from '../../shared/util.ts';
 import { fitOf, lowestOf } from '../../shared/version.ts';
 import { isSession, withoutSession, type Installed } from './package.ts';
-import { configOf, isPick, sortByOrder } from './settings.ts';
+import { configOf, isPick, sortByTree } from './settings.ts';
 
-// 按设置顺序排；只在这次运行加载的排在最前
-export function inOrder(list: readonly Installed[], order: readonly string[]): Installed[] {
-  return [...list.filter(isSession), ...sortByOrder(withoutSession(list), order)];
+// 按组件顺序排(见 sortByTree)；只在这次运行加载的排在最前
+export function inOrder(list: readonly Installed[], groups: readonly GroupItem[]): Installed[] {
+  return [...list.filter(isSession), ...sortByTree(withoutSession(list), groups)];
 }
 
 const provides = (c: Installed, name: string): boolean => isProviderOf(c.manifest, name);
@@ -28,9 +28,9 @@ function supplied(list: readonly Installed[]): Installed[] {
   }
 }
 
-// 已启用且必需服务均有提供者的组件，按设置顺序；皮肤和单选插槽的部件尚未按选用记录筛选
+// 已启用且必需服务均有提供者的组件，按组件顺序；皮肤和单选插槽的部件尚未按选用记录筛选
 const opened = (loaded: readonly Installed[], s: ComponentSettings): Installed[] =>
-  supplied(inOrder(loaded.filter(c => isSession(c) || !s.off.includes(c.manifest.id)), s.order));
+  supplied(inOrder(loaded.filter(c => isSession(c) || !s.off.includes(c.manifest.id)), s.groups));
 
 // 同类里只用一个的组件(皮肤、单选插槽的部件)：选用记录的键 → list 中对应该键的组件。
 // 插槽是否单选依据 loaded 里全部面板的清单判断，面板停用时同样计入
@@ -80,7 +80,7 @@ function misfitsOf(c: Installed, list: readonly Installed[], s: ComponentSetting
   });
 }
 
-// 在用的组件(按设置顺序)，和因服务版本不符而排除的组件(id → 版本不符的服务)。
+// 在用的组件(按组件顺序)，和因服务版本不符而排除的组件(id → 版本不符的服务)。
 // 由开着、必需的服务都有提供者的组件起，每次取下列各项里第一个不为空的一组，整组排除，再排除因此缺少必需服务的，直至各项均为空：
 // - 皮肤和单选插槽的部件，类里有选用记录或有只在这次运行加载的组件的，选用的一个(见 picked)以外的；
 // - 服务版本不符的；
@@ -114,7 +114,7 @@ function activeOf(loaded: readonly Installed[], s: ComponentSettings, every: Rea
 export class Active {
   readonly loaded: readonly Installed[];     // 装着的组件，加上只在这次运行加载的
   readonly settings: ComponentSettings;
-  readonly list: readonly Installed[];       // 在用的组件，按设置顺序
+  readonly list: readonly Installed[];       // 在用的组件，按组件顺序
   private readonly byId: ReadonlyMap<string, Installed>;   // loaded 按 id 查
   private readonly ids: ReadonlySet<string>;               // list 的 id
   // 全部提供者都用的服务名(见 everyServices)：看装着的全部组件的清单，停用的也算，开关一个组件不改变选用记录的含义
@@ -153,10 +153,10 @@ export class Active {
   }
 
   // 组件 id 要的一个服务版本不符时可改用的提供者和它提供的版本：装着的(停用的也算)、不是组件自己、版本在范围内、
-  // 自己要的服务没有版本不符的，按设置顺序取第一个。没有时为 null；生效的提供者只在这次运行加载时不能改用别的，同样为 null
+  // 自己要的服务没有版本不符的，按组件顺序取第一个。没有时为 null；生效的提供者只在这次运行加载时不能改用别的，同样为 null
   private alternative(id: string, { service, provider, range }: Misfit): ServiceMismatch['other'] {
     if (!this.all.some(c => c.manifest.id === provider)) return null;
-    for (const { manifest: m } of sortByOrder(this.all, this.settings.order)) {
+    for (const { manifest: m } of sortByTree(this.all, this.settings.groups)) {
       if (m.id === id || this.misfits.has(m.id) || !isProviderOf(m, service)) continue;
       const version = m.provides[service]?.version;
       if (version !== undefined && fitOf(version, range) === 'fits') return { id: m.id, version };
@@ -181,14 +181,14 @@ export class Active {
     return this.serving(name)?.manifest.id;
   }
 
-  // 服务 name 正在提供着的组件，按设置顺序：全部提供者都用的名字是在用的全部提供者，别的名字是 serving 给的那一个
+  // 服务 name 正在提供着的组件，按组件顺序：全部提供者都用的名字是在用的全部提供者，别的名字是 serving 给的那一个
   effective(name: string): Installed[] {
     if (this.isEvery(name)) return this.list.filter(c => provides(c, name));
     const one = this.serving(name);
     return one ? [one] : [];
   }
 
-  // 远程服务 name 的全部提供者的组件 id：在用的组件里清单 provides 有这个名字的，按设置顺序
+  // 远程服务 name 的全部提供者的组件 id：在用的组件里清单 provides 有这个名字的，按组件顺序
   providers(name: string): string[] {
     return this.list.filter(c => provides(c, name)).map(c => c.manifest.id);
   }

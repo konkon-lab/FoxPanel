@@ -1,15 +1,14 @@
 // 组件页的组件树：顶层和各分组里的项按设置里的分组树排(组件、组合包、分组可交错，分组最多套 GROUP_DEPTH 层)，
-// 哪里都没列的组件排在顶层最后；组合包在所属段内单独构成一层(位置以领头组件为准)；以及分组的增删改、折叠、拖动。
+// 组合包在所属段内单独构成一层(位置以领头组件为准)；以及分组的增删改、折叠、拖动。
 
 import { computed, ref } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, GroupItem, PackInfo } from '@konkon-lab/foxpanel-sdk';
-import { GROUP_DEPTH, idsIn, sameTree } from '../../../src/shared/groups.ts';
+import { GROUP_DEPTH, sameTree } from '../../../src/shared/groups.ts';
 import { addGroup, dissolved, fits, move, renamed, type Block, type Spot } from './group-tree.ts';
 import { t } from './i18n.ts';
 import { patch } from './ops.ts';
-import { dropLine, filterItems, flatRows, groupKey, groupsOf, indexPacks, isFollower, isGroupKey, itemKey, itemsOf, leadOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
-import { moveNear } from './values.ts';
+import { dropLine, filterItems, flatRows, groupKey, groupsOf, indexPacks, isFollower, isGroupKey, itemKey, itemsOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
 import { ownName, packKey } from '../../_shared/window/packs.ts';
 
 // 树里各段的 key(selection.group 用它)：分组是 groupKey(id)，组合包所在层级是 packKey(包标识)，「加载失败」是 BROKEN_KEY(_shared/window/unusable.ts)
@@ -36,18 +35,11 @@ export const packTitle = (p: PackNode): string => (p.main ? nameOf(p.main) : pac
 // 组件 id → 它属于的组合包
 const packIndex = computed(() => indexPacks(store.comps.packs, store.comps.rows));
 
-// 顶层显示的列表：设置里的分组树，其后是树里哪里都没列的组件(按组件顺序；组合包看领头的组件列没列)
-const shown = computed<GroupItem[]>(() => {
-  const groups = store.settings.components.groups;
-  const listed = new Set(idsIn(groups));
-  const index = packIndex.value;
-  return [...groups, ...store.comps.rows.filter(r => !listed.has(leadOf(r.id, index))).map(r => r.id)];
-});
-
-// 顶层(不过滤)：各项里的分组逐层往下
+// 顶层(不过滤)：设置里分组树的各项，分组逐层往下；装着的组件均由核心列入分组树
 export const root = computed<TreeRows>(() => {
-  const folds: Folds = { shown: foldedInTree.value, saved: new Set(store.settings.components.folded) };
-  const items = itemsOf(shown.value, new Map(store.comps.rows.map(r => [r.id, r])), packIndex.value, folds);
+  const { groups, folded } = store.settings.components;
+  const folds: Folds = { shown: foldedInTree.value, saved: new Set(folded) };
+  const items = itemsOf(groups, new Map(store.comps.rows.map(r => [r.id, r])), packIndex.value, folds);
   return { key: ROOT_KEY, items, rows: flatRows(items) };
 });
 
@@ -146,41 +138,23 @@ export function canPlace(key: string, segKey: string): boolean {
 }
 
 // 把一项(组件、组合包的领头组件或分组)移进一段(segKey 是 ROOT_KEY 时为顶层)的落点 spot 处(near 为一项的 key)；
-// spot 为 null 时排在最后。移到顶层时，顶层显示的顺序一并记进设置。位置没变时不保存
+// spot 为 null 时排在最后。组件顺序由核心按分组树得出，随之改变。位置没变时不保存
 export function moveTo(key: string, segKey: string, spot: Spot<string> | null): void {
   const block = draggedBlock(key);
   const to = containerOf(segKey);
   if (!block || to === undefined) return;
-  const from = to === null ? shown.value : store.settings.components.groups;
+  const from = store.settings.components.groups;
   const near = spot && nearBlock(spot.near);
   const groups = move(from, block, to, spot && near ? { near, side: spot.side } : null);
   if (groups && !sameTree(groups, from)) void saveGroups(groups);
 }
 
-// 两个组件同类：形式和 of 都相同
-const alike = (a: ComponentRow, b: ComponentRow): boolean => a.form === b.form && a.of === b.of;
-
-// 同类组件的显示次序：将 id 移至 target 相邻位置
-function reorderAlike(id: string, target: string): void {
-  const rows = store.comps.rows;
-  const from = rows.find(r => r.id === id);
-  const to = rows.find(r => r.id === target);
-  if (!from || !to || !alike(from, to) || id === target) return;
-  const same = rows.filter(r => alike(r, from)).map(r => r.id);
-  void patch({ kind: 'order', ids: moveNear(same, id, target) });
-}
-
 // 把 key 这一项拖放到 segKey 段里的 target 这一项上(两者均为树里一项的 key，见 pack-tree.ts 的 itemKey)：
-// 同一段内调整顺序(向下拖动置于其后，向上拖动置于其前)，两个单个的同类组件同时调整显示次序；从别的段拖来时移入该段、置于其前。
+// 同一段内调整顺序(向下拖动置于其后，向上拖动置于其前)；从别的段拖来时移入该段、置于其前。
 // 组合包和分组整体移动；子组件不可单独移动
 export function dropOn(key: string, target: string, segKey: string): void {
-  const seg = segment(segKey);
-  if (!seg) return;
-  const keys = seg.items.map(itemKey);
-  const side = dropLine(keys, key, target);
-  if (!side) return;
-  moveTo(key, segKey, { near: target, side });
-  if (keys.includes(key) && ![key, target].some(k => isGroupKey(k) || packIndex.value.has(k))) reorderAlike(key, target);
+  const side = dropLine(segment(segKey)?.items.map(itemKey) ?? [], key, target);
+  if (side) moveTo(key, segKey, { near: target, side });
 }
 
 // key 这一项能否落在分组 target(分组的 key)标题的这一段上：不能落在自己上；移进时要还不是它直接的成员；放得进落点所在的那一段
