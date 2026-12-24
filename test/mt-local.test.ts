@@ -215,7 +215,7 @@ function mount(t: TestContext, o: Mounted = {}) {
   let appChanged: () => void = () => undefined;
   const info = { components: [USER] };
   // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
-  const served = new ServedTable(info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
+  const served = new ServedTable(() => info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
   const m = {
     at, model,
     published: [] as unknown[],
@@ -227,7 +227,7 @@ function mount(t: TestContext, o: Mounted = {}) {
     select: (active: boolean): void => { served.setActive('translator', 'yanuo.mt-local', active); },
     components: (list: typeof info.components): void => {
       info.components = list;
-      served.setInfo(info as unknown as AppInfo);
+      served.infoChanged();
       appChanged();
     },
     dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },

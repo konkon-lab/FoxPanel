@@ -38,7 +38,7 @@ const bus = createBus(
 );
 
 const app = appPart(link);
-const relay = relayPart(link, app.info, () => Date.now());
+const relay = relayPart(link, () => app.info, () => Date.now());
 const pages = pagesPart(link);
 const mic = micPart(link);
 const diagnostics = diagnosticsPart(link);
@@ -147,7 +147,7 @@ function apply(list: readonly HostComponent[]): void {
 // 应用信息变了：先记录新的一份，再重算提供方的把手(其间调用的回调读到的已是新的一份)，最后告诉登记了的回调(此时把手已重算)
 function setInfo(info: AppInfo): void {
   app.set(info);
-  relay.setInfo(info);
+  relay.infoChanged();
   app.notify();
 }
 

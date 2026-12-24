@@ -37,9 +37,9 @@ const declared = (info: AppInfo, name: string): boolean => info.components.some(
 export class ServedTable {
   private readonly entries = new Map<string, Entry>();
   private readonly guard: Guard;
-  private info: AppInfo;
+  private readonly info: () => AppInfo;   // 当前的应用信息
 
-  constructor(info: AppInfo, guard: Guard) {
+  constructor(info: () => AppInfo, guard: Guard) {
     this.info = info;
     this.guard = guard;
   }
@@ -93,15 +93,14 @@ export class ServedTable {
   }
 
   // 应用信息变了：各登记的 used 重新算，全部算完后对变了的调 watchUsed 的回调
-  setInfo(info: AppInfo): void {
-    this.info = info;
+  infoChanged(): void {
     const moved = [...this.entries.values()].filter(entry => this.recount(entry));
     for (const entry of moved) this.tell(entry);
   }
 
   // 重新算一个登记的 used，返回变了没有
   private recount(entry: Entry): boolean {
-    const used = entry.active && declared(this.info, entry.name);
+    const used = entry.active && declared(this.info(), entry.name);
     if (used === entry.used) return false;
     entry.used = used;
     return true;

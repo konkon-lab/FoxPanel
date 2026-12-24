@@ -47,25 +47,24 @@ const waitOf = (held: Held<unknown>): { wait?: number } => (held.wait === undefi
 
 export interface RelayPart {
   serviceFor(id: string, owner: Owned): RelayService;               // 一个组件的 ctx.relay；owner 记录卸载时需释放的资源
-  setInfo(info: AppInfo): void;                                      // 应用信息变了(各组件的清单由此读取)
+  infoChanged(): void;                                               // 应用信息变了：重算本进程里的登记被用着没有
   state(name: string, state: unknown, provider: unknown): void;      // 宿主发来订阅着的名字的状态和生效的提供方
   list(name: string, list: readonly RelayProvider[]): void;          // 宿主发来订阅了全部提供方的名字的名单
   active(name: string, component: string, on: boolean): void;        // 宿主告知本进程里一个登记生效没有
   invoke(m: Extract<ToProcess, { t: 'rvInvoke' }>): void;            // 宿主转来的一次调用
 }
 
-// now 是当前时间(毫秒)，不等结果的调用出错时日志的限频用
-export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo, now: () => number): RelayPart {
+// info 给出当前的应用信息(各组件的清单由此读取)；now 是当前时间(毫秒)，不等结果的调用出错时日志的限频用
+export function relayPart({ post, ask, guard, logError }: Link, info: () => AppInfo, now: () => number): RelayPart {
   const remotes = new Map<string, RemoteEntry>();
   const everies = new Map<string, EveryEntry>();
-  const served = new ServedTable(first, guard);       // 提供侧：本进程里组件的登记
+  const served = new ServedTable(info, guard);        // 提供侧：本进程里组件的登记
   const tellLogged = new Map<string, number>();       // 服务名加组件 id → 上次为不等结果的调用出错记日志的时间
-  let info = first;                                   // 最新的应用信息
 
   // 组件 id 的清单在 requires 里给 name 写了 every
-  const declaresEvery = (id: string, name: string): boolean => info.components.some(c => c.id === id && c.manifest.requires?.[name]?.every === true);
+  const declaresEvery = (id: string, name: string): boolean => info().components.some(c => c.id === id && c.manifest.requires?.[name]?.every === true);
   // 全部提供者都用的服务名
-  const isEvery = (name: string): boolean => everyServices(info.components.map(c => c.manifest)).has(name);
+  const isEvery = (name: string): boolean => everyServices(info().components.map(c => c.manifest)).has(name);
 
   // 一个组件开始用 name：本进程第一个用它的向宿主订阅
   function subscribe(name: string): RemoteEntry {
@@ -207,10 +206,7 @@ export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo, 
   return {
     serviceFor,
     invoke,
-    setInfo(next) {
-      info = next;
-      served.setInfo(next);
-    },
+    infoChanged: () => served.infoChanged(),
     state(name, state, provider) {
       const entry = remotes.get(name);
       if (!entry) return;

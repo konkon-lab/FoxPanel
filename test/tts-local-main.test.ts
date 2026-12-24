@@ -63,7 +63,7 @@ async function mount(t: TestContext, o: Options = {}) {
   const components = [{ active: o.used !== false, manifest: { requires: { synthesizer: { optional: true } } } }];
   const info = { locale: 'zh-Hans', components };
   // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
-  const served = new ServedTable(info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
+  const served = new ServedTable(() => info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
   let following = false;   // 组件订阅了被用着没有的变化(读完组件数据之后)
   let synthesize: (caller: Caller, text: unknown) => unknown = () => assert.fail('没登记');
   const m = {
@@ -84,7 +84,7 @@ async function mount(t: TestContext, o: Options = {}) {
     },
     use(on: boolean): void {
       components[0] = { active: on, manifest: { requires: { synthesizer: { optional: true } } } };
-      served.setInfo(info as unknown as AppInfo);
+      served.infoChanged();
     },
     // 最近发布的状态；经宿主复制和界面侧收窄后内容不变
     state(): LocalState {
