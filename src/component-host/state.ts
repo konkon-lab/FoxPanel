@@ -13,29 +13,26 @@ export interface StatePart {
 export function statePart({ post }: Link): StatePart {
   const stated = new Set<string>();   // 发布过状态的组件
   return {
-    // 上报过的组件卸载时移除其状态栏项
+    // 上报过的组件卸载时移除其状态栏项，之后不再上报
     statusFor(id, owner) {
       let reported = false;
       return {
         set(item) {
+          if (owner.released) return;
           post({ t: 'status', component: id, item: item ?? null });
           if (!reported) owner.add(() => post({ t: 'status', component: id, item: null }));
           reported = true;
         },
       };
     },
-    // 组件开始卸载之后不再发布
-    stateFor(id, owner) {
-      let live = true;
-      owner.add(() => { live = false; });
-      return {
-        set(value) {
-          if (!live) return;
-          stated.add(id);
-          post({ t: 'state', component: id, value: value ?? null });
-        },
-      };
-    },
+    // 组件卸载之后不再发布
+    stateFor: (id, owner) => ({
+      set(value) {
+        if (owner.released) return;
+        stated.add(id);
+        post({ t: 'state', component: id, value: value ?? null });
+      },
+    }),
     unloaded(id) {
       if (stated.delete(id)) post({ t: 'state', component: id, value: null });
     },

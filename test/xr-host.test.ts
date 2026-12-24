@@ -261,6 +261,23 @@ test('取用：选项补全后发给宿主；空间不认识时抛出；再取�
   assert.equal(owner.size, 1);
 });
 
+test('组件卸载后的取用：不发消息，不放掉重新加载的组件的把手，给出的把手不起作用', async () => {
+  const { host, posts, owner } = setup();
+  const old = new Owned();
+  const stale = host.serviceFor('a', old);
+  old.release(fn => fn());
+  const live = host.serviceFor('a', owner).acquire();
+  const sent = posts.length;
+  const late = stale.acquire();
+  late.setLayers([layer('one')]);
+  late.onFrame(() => assert.fail('不应收到快照'));
+  assert.deepEqual([late.session, late.frame, await late.commit()], ['off', null, false]);
+  late.release();
+  assert.equal(posts.length, sent);
+  live.release();
+  assert.deepEqual(posts.slice(sent), [{ t: 'xrRelease', component: 'a', lease: 1 }]);
+});
+
 test('交来段：核对段头，写取用前定的期望状态和心跳，快照和事件交给回调', async () => {
   const { host, native, beats, clock, owner } = setup();
   const handle = host.serviceFor('a', owner).acquire();

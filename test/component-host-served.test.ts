@@ -24,8 +24,9 @@ function rig(info: AppInfo = infoOf()) {
     }
   });
   const owner = new Owned();
-  const link = { published: [] as unknown[], closed: 0 };
+  const link = { opened: 0, published: [] as unknown[], closed: 0 };
   const serving = table.serve('translator', 'a.local', {}, owner, {
+    open: () => { link.opened++; },
     publish: s => { link.published.push(s); },
     close: () => { link.closed++; },
   });
@@ -100,7 +101,7 @@ test('撤销登记、组件卸载、同名再登记：前一次的把手 used �
 
   const again = rig(infoOf(USER));
   again.table.setActive('translator', 'a.local', true);
-  const next = again.table.serve('translator', 'a.local', {}, again.owner, { publish: () => undefined, close: () => undefined });
+  const next = again.table.serve('translator', 'a.local', {}, again.owner, { open: () => undefined, publish: () => undefined, close: () => undefined });
   assert.deepEqual([again.serving.used, next.used], [false, false]);
   again.table.setActive('translator', 'a.local', true);
   assert.deepEqual([again.serving.used, next.used, again.events], [false, true, ['active true', 'used true']]);
@@ -113,10 +114,26 @@ test('撤销登记、组件卸载、同名再登记：前一次的把手 used �
   assert.deepEqual([gone.serving.used, gone.events, gone.link.closed], [false, [], 1]);
 });
 
+test('组件卸载后的登记：不发消息，不替换重新加载的组件的登记，把手不起作用', () => {
+  const r = rig(infoOf(USER));
+  const old = new Owned();
+  old.release(fn => fn());
+  const sent: string[] = [];
+  const late = r.table.serve('translator', 'a.local', {}, old, { open: () => sent.push('open'), publish: () => sent.push('publish'), close: () => sent.push('close') });
+  const events: boolean[] = [];
+  late.watch(on => events.push(on));
+  late.watchUsed(used => events.push(used));
+  r.table.setActive('translator', 'a.local', true);
+  late.publish(1);
+  late.close();
+  assert.deepEqual([sent, events, late.active, late.used], [[], [], false, false]);
+  assert.deepEqual([r.link.opened, r.link.closed, r.serving.active, r.serving.used], [1, 0, true, true]);
+});
+
 test('回调抛出的异常交给 guard 记下，别的登记照常回调', () => {
   const r = rig(infoOf(USER));
   r.serving.watchUsed(() => { throw new Error('boom'); });
-  const other = r.table.serve('synthesizer', 'a.local', {}, r.owner, { publish: () => undefined, close: () => undefined });
+  const other = r.table.serve('synthesizer', 'a.local', {}, r.owner, { open: () => undefined, publish: () => undefined, close: () => undefined });
   const seen: boolean[] = [];
   other.watchUsed(used => seen.push(used));
   r.table.setActive('translator', 'a.local', true);

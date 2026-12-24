@@ -168,14 +168,11 @@ export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo, 
       mine.set(name, held);
       return held.core;
     };
-    const serve = (name: string, impl: Readonly<Record<string, unknown>>): Serving<unknown> => {
-      const serving = served.serve(name, id, impl, owner, {
-        publish: state => post({ t: 'rvState', component: id, name, state }),
-        close: () => post({ t: 'rvClose', component: id, name }),
-      });
-      post({ t: 'rvServe', component: id, name });
-      return serving;
-    };
+    const serve = (name: string, impl: Readonly<Record<string, unknown>>): Serving<unknown> => served.serve(name, id, impl, owner, {
+      open: () => post({ t: 'rvServe', component: id, name }),
+      publish: state => post({ t: 'rvState', component: id, name, state }),
+      close: () => post({ t: 'rvClose', component: id, name }),
+    });
     return relayOver(use, serve, every);
   }
 

@@ -120,7 +120,7 @@ async function mount(t: TestContext, o: Options = {}) {
       serve: (name: string, impl: { synthesize: typeof synthesize }): Serving<unknown> => {
         assert.equal(name, 'synthesizer');
         synthesize = impl.synthesize.bind(impl);
-        const serving = served.serve(name, 'yanuo.tts-local', impl, new Owned(), { publish: () => undefined, close: () => undefined });
+        const serving = served.serve(name, 'yanuo.tts-local', impl, new Owned(), { open: () => undefined, publish: () => undefined, close: () => undefined });
         return {
           get active() { return serving.active; },
           get used() { return serving.used; },

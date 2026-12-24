@@ -250,7 +250,7 @@ function mount(t: TestContext, o: Mounted = {}) {
       serve: (name: string, calls: typeof impl) => {
         assert.equal(name, 'translator');
         impl = calls;
-        return served.serve(name, 'yanuo.mt-local', calls, new Owned(), { publish: state => { m.published.push(state); }, close: () => undefined });
+        return served.serve(name, 'yanuo.mt-local', calls, new Owned(), { open: () => undefined, publish: state => { m.published.push(state); }, close: () => undefined });
       },
     },
     log: (text: string) => { m.logs.push(text); },

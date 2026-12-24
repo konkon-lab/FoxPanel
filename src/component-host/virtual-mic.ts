@@ -28,12 +28,8 @@ export function micPart({ post, ask, guard }: Link): MicPart {
     // 调用过 begin 的组件卸载时发送 vmForget：它排在该组件此前发出的消息之后、重新加载的实例发出的消息之前到达宿主，
     // 宿主据此丢弃其排队中的声音。卸载后上述调用不再发出，begin 返回 false
     serviceFor(id, owner) {
-      let live = true;
       let used = false;   // 已调用过 begin
-      owner.add(() => {
-        live = false;
-        if (used) post({ t: 'vmForget', component: id });
-      });
+      owner.add(() => { if (used) post({ t: 'vmForget', component: id }); });
       return {
         get state() { return state; },
         watch(fn) {
@@ -43,17 +39,17 @@ export function micPart({ post, ask, guard }: Link): MicPart {
         },
         // 宿主的回复不是 true(含返回错误)、回复在卸载后才到达的均视为未接受
         begin(clip, mic) {
-          if (!live) return Promise.resolve(false);
+          if (owner.released) return Promise.resolve(false);
           used = true;
-          return ask(req => ({ t: 'vmBegin', component: id, req, clip, mic })).then(ok => ok === true && live, () => false);
+          return ask(req => ({ t: 'vmBegin', component: id, req, clip, mic })).then(ok => ok === true && !owner.released, () => false);
         },
         audio(clip, pcm) {
-          if (!live) return;
+          if (owner.released) return;
           const bytes = pcmBytes(pcm);
           if (bytes) post({ t: 'vmAudio', component: id, clip, pcm: bytes });
         },
-        end: clip => { if (live) post({ t: 'vmEnd', component: id, clip }); },
-        cancel: clip => { if (live) post({ t: 'vmCancel', component: id, clip }); },
+        end: clip => { if (!owner.released) post({ t: 'vmEnd', component: id, clip }); },
+        cancel: clip => { if (!owner.released) post({ t: 'vmCancel', component: id, clip }); },
       };
     },
     receive(next) {

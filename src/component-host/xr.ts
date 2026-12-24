@@ -62,6 +62,7 @@ export interface XrHostDeps {
 
 // 组件卸载时放掉：Owned 的 hold(见 owned.ts)
 export interface XrOwner {
+  readonly released: boolean;   // 组件已卸载
   hold(fn: () => unknown): { forget(): void };
 }
 
@@ -681,13 +682,17 @@ export class XrHost {
     this.deps = deps;
   }
 
-  // 组件 component 的 ctx.xr；owner 卸载时放掉它的把手
+  // 组件 component 的 ctx.xr；owner 卸载时释放它的把手。组件已卸载时给出已释放的把手：不取用，也不影响重新加载的组件的把手
   serviceFor(component: string, owner: XrOwner): XrService {
     return {
       acquire: options => {
         const normal = normalize(options);
-        this.clients.get(component)?.release();
         const client = new Client(this, this.deps, component, normal);
+        if (owner.released) {
+          client.released = true;
+          return client;
+        }
+        this.clients.get(component)?.release();
         this.clients.set(component, client);
         client.held = owner.hold(() => client.release());
         client.acquire();

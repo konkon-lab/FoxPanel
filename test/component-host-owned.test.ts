@@ -21,6 +21,17 @@ test('组件占用的资源：卸载时按登记的逆序逐项释放后清空�
   assert.equal(done.length, 3);
 });
 
+test('组件占用的资源：组件卸载后登记的项当即释放，不留在表里；卸载过程中 released 已为真', () => {
+  const owned = new Owned();
+  const done: string[] = [];
+  owned.add(() => done.push(`kept ${owned.released}`));
+  assert.equal(owned.released, false);
+  owned.release(fn => fn());
+  owned.add(() => done.push('late add'));
+  owned.hold(() => done.push('late hold')).forget();
+  assert.deepEqual([done, owned.size, owned.released], [['kept true', 'late add', 'late hold'], 0, true]);
+});
+
 test('组件占用的资源：hold 登记的项在卸载时释放；forget 后不释放，项数不随反复登记、移除而增长', () => {
   const owned = new Owned();
   let closed = 0;

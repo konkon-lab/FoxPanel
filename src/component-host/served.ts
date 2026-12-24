@@ -23,6 +23,7 @@ interface Entry {
 
 // 登记往宿主发的消息
 export interface ServeLink {
+  open(): void;                    // 登记
   publish(state: unknown): void;   // 发布状态
   close(): void;                   // 撤销登记
 }
@@ -48,11 +49,15 @@ export class ServedTable {
     return this.entries.get(keyOf(name, component))?.impl;
   }
 
-  // 登记一个提供方，返回把手。同一个组件对同一个名字再登记一次之后，前一次的把手不起作用、回调不再调用
+  // 登记一个提供方，返回把手。同一个组件对同一个名字再登记一次之后，前一次的把手不起作用、回调不再调用。
+  // 组件已卸载时不登记、不发消息(重新加载的组件的登记不受影响)，把手不起作用
   serve(name: string, component: string, impl: Readonly<Record<string, unknown>>, owner: Owned, link: ServeLink): Serving<unknown> {
     const key = keyOf(name, component);
     const entry: Entry = { name, component, impl, active: false, used: false, watchers: new Set(), usedWatchers: new Set() };
-    this.entries.set(key, entry);
+    if (!owner.released) {
+      this.entries.set(key, entry);
+      link.open();
+    }
     const mine = (): boolean => this.entries.get(key) === entry;
     const close = owner.add(() => {
       if (!mine()) return;

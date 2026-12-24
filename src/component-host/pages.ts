@@ -59,12 +59,14 @@ export function pagesPart({ post, guard, logError }: Link): PagesPart {
   }
 
   // 组件 comp 开一页：发 first(pnOpen 或 pnCanvas)，给出这一页的把手和 send(仅在该页面仍由此把手持有时发送的消息)；
-  // id 是页面 id(面板 id 或画布页面的 id)
+  // id 是页面 id(面板 id 或画布页面的 id)。组件已卸载时不打开(重新加载的组件打开的页面不受影响)，把手不起作用
   function openFeed(comp: string, id: string, owner: Owned, first: FromProcess): { feed: PanelFeed; send(m: FromProcess): void } {
     const key = feedKey(comp, id);
     const s: FeedEntry = { owner: comp, frame: null, drop: null, size: null, state: null, width: 0, height: 0, now: 'loading' };
-    feeds.set(key, s);
-    post(first);
+    if (!owner.released) {
+      feeds.set(key, s);
+      post(first);
+    }
     // 仅在该页面仍由此把手持有时发送
     const mine = (m: FromProcess): void => { if (feeds.get(key) === s) post(m); };
     // 关掉：linger = 页面留在宿主那里(组件停用时)

@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { VirtualMicService } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext, VirtualMicService } from '@konkon-lab/foxpanel-sdk';
 import { handles } from '../src/component-host/handles.ts';
 import type { FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
 import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/main.ts';
@@ -236,6 +236,42 @@ test('组件的状态：set 发给宿主(undefined 按 null)，和总线消息�
   old?.set(3);
   stateOf('t.quiet')?.set(4);
   assert.deepEqual(posted.slice(from), []);
+});
+
+// 把手记录在 globalThis.lateHandles 中的组件(各次加载的依次排在后面)，由测试直接调用
+fs.writeFileSync(path.join(dir, 'late.mjs'), `export default {
+  name: 'late-probe',
+  apply(ctx) {
+    (globalThis.lateHandles ??= []).push({ status: ctx.status, relay: ctx.relay, panels: ctx.panels, canvas: ctx.canvas, xr: ctx.xr });
+  },
+};
+`);
+const lateComp = (n: number): HostComponent => ({ id: 't.late', file: path.join(dir, 'late.mjs'), mtime: 1, config: { n }, exposed: {} });
+const lateHandles = (): Pick<MainContext, 'status' | 'relay' | 'panels' | 'canvas' | 'xr'>[] => (globalThis as { lateHandles?: ReturnType<typeof lateHandles> }).lateHandles ?? [];
+
+test('组件重载后，先前加载的把手上迟到的调用：状态栏、登记提供方、打开页面、取用 VR 运行时均不发消息，重新加载的正常发送', async () => {
+  await start([lateComp(1)]);
+  await apply([lateComp(2)]);
+  const [old, fresh] = lateHandles();
+  if (!old || !fresh) return assert.fail('未加载过');
+  const size = { width: 100, height: 50, scale: 1, fps: 30 } as const;
+  const use = (h: typeof old): void => {
+    h.status.set({ led: 'ok', label: 'x' });
+    h.relay.serve('panels', {} as never);
+    h.panels.open('a.clock');
+    h.canvas.open('canvas.js', size);
+    h.xr.acquire();
+  };
+  const at = posted.length;
+  use(old);
+  assert.deepEqual(posted.slice(at), []);
+  use(fresh);
+  assert.deepEqual(posted.slice(at).map(m => m.t), ['status', 'rvServe', 'pnOpen', 'pnCanvas', 'xrAcquire']);
+  // 重新加载的组件的页面和登记不受影响：迟到的打开不顶替它们，卸载时各自释放
+  use(old);
+  assert.equal(posted.length, at + 5);
+  await apply([]);
+  assert.deepEqual(posted.slice(at + 5).filter(m => 'component' in m && m.component === 't.late').map(m => m.t).sort(), ['pnClose', 'pnClose', 'rvClose', 'status', 'xrRelease']);
 });
 
 // 把读到的 ctx.exposed、apply 收到的设置、ctx.config 写进日志的组件
