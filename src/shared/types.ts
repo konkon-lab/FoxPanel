@@ -27,7 +27,7 @@ export interface PanelPlan {
   skin: string | null;              // 皮肤 css 地址
   sound: boolean;                    // 页面出声(按键音)
   focusable: boolean;                // 桌面窗口可以取得键盘焦点；为假的窗口点它不改变桌面的前台，始终在别的窗口上面、不能最小化
-  pieced: boolean;                   // 页面切成几块显示(清单声明了 panel.pieces)
+  pieced: boolean;                   // 页面切成几块显示(清单声明了 panel.pieces)：服务组件据此决定是否打开遮盖整页的弹层
 }
 
 // 面板页面取得的计划：需加载的内容，和这一页在取计划时的状态(由持有页面的 src/main/panels.ts 填写，判断计划是否变化时不比较)

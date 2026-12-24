@@ -64,7 +64,7 @@ export default {
     const hidden = (): void => kb.act({ kind: 'hidden' });
     ctx.effect(() => watch(() => ctx.panel.visible, visible => { if (!visible) hidden(); }));
     ctx.effect(() => hidden);
-    // 部署完成前显示一层提示，遮挡下方按键的点击；切成几块显示的面板由其自身提示
+    // 部署完成前显示一层遮盖整页的提示，遮挡下方按键的点击。切成几块显示的面板上不打开(提示会被各块切开)，由面板自身提示
     if (!ctx.panel.pieced) ctx.effect(() => deployingVeil(ctx, () => !state.ready));
   },
 };

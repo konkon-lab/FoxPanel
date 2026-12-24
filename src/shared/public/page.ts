@@ -63,7 +63,9 @@ export interface PanelPageService {
   // 设备不在、没抬手时也是 true(这一刻在不在显示看远程服务 panels 的 PanelView.visible)
   readonly visible: boolean;
   readonly preview: boolean;                     // 显示在普通窗口里
-  readonly pieced: boolean;                      // 页面切成几块显示(清单声明了 panel.pieces)，不宜整页遮盖
+  // 页面切成几块分别显示(清单声明了 panel.pieces)。遮盖整页的弹层会被各块切开，内容不完整：
+  // 服务组件在别的组件的面板上打开这类弹层之前查看它，为真时不打开，需要的提示由这块面板自己显示
+  readonly pieced: boolean;
   parts(slot: string): readonly PanelPart[];     // 这个插槽里的部件，按组件顺序；根组件用它画页签、判断缺件
   // 指定该插槽当前使用的部件(组件 id；null = 不指定)。本页的组件均可指定，以最后一次指定为准；显示哪个由根组件决定
   // (输入法组件的页面部分按当前语言指定键区 layout 使用的布局)
