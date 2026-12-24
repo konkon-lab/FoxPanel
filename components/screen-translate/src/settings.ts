@@ -5,7 +5,7 @@ import type { Locale, XrEye } from '@konkon-lab/foxpanel-sdk';
 import { rgbOf, type Rgb } from './color.ts';
 import { GRIP_MIN, HOLD_MS } from './gesture.ts';
 import { packOf, threadsOf, type Pack } from './ocr-models.ts';
-import { customThresholds, MERGES, PRESETS, SHAPE, type Merge, type Thresholds } from './paragraphs.ts';
+import { customThresholds, MERGES, PRESETS, SHAPE, TILT_DEGREES, type Merge, type Thresholds } from './paragraphs.ts';
 
 // 能选的目标语言(语言标签)；设置 target 的另一个选项 auto 是界面语言
 export const TARGETS: readonly string[] = ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko', 'yue', 'fr', 'de', 'es', 'ru'];
@@ -36,7 +36,7 @@ export const RANGES = {
   holdMs: { min: 0, max: 2000, fallback: HOLD_MS },
   mergeLineGap: { min: 0, max: 3, fallback: PRESETS.standard.lineGap },
   mergeSameRow: { min: 0.1, max: 1, fallback: SHAPE.sameRow },
-  mergeTilt: { min: 0, max: 45, fallback: 15 },
+  mergeTilt: { min: 0, max: 45, fallback: TILT_DEGREES },
   mergeVerticalRatio: { min: 1, max: 3, fallback: SHAPE.verticalRatio },
 } as const satisfies Record<string, Range>;
 

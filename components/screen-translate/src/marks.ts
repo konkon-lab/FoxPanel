@@ -3,10 +3,9 @@
 // 角标的显示、位置和用哪张图都写进期望状态，最早下一帧生效。
 
 import type { XrLayer } from '@konkon-lab/foxpanel-sdk';
-import type { Bitmap } from '../../_shared/bitmap.ts';
+import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import type { Rgb } from './color.ts';
 import { cornerPoses, MARK_METERS, type Rect } from './frame.ts';
-import { RGBA_BYTES } from './palette.ts';
 import type { Framing } from './settings.ts';
 
 export const MARK_PIXELS = 64;    // 角标图像的边长(像素)

@@ -3,9 +3,8 @@
 // 匹配时沿距离的倒数逐级试探，相邻两级的视差相差固定的像素数；每一级按该距离将窗口投影到另一只眼的图像，
 // 计算两处像素的相关系数(不受两只眼亮度差异的影响)，取最高的一级。
 
-import type { Bitmap } from '../../_shared/bitmap.ts';
+import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import { applyDir, invert, mul, position, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/mat.ts';
-import { RGBA_BYTES } from './palette.ts';
 import { NEAREST, projection, sightOf, type EyeView } from './frame.ts';
 import type { EyeShot } from './grab.ts';
 import type { Line, Quad } from './ocr-protocol.ts';

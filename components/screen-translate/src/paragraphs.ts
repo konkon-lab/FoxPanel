@@ -5,7 +5,7 @@
 // 采用可与其相连且排向可判定的行中距离最近者的排向，不存在时按横排。横排和竖排的行不在同一段里。
 // 从右往左写的文字(Line.rtl)：横排的沿是从右到左，同一行里的几段、并排的几段也自右而左排。
 
-import type { Line, Quad } from './ocr-protocol.ts';
+import { cornersOf, type Line, type Quad } from './ocr-protocol.ts';
 
 // 设置 merge 能选的值：none 不并，narrow / standard / wide 是预设的三档，custom 的条件由设置给
 export type Merge = 'none' | 'narrow' | 'standard' | 'wide' | 'custom';
@@ -28,12 +28,15 @@ export interface Thresholds extends Shape {
 
 // 不并成段落时、预设的三档都用的排向和分行
 export const SHAPE: Shape = { sameRow: 0.5, verticalRatio: 1.5 };
-const MAX_TILT = 0.26;   // 预设的三档里夹角正弦的上限(约 15°)
+export const TILT_DEGREES = 15;   // 两行方向夹角的上限(度)：预设的三档都用它，也是自定的一档的默认值
+
+const sine = (degrees: number): number => Math.sin(degrees * Math.PI / 180);
+const PRESET_TILT = sine(TILT_DEGREES);
 
 export const PRESETS: Readonly<Record<Exclude<Merge, 'none' | 'custom'>, Thresholds>> = {
-  narrow: { ...SHAPE, lineGap: 0.3, overlap: 0.5, wordGap: 0.5, ratio: 0.7, tilt: MAX_TILT },
-  standard: { ...SHAPE, lineGap: 0.7, overlap: 0.3, wordGap: 1, ratio: 0.6, tilt: MAX_TILT },
-  wide: { ...SHAPE, lineGap: 1.5, overlap: 0.1, wordGap: 2, ratio: 0.5, tilt: MAX_TILT },
+  narrow: { ...SHAPE, lineGap: 0.3, overlap: 0.5, wordGap: 0.5, ratio: 0.7, tilt: PRESET_TILT },
+  standard: { ...SHAPE, lineGap: 0.7, overlap: 0.3, wordGap: 1, ratio: 0.6, tilt: PRESET_TILT },
+  wide: { ...SHAPE, lineGap: 1.5, overlap: 0.1, wordGap: 2, ratio: 0.5, tilt: PRESET_TILT },
 };
 
 // 自定的一档里由设置给的四项
@@ -51,7 +54,7 @@ export function customThresholds(custom: Custom): Thresholds {
     lineGap: custom.lineGap,
     sameRow: custom.sameRow,
     verticalRatio: custom.verticalRatio,
-    tilt: Math.sin(custom.tiltDegrees * Math.PI / 180),
+    tilt: sine(custom.tiltDegrees),
   };
 }
 
@@ -74,8 +77,6 @@ interface Way {
   upright: Placed;
   vertical: boolean | null;   // 竖排、横排；只有一个字时是 null
 }
-
-const corners = (q: Quad): [number, number][] => [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]];
 
 function wayOf(line: Line, verticalRatio: number): Way {
   const [x0, y0, x1, y1, x2, y2, x3, y3] = line.quad;
@@ -101,7 +102,7 @@ const sharedWay = (ways: readonly Way[]): boolean => ways.find(way => way.vertic
 
 // 四边形在一个方向上的范围
 function span(q: Quad, dx: number, dy: number): [number, number] {
-  const at = corners(q).map(([x, y]) => x * dx + y * dy);
+  const at = cornersOf(q).map(([x, y]) => x * dx + y * dy);
   return [Math.min(...at), Math.max(...at)];
 }
 
@@ -189,7 +190,7 @@ function ordered(members: readonly number[], lines: readonly Line[], ways: reado
 
 // 各行四个角的外接矩形
 function bounds(quads: readonly Quad[]): Quad {
-  const points = quads.flatMap(corners);
+  const points = quads.flatMap(cornersOf);
   const xs = points.map(p => p[0]);
   const ys = points.map(p => p[1]);
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];

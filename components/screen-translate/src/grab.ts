@@ -9,7 +9,7 @@
 
 import type { XrBox as Box, XrEye, XrEyeImage } from '@konkon-lab/foxpanel-sdk';
 import { unlessAborted } from '../../_shared/abortable.ts';
-import type { Bitmap } from '../../_shared/bitmap.ts';
+import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import { mul, type Mat34 } from '../../_shared/mat.ts';
 import { asMat, cropBox, pairBox, type EyeView, type Rect } from './frame.ts';
 
@@ -99,7 +99,7 @@ function pieceOf(image: XrEyeImage | null): Piece {
   const { box } = image;
   const width = box.right - box.left;
   const height = box.bottom - box.top;
-  if (image.rgba.length !== width * height * 4) return { kind: 'failed', fault: 'image', detail: `the eye image has ${image.rgba.length} bytes, not ${width}x${height} pixels` };
+  if (image.rgba.length !== width * height * RGBA_BYTES) return { kind: 'failed', fault: 'image', detail: `the eye image has ${image.rgba.length} bytes, not ${width}x${height} pixels` };
   return { kind: 'shot', shot: { bitmap: { width, height, rgba: image.rgba }, box, view: viewOf(image, asMat(image.head.mat)) } };
 }
 
@@ -108,7 +108,7 @@ function sameRow(full: EyeShot, strip: Piece): boolean {
   if (strip.kind === 'failed') return false;
   const { box, bitmap } = strip.shot;
   if (box.left !== full.box.left || box.right !== full.box.right || box.top < full.box.top || box.bottom > full.box.bottom) return false;
-  const row = full.bitmap.width * 4;
+  const row = full.bitmap.width * RGBA_BYTES;
   const from = (box.top - full.box.top) * row;
   return Buffer.compare(full.bitmap.rgba.subarray(from, from + bitmap.rgba.length), bitmap.rgba) === 0;
 }

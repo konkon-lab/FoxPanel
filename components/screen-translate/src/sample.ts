@@ -6,11 +6,10 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { PNG } from 'pngjs';
-import type { Bitmap } from '../../_shared/bitmap.ts';
+import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import type { Rect } from './frame.ts';
 import type { EyeShot } from './grab.ts';
 import type { Line } from './ocr-protocol.ts';
-import { RGBA_BYTES } from './palette.ts';
 
 export const SAMPLES_FOLDER = ['screen-translate', 'failures'] as const;   // 各份样本所在的文件夹(数据文件夹里)
 export const SAMPLES_KEPT = 5;                                             // 最多保留的份数

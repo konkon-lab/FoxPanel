@@ -1,6 +1,6 @@
 // 识别文字前对图像做的事：缩放、取出一行，以及把图像排成检测模型、识别模型要的输入。都是纯函数，不改传入的位图。
 
-import type { Bitmap } from '../../_shared/bitmap.ts';
+import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import type { Quad } from './ocr-protocol.ts';
 import type { Tensor } from './ort.ts';
 
@@ -13,7 +13,6 @@ export const REC_MAX_WIDTH = 3200;   // 识别模型输入的最大宽度(像素
 export const REC_BATCH = 6;          // 识别模型每批处理的行数
 export const TURN_RATIO = 1.5;       // 取出的行的高宽比不小于此值时按竖排处理，逆时针旋转 90°
 
-const CHANNELS = 4;                                  // 位图每像素的字节数
 const DET_MEAN = [0.485, 0.456, 0.406] as const;     // 检测模型各通道减的均值(通道按蓝、绿、红，像素值先除以 255)
 const DET_STD = [0.229, 0.224, 0.225] as const;      // 检测模型各通道除的标准差
 // 同一换算写成 (像素值 − 均值 × 255) × 1 / (标准差 × 255)
@@ -36,11 +35,11 @@ function sample(bitmap: Bitmap, x: number, y: number, out: Uint8Array, at: numbe
   const tx = fx - x0;
   const ty = fy - y0;
   const { rgba, width } = bitmap;
-  const a = (y0 * width + x0) * CHANNELS;
-  const b = (y0 * width + x1) * CHANNELS;
-  const c = (y1 * width + x0) * CHANNELS;
-  const d = (y1 * width + x1) * CHANNELS;
-  for (let k = 0; k < CHANNELS; k++) {
+  const a = (y0 * width + x0) * RGBA_BYTES;
+  const b = (y0 * width + x1) * RGBA_BYTES;
+  const c = (y1 * width + x0) * RGBA_BYTES;
+  const d = (y1 * width + x1) * RGBA_BYTES;
+  for (let k = 0; k < RGBA_BYTES; k++) {
     const top = (rgba[a + k] ?? 0) * (1 - tx) + (rgba[b + k] ?? 0) * tx;
     const bottom = (rgba[c + k] ?? 0) * (1 - tx) + (rgba[d + k] ?? 0) * tx;
     out[at + k] = Math.round(top * (1 - ty) + bottom * ty);
@@ -74,8 +73,8 @@ type PerChannel = readonly [number, number, number];
 function writePlanes(bitmap: Bitmap, width: number, height: number, out: Planes, mean: PerChannel, scale: PerChannel): void {
   if (!bitmap.width || !bitmap.height) return;
   const { rgba } = bitmap;
-  const cols = tapsOf(bitmap.width, width, CHANNELS);
-  const rows = tapsOf(bitmap.height, height, bitmap.width * CHANNELS);
+  const cols = tapsOf(bitmap.width, width, RGBA_BYTES);
+  const rows = tapsOf(bitmap.height, height, bitmap.width * RGBA_BYTES);
   const { data, plane, stride } = out;
   const [bm, gm, rm] = mean;
   const [bs, gs, rs] = scale;
@@ -130,8 +129,8 @@ function turned(bitmap: Bitmap): Bitmap {
   const out = new Uint8Array(rgba.length);
   for (let r = 0; r < width; r++) {
     for (let c = 0; c < height; c++) {
-      const from = (c * width + (width - 1 - r)) * CHANNELS;
-      out.set(rgba.subarray(from, from + CHANNELS), (r * height + c) * CHANNELS);
+      const from = (c * width + (width - 1 - r)) * RGBA_BYTES;
+      out.set(rgba.subarray(from, from + RGBA_BYTES), (r * height + c) * RGBA_BYTES);
     }
   }
   return { width: height, height: width, rgba: out };
@@ -159,13 +158,13 @@ export function warp(bitmap: Bitmap, quad: Quad): Bitmap | null {
   const b = x3 - x0 + h * x3;
   const d = y1 - y0 + g * y1;
   const e = y3 - y0 + h * y3;
-  const rgba = new Uint8Array(width * height * CHANNELS);
+  const rgba = new Uint8Array(width * height * RGBA_BYTES);
   for (let y = 0; y < height; y++) {
     const v = y / height;
     for (let x = 0; x < width; x++) {
       const u = x / width;
       const w = g * u + h * v + 1;
-      sample(bitmap, (a * u + b * v + x0) / w, (d * u + e * v + y0) / w, rgba, (y * width + x) * CHANNELS);
+      sample(bitmap, (a * u + b * v + x0) / w, (d * u + e * v + y0) / w, rgba, (y * width + x) * RGBA_BYTES);
     }
   }
   const line = { width, height, rgba };

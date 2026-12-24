@@ -279,7 +279,8 @@ test('设置：段落合并的预设不看自定的四项；选自定时用这�
   assert.equal(readSettings({ merge: 'none', ...four }, 'en').merge, null);
   for (const merge of ['narrow', 'standard', 'wide'] as const) assert.deepEqual(readSettings({ merge, ...four }, 'en').merge, PRESETS[merge]);
   assert.deepEqual(readSettings({ merge: 'custom', ...four }, 'en').merge, customThresholds({ lineGap: 1.2, sameRow: 0.6, tiltDegrees: 30, verticalRatio: 2 }));
-  assert.deepEqual(readSettings({ merge: 'custom' }, 'en').merge, customThresholds({ lineGap: 0.7, sameRow: 0.5, tiltDegrees: 15, verticalRatio: 1.5 }));
+  // 四项均为默认值时和 standard 相同
+  assert.deepEqual(readSettings({ merge: 'custom' }, 'en').merge, PRESETS.standard);
   assert.deepEqual(
     readSettings({ merge: 'custom', mergeLineGap: 50, mergeSameRow: 0, mergeTilt: 90, mergeVerticalRatio: 0 }, 'en').merge,
     customThresholds({ lineGap: 3, sameRow: 0.1, tiltDegrees: 45, verticalRatio: 1 }),

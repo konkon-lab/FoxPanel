@@ -2,15 +2,14 @@
 // 出来的位图和传入的同宽高，透明度照抄；图外的像素按最近的边上的算。
 // 整张图的处理分段执行：大图要几百毫秒，每段完成后由调用方判断是否继续。
 
-import type { Bitmap } from '../../_shared/bitmap.ts';
+import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import type { Enhance } from './settings.ts';
 
 export const MIN_SPAN = 16;         // 亮度的范围(0–255)窄于它的图当成没有内容，对比度不动
 export const SHARPEN_AMOUNT = 1;    // 锐化时像素与周围模糊值之差的放大倍数，放大后叠加回像素
 export const BAND_ROWS = 256;       // 降噪、锐化每段处理的像素行数
 
-const CHANNELS = 4;   // 位图每像素的字节数
-const COLORS = 3;     // 其中颜色占前几个字节
+const COLORS = 3;   // 一个像素里颜色占前几个字节
 
 // 分段执行的处理：每段完成后暂停，全部完成后返回位图
 type Steps = Generator<undefined, Bitmap, undefined>;
@@ -21,7 +20,7 @@ type Row = (rgba: Uint8Array, out: Uint8ClampedArray, up: number, mid: number, d
 // 每个像素照它的 3 × 3 邻域算出新的值，逐行处理，每 BAND_ROWS 行暂停一次
 function* filtering({ width, height, rgba }: Bitmap, row: Row): Steps {
   const out = new Uint8ClampedArray(rgba);
-  const stride = width * CHANNELS;
+  const stride = width * RGBA_BYTES;
   for (let y = 0; y < height; y++) {
     const mid = y * stride;
     row(rgba, out, y > 0 ? mid - stride : mid, mid, y < height - 1 ? mid + stride : mid, width);
@@ -41,7 +40,7 @@ const medianRow: Row = (rgba, out, up, mid, down, width) => {
     let [low0, mid0, high0] = [0, 0, 0];
     let [low1, mid1, high1] = [0, 0, 0];
     for (let x = -1; x < width; x++) {
-      const at = Math.min(x + 1, width - 1) * CHANNELS + k;
+      const at = Math.min(x + 1, width - 1) * RGBA_BYTES + k;
       const a = rgba[up + at] ?? 0;
       const b = rgba[mid + at] ?? 0;
       const c = rgba[down + at] ?? 0;
@@ -54,7 +53,7 @@ const medianRow: Row = (rgba, out, up, mid, down, width) => {
         // 最左边的一列左边没有像素：左、中两列都是它
         [low1, mid1, high1] = [low2, mid2, high2];
       } else {
-        out[mid + x * CHANNELS + k] = middle(
+        out[mid + x * RGBA_BYTES + k] = middle(
           Math.max(Math.max(low0, low1), low2),
           middle(mid0, mid1, mid2),
           Math.min(Math.min(high0, high1), high2),
@@ -71,15 +70,15 @@ const medianRow: Row = (rgba, out, up, mid, down, width) => {
 const sharpenRow: Row = (rgba, out, up, mid, down, width) => {
   for (let k = 0; k < COLORS; k++) {
     const column = (x: number): number => {
-      const at = x * CHANNELS + k;
+      const at = x * RGBA_BYTES + k;
       return (rgba[up + at] ?? 0) + 2 * (rgba[mid + at] ?? 0) + (rgba[down + at] ?? 0);
     };
     let center = column(0);
     let left = center;
     for (let x = 0; x < width; x++) {
       const right = x < width - 1 ? column(x + 1) : center;
-      const value = rgba[mid + x * CHANNELS + k] ?? 0;
-      out[mid + x * CHANNELS + k] = value + SHARPEN_AMOUNT * (value - (left + 2 * center + right) / 16);
+      const value = rgba[mid + x * RGBA_BYTES + k] ?? 0;
+      out[mid + x * RGBA_BYTES + k] = value + SHARPEN_AMOUNT * (value - (left + 2 * center + right) / 16);
       left = center;
       center = right;
     }
@@ -90,7 +89,7 @@ const sharpenRow: Row = (rgba, out, up, mid, down, width) => {
 // 大图中占比很小的文字也计入范围，拉伸后其与背景的差异不会减小。不存在相邻像素时为 null
 function rangeOf({ width, height, rgba }: Bitmap): { low: number; high: number } | null {
   const light = new Uint8Array(width * height);
-  for (let i = 0, at = 0; i < light.length; i++, at += CHANNELS) {
+  for (let i = 0, at = 0; i < light.length; i++, at += RGBA_BYTES) {
     light[i] = ((rgba[at] ?? 0) * 77 + (rgba[at + 1] ?? 0) * 150 + (rgba[at + 2] ?? 0) * 29) >> 8;
   }
   let low = 256;
@@ -122,7 +121,7 @@ export function stretch(bitmap: Bitmap): Bitmap {
   if (!range || range.high - range.low < MIN_SPAN) return { width, height, rgba: out };
   const { low, high } = range;
   const table = Uint8ClampedArray.from({ length: 256 }, (_, v) => (v - low) * 255 / (high - low));
-  for (let at = 0; at < out.length; at += CHANNELS) {
+  for (let at = 0; at < out.length; at += RGBA_BYTES) {
     for (let k = at; k < at + COLORS; k++) out[k] = table[out[k] ?? 0] ?? 0;
   }
   return { width, height, rgba: out };

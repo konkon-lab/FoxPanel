@@ -2,11 +2,10 @@
 // 字色为与底色不在同一类的像素的平均值。取不出字色、或字色在底色上看不清时，字色按底色的亮度用黑或白。
 // 指定的颜色直接采用；取自截图的字色依译文底色判断是否清晰可辨。
 
-import type { Bitmap } from '../../_shared/bitmap.ts';
+import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import type { XrBox as Box } from '@konkon-lab/foxpanel-sdk';
 import { hexOf, type Rgb } from './color.ts';
 
-export const RGBA_BYTES = 4; // 一个像素的字节数
 const SAMPLES = 4096;        // 单块区域采样像素数上限，超出时间隔采样
 const BUCKET_BITS = 4;       // 统计主色时每个通道保留的位数
 const LEVELS = 256;          // 分类时亮度的级数

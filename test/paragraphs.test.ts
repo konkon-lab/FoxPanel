@@ -26,7 +26,7 @@ const texts = (lines: readonly Line[], rule: keyof typeof RULES | Thresholds): s
 
 test('能选的五档，预设三档的条件；不并时每行一段，段的框是那一行的外接矩形', () => {
   assert.deepEqual([...MERGES], ['none', 'narrow', 'standard', 'wide', 'custom']);
-  const shape = { sameRow: 0.5, verticalRatio: 1.5, tilt: 0.26 };
+  const shape = { sameRow: 0.5, verticalRatio: 1.5, tilt: Math.sin(Math.PI / 12) };
   assert.deepEqual(PRESETS, {
     narrow: { ...shape, lineGap: 0.3, overlap: 0.5, wordGap: 0.5, ratio: 0.7 },
     standard: { ...shape, lineGap: 0.7, overlap: 0.3, wordGap: 1, ratio: 0.6 },
