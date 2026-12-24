@@ -1,10 +1,10 @@
-// 不能使用的包在组件页、市场页、依赖管理页的显示和操作：页面挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts，文案为简体中文，程序版本为 0.5.0。
+// 不能使用的包在组件页、市场页、依赖管理页的显示和操作，组件详情里服务版本不符的提示：页面挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts，文案为简体中文，程序版本为 0.5.0。
 // 这个文件同时是页面代码里的 naive-ui，所以页面在各测试里用 load() 加载。
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h } from 'vue';
-import type { MarketItem, MarketPackage, MarketVersion, Messages, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
+import type { MarketItem, MarketPackage, MarketVersion, Messages, ServiceMismatch, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 import { componentRow as row } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { define, market, nav, npmOps, patches, removedFolders, store } from './window-a-stub.ts';
@@ -185,6 +185,48 @@ test('「不能使用」页：标题行只有新建分组和安装组件，新�
   const added = last.groups.at(-1);
   assert.ok(typeof added === 'object');
   assert.deepEqual([added.name, nav.at], ['新分组', `u:${added.id}`]);
+});
+
+test('组件详情：服务版本不符时写明原因和应更新哪个组件；可选的服务写明停用提供者也能运行，装着另一个符合的提供者时带「改用」', async () => {
+  const from = { service: 'lyrics', provider: 'x.source', range: '^1.2.0', optional: false, other: null } as const;
+  const old = { ...from, reason: { kind: 'old', version: '1.0.0', needs: '1.2.0' } } as const;
+  const library = { id: 'x.library', version: '1.3.0' };
+  const cases: [ServiceMismatch, string, boolean][] = [
+    [old, '没有加载：至少需要 1.2.0 版的 lyrics 服务，「歌词源」提供的是 1.0.0 版。请更新「歌词源」。', false],
+    [{ ...from, reason: { kind: 'new', version: '2.0.0' } }, '没有加载：它不支持「歌词源」提供的 2.0.0 版 lyrics 服务(支持的范围：^1.2.0)。请更新「卡拉 OK」。', false],
+    [{ ...from, reason: { kind: 'unversioned' } }, '没有加载：需要 ^1.2.0 版的 lyrics 服务，「歌词源」没有写明版本。请更新「歌词源」。', false],
+    [{ ...old, optional: true }, '没有加载：至少需要 1.2.0 版的 lyrics 服务，「歌词源」提供的是 1.0.0 版。请更新「歌词源」。也可以停用「歌词源」，「卡拉 OK」不依赖它也能运行。', false],
+    [{ ...old, other: library }, '没有加载：至少需要 1.2.0 版的 lyrics 服务，「歌词源」提供的是 1.0.0 版。请更新「歌词源」。「歌词库」提供的是 1.3.0 版，可以使用。', true],
+  ];
+  const others = [row('x.source', { name: '歌词源' }), row('x.library', { name: '歌词库' })];
+  const show = (mismatches: ServiceMismatch[]): void => { store.comps.rows = [row('x.karaoke', { name: '卡拉 OK', active: mismatches.length === 0, mismatches }), ...others]; };
+  show([]);
+  const root = await openComponents('x.karaoke');
+  assert.deepEqual(byClass(root, 'notice'), []);
+  for (const [mismatch, text, use] of cases) {
+    show([mismatch]);
+    await flush();
+    const [notice, ...rest] = byClass(root, 'notice');
+    assert.ok(notice && rest.length === 0);
+    assert.deepEqual([textOf(byTag(notice, 'span')[0]!), byClass(notice, 'link').map(textOf)], [text, use ? ['改用「歌词库」'] : []]);
+  }
+  await click(byClass(root, 'link').find(n => textOf(n) === '改用「歌词库」'));
+  assert.deepEqual(patches, [{ kind: 'choose', key: 'lyrics', id: 'x.library' }]);
+  // 几个服务版本不符时各一条，按清单里的次序；必需的服务版本不符时不再列为已加载
+  store.comps.rows = [row('x.karaoke', {
+    name: '卡拉 OK', active: false, mismatches: [old, { ...old, service: 'score' }],
+    requires: [{ name: 'lyrics', id: 'x.source', on: true }, { name: 'timer', id: 'x.library', on: true }],
+  }), ...others];
+  await flush();
+  assert.deepEqual(byClass(root, 'notice').map(n => /版的 (\w+) 服务|(必需服务：.*)/.exec(textOf(n))?.slice(1).join('')), ['lyrics', 'score', '必需服务：timer (已加载)']);
+  // 提供者是组合包的子组件时：更新的是整个包，写主组件的名字；停用的是子组件，写明是包里的哪一个
+  store.comps.packs = [{ name: 'foxpanel-pack-singing', title: '演唱', version: '1.0.0', main: 'x.main', ids: ['x.main', 'x.source'], lead: 'x.main' }];
+  store.comps.rows = [
+    row('x.karaoke', { name: '卡拉 OK', active: false, mismatches: [{ ...old, optional: true }] }),
+    row('x.main', { name: '演唱', pack: 'foxpanel-pack-singing' }), row('x.source', { name: '歌词源', pack: 'foxpanel-pack-singing' }),
+  ];
+  await flush();
+  assert.match(textOf(byClass(root, 'notice')[0]!), /请更新「演唱」。也可以停用「演唱 · 歌词源」，「卡拉 OK」/);
 });
 
 test('市场页：带包名打开时搜索框填入包名、只列出该包，不带包名时列出全部；搜索文字随输入记为页面里的位置', async () => {

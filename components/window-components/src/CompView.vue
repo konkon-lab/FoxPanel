@@ -1,4 +1,4 @@
-<!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条(加载出错、必需的服务、
+<!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条(加载出错、服务版本不符、必需的服务、
      选用的组件、依赖链上未填写的密钥、提供的服务、未显示于本面板的部件等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，修改均记入草稿，保存设置时一并提交；
      其他组件添加的节(components 服务的登记表 sections)。一个实例只对应一个组件，切换组件时由组件页重新创建 -->
 <script setup lang="ts">
@@ -12,6 +12,7 @@ import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksRe
 import { nameOf, packRows } from './comp-tree.ts';
 import { saveSteps, useDrafts } from './drafts.ts';
 import type { HeadAction } from './head-action.ts';
+import { mismatchNotices } from './mismatch.ts';
 import { isOn, lastError, patch, removePack, run, switchPatch } from './ops.ts';
 import { sections as addedSections } from './sections.ts';
 import { openComponent, PAGE, select, selection } from './selection.ts';
@@ -142,6 +143,11 @@ const added = computed(() => keyed(addedSections.entries));
 const addedBefore = computed(() => added.value.filter(x => x.order < 0));
 const addedAfter = computed(() => added.value.filter(x => x.order >= 0));
 
+// 服务版本不符而没有加载的提示，带改用另一个提供者的按钮
+const mismatches = computed(() => mismatchNotices(props.row));
+// 必需的服务，不含版本不符的：这些已由上一条提示说明
+const required = computed(() => props.row.requires.filter(s => !props.row.mismatches.some(m => m.service === s.name)));
+
 // 保存着的选用关系(提示条按它画)：未选择的在提示条中注明，已选择的显示其名称；服务名和组件均相同的仅显示一次
 const picks = computed(() => distinctPicks(props.row.picks));
 // 保存着的选用关系里选中的组件各一行
@@ -208,7 +214,8 @@ const ownPages = computed(() => windows.pages.filter(p => p.owner === props.row.
 const hostDown = computed(() => store.comps.host === 'crashed' && props.row.code);
 const hasNotices = computed(() => {
   const r = props.row;
-  return Boolean(r.error || r.dev || hostDown.value || r.requires.length || picks.value.length || services.value.length || slots.value.length || feature.value || ownPages.value.length);
+  return Boolean(r.error || r.dev || hostDown.value || mismatches.value.length || r.requires.length || picks.value.length || services.value.length
+    || slots.value.length || feature.value || ownPages.value.length);
 });
 </script>
 
@@ -226,7 +233,11 @@ const hasNotices = computed(() => {
         <span>{{ t('comp.hostCrashed') }}</span>
         <button type="button" class="link" @click="fox.compHostRestart()">{{ t('comp.hostRestart') }}</button>
       </notice>
-      <template v-for="s in row.requires" :key="s.name">
+      <notice v-for="m in mismatches" :key="`mismatch:${m.service}`" tone="error">
+        <span>{{ m.text }}</span>
+        <button v-if="m.use" type="button" class="link" @click="patch(m.use.choose)">{{ m.use.title }}</button>
+      </notice>
+      <template v-for="s in required" :key="s.name">
         <notice :tone="s.on ? 'ok' : 'warn'">
           <span>{{ t('cp.requires') }}<button v-if="s.id" type="button" class="link" @click="openComponent(s.id)">{{ s.name }}</button><template v-else>{{ s.name }}</template> {{ s.on ? t('cp.loaded') : t('cp.notLoaded') }}</span>
         </notice>
