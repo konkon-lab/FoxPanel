@@ -65,6 +65,15 @@ function mismatchReason(version: string | undefined, range: string): MismatchRea
   return { kind: 'old', version, needs };
 }
 
+// 一个服务版本不符的原因在日志里的写法
+export function mismatchLog({ service, provider, reason, range }: ServiceMismatch): string {
+  switch (reason.kind) {
+    case 'unversioned': return `needs ${service} ${range}, but ${provider} does not state a version`;
+    case 'old': return `needs ${service} ${reason.needs} or later, but ${provider} provides ${reason.version}`;
+    case 'new': return `only supports ${service} ${range}, but ${provider} provides ${reason.version}`;
+  }
+}
+
 // 一个版本不符的服务，不含可改用的提供者
 type Misfit = Omit<ServiceMismatch, 'other'>;
 

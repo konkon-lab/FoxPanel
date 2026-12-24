@@ -322,7 +322,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 组件进程的状态、加载错误、面板页面的错误变化时，列表重新推给主窗口(`ComponentManager.hostChanged`)；推送之前的多次变化只推一次。
 
-只在这次运行加载的组件(`ComponentManager` 的 `extra`：未打包的程序带 `FOXPANEL_PANELS=1` 启动时的开发用显示方 `dist/dev/display-desktop`，由 `src/main/dev.ts` 给出)不在这份列表里，也不在应用信息、市场、依赖管理里；它排在全部组件之前，不能停用，卸载被拒绝，不写进设置。
+只在这次运行加载的组件(`ComponentManager` 的 `extra`：未打包的程序带 `FOXPANEL_PANELS=1` 启动时的开发用显示方 `dist/dev/display-desktop`，由 `src/main/dev.ts` 给出)不在这份列表里，也不在应用信息、市场、依赖管理里；它排在全部组件之前，不能停用，卸载被拒绝，不写进设置。它因服务版本不符不加载时没有组件行可写明原因，记一行警告(`not loaded: needs … or later, but … provides …`)，原因不变时不重复写。
 
 ## 安装和卸载
 

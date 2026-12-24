@@ -65,6 +65,7 @@ interface Rig {
   changed: number[];                 // 每通知宿主一次「组件变了」记一项
   sent: [string, unknown][];         // 发给主窗口的消息
   bus: [string, unknown][];
+  logs: string[];                    // 组件管理写的日志：级别、组件 id(没有时为空)和文字
   hostErrors: Map<string, string>;   // 组件进程里加载出错的组件(测试里可以改)
   pageErrors: Map<string, string>;   // 面板页面出错的组件(测试里可以改)
   list(): Promise<ComponentList>;
@@ -86,6 +87,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   const bus: [string, unknown][] = [];
   const hostErrors = new Map<string, string>();
   const pageErrors = new Map<string, string>();
+  const logs: string[] = [];
   const clock = new ManualClock(Date.now());
   const manager = new ComponentManager({
     ...system,
@@ -96,7 +98,8 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
       saves++;
     },
     host: () => ({ status: 'idle', errors: hostErrors, restart: () => undefined }),
-    send: (channel, data) => { sent.push([channel, data]); }, pageErrors: () => pageErrors, clock, log: () => undefined,
+    send: (channel, data) => { sent.push([channel, data]); }, pageErrors: () => pageErrors, clock,
+    log: (text, level, id) => { logs.push([level ?? 'info', id ?? '', text].join(' ')); },
   });
   let scans = 0;
   const scan = manager.store.scan.bind(manager.store);
@@ -110,7 +113,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
     manager.stop();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return { root, dir, manager, clock, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, hostErrors, pageErrors, list: () => invoke(IPC.compList) as Promise<ComponentList> };
+  return { root, dir, manager, clock, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, logs, hostErrors, pageErrors, list: () => invoke(IPC.compList) as Promise<ComponentList> };
 }
 
 const listEvents = (r: Rig): number => r.sent.filter(([channel]) => channel === IPC.compListEvent).length;
@@ -1265,4 +1268,33 @@ test('仅本次运行加载的组件：不在列表中，不可卸载，组件�
   assert.equal(removed.ok, false);
   assert.ok(fs.existsSync(path.join(extra, 'component.json')));
   assert.deepEqual(r.settings().groups, ['test.a']);
+});
+
+test('仅本次运行加载的组件因服务版本不符不加载：启动时和原因变化时各写一行警告，原因不变时不重复写；再次不符时重新写', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-extra-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const extra = writeComponent(root, 'dev.display', serviceOf('panels', { requires: { lyrics: { version: '^1.2.0' }, score: { version: '^1.0.0', optional: true } } }));
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.lyrics', serviceOf('lyrics', { provides: { lyrics: { version: '1.0.0' } } }));
+    writeComponent(dir, 'test.score', serviceOf('score'));
+    writeComponent(dir, 'test.other');
+  }, [extra]);
+  // 取出上次取出之后写的不加载的日志
+  const taken = (): string[] => r.logs.splice(0).filter(line => line.includes('not loaded'));
+  const old = 'needs lyrics 1.2.0 or later, but test.lyrics provides 1.0.0';
+  r.manager.start();
+  assert.deepEqual(taken(), [`warn dev.display not loaded: ${old}; needs score ^1.0.0, but test.score does not state a version`]);
+  // 改动与它无关：原因不变，不写
+  r.manager.apply({ kind: 'on', id: 'test.other', on: false });
+  assert.deepEqual(taken(), []);
+  r.manager.apply({ kind: 'on', id: 'test.score', on: false });
+  assert.deepEqual(taken(), [`warn dev.display not loaded: ${old}`]);
+  // 提供者换为相符的版本：加载，不写；再次不符时重新写
+  const lyrics = (version: string): Promise<void> => installZip(r, 'test.lyrics', serviceOf('lyrics', { provides: { lyrics: { version } } }));
+  await lyrics('1.3.0');
+  assert.deepEqual([taken(), r.manager.active.providers('panels')], [[], ['dev.display']]);
+  await lyrics('2.0.0');
+  assert.deepEqual(taken(), ['warn dev.display not loaded: only supports lyrics ^1.2.0, but test.lyrics provides 2.0.0']);
+  await lyrics('1.0.0');
+  assert.deepEqual(taken(), [`warn dev.display not loaded: ${old}`]);
 });

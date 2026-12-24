@@ -4,8 +4,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { Active, kept, singleOf, withoutEvery } from './active.ts';
-import { loadPackage, unusableOf } from './package.ts';
+import { Active, kept, mismatchLog, singleOf, withoutEvery } from './active.ts';
+import { isSession, loadPackage, unusableOf } from './package.ts';
 import * as plans from './plans.ts';
 import { componentRows, unusableRow } from './rows.ts';
 import { ComponentStore } from './store.ts';
@@ -149,6 +149,7 @@ export class ComponentManager {
   private cancelReload: (() => void) | null = null;   // 取消已排定的一次重载
   private cancelList: (() => void) | null = null;     // 取消已排定的一次「向主窗口推送列表」
   private windowSignature = '';   // 上次给主窗口的页面组件计划
+  private readonly sessionReasons = new Map<string, string>();   // 只在这次运行加载的组件 id → 上次判断时不加载的原因，加载时为空串
 
   constructor(deps: ManagerDeps) {
     this.deps = deps;
@@ -195,6 +196,7 @@ export class ComponentManager {
     const before = new Active(this.store.loaded, { ...s, off: [...s.off, ...added] }).sole();
     const groups = withIds(s.groups.length ? s.groups : this.store.preinstalledGroups(), added);
     this.save(before, !added.length && sameTree(groups, s.groups) ? s : { ...s, groups, off: [...s.off, ...off.filter(id => !s.off.includes(id))] });
+    this.logSession();
     this.watch();
     // secret 解密完，列表里才有预览
     void this.secrets.warm().then(() => this.pushList());
@@ -335,8 +337,20 @@ export class ComponentManager {
     this.publish();
   }
 
+  // 只在这次运行加载的组件没有组件行：因服务版本不符不加载时写一行日志，原因不变时不重复写
+  private logSession(): void {
+    const { active } = this;
+    for (const { manifest: { id } } of active.loaded.filter(isSession)) {
+      const reason = active.mismatches(id).map(mismatchLog).join('; ');
+      if (reason === (this.sessionReasons.get(id) ?? '')) continue;
+      this.sessionReasons.set(id, reason);
+      if (reason) this.deps.log(`not loaded: ${reason}`, 'warn', id);
+    }
+  }
+
   // 发布组件和设置的最新状态：列表推给主窗口，主窗口的页面组件变了另外通知，再通知宿主
   private publish(): void {
+    this.logSession();
     this.pushList();
     const plan = this.windowComponents();
     const sig = JSON.stringify(plan);
