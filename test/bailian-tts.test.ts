@@ -1,7 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import ttsPlugin from '../components/bailian/tts/src/main.ts';
+import { loadMain } from './component-context.ts';
+import { ServedRelay } from './served-relay.ts';
 
 const CALLER: Caller = { component: 'yanuo.tts', where: 'process' };
 const TTS_URL = 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer';
@@ -34,39 +36,27 @@ const CONFIG = { model: 'cosyvoice-v3-flash', voice: 'longhua_v3', customVoices:
 const DOMAIN = 'dashscope.aliyuncs.com';
 const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: DOMAIN } };
 
-// 百炼合成服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、总线上发的、记的用量、日志；
+// 加载百炼合成服务的主进程部分：它登记的服务名和发布的状态、总线上发的、记的用量、日志；
 // synth 像宿主那样把一次调用交给它登记的实现
-function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
-  let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
-  const m = {
-    served: [] as [string, unknown][],
-    bus: [] as [string, unknown][],
-    usage: [] as unknown[],
-    logs: [] as string[],
-    synth: (text: unknown, caller: Caller = CALLER): Promise<SynthesizedAudio> => (
-      Promise.resolve().then(() => impl['synthesize']?.(caller, text)) as Promise<SynthesizedAudio>
-    ),
+async function mount(t: TestContext, config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
+  const relay = new ServedRelay('yanuo.tts-bailian');
+  const bus: [string, unknown][] = [];
+  const usage: unknown[] = [];
+  const logs: string[] = [];
+  await loadMain(t, ttsPlugin, {
+    id: 'yanuo.tts-bailian', config, exposed, relay,
+    bus: { send: (channel, data) => { bus.push([channel, data]); } },
+    log: text => { logs.push(text); },
+  }, { owned: relay.owned, provided: { usage: { add: e => { usage.push(e); } } } });
+  return {
+    served: relay.published, bus, usage, logs,
+    synth: (text: unknown, caller: Caller = CALLER) => relay.call('synthesizer', caller, 'synthesize', text) as Promise<SynthesizedAudio>,
   };
-  ttsPlugin.apply({
-    id: 'yanuo.tts-bailian',
-    config,
-    exposed,
-    bus: { send: (channel: string, data?: unknown) => { m.bus.push([channel, data]); } },
-    relay: {
-      serve: (name: string, served: typeof impl) => {
-        impl = served;
-        return { active: true, watch: () => () => undefined, publish: (state: unknown) => { m.served.push([name, state]); }, close: () => undefined };
-      },
-    },
-    log: (text: string) => { m.logs.push(text); },
-    get: (name: string) => (name === 'usage' ? { add: (e: unknown) => { m.usage.push(e); } } : undefined),
-  } as unknown as MainContext);
-  return m;
 }
 
 test('百炼合成服务：登记为 synthesizer，将一句文字合成为 mp3 返回，按接口给出的计费字符记录用量；首次合成成功时记录一行所连接的地址', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: SSE }));
-  const tts = mount(CONFIG);
+  const tts = await mount(t,CONFIG);
   assert.deepEqual(tts.served, [['synthesizer', {}]]);
   const out = await tts.synth('你好');
   // 密钥是 aliyun 服务交出的那一个
@@ -90,7 +80,7 @@ test('百炼合成服务：登记为 synthesizer，将一句文字合成为 mp3 
 
 test('百炼合成服务：当前音色为绑定了模型的自定义音色时使用其模型合成并记录用量；价格表中未列出的模型不计费', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: SSE }));
-  const tts = mount({ ...CONFIG, voice: 'my-voice', customVoices: [{ name: '我的', id: 'my-voice', model: 'my-model' }] });
+  const tts = await mount(t,{ ...CONFIG, voice: 'my-voice', customVoices: [{ name: '我的', id: 'my-voice', model: 'my-model' }] });
   await tts.synth('你好');
   assert.match(String(sent[0]?.body), /^\{"model":"my-model","input":\{"text":"你好","voice":"my-voice",/);
   assert.deepEqual(tts.usage, [{ item: 'my-model', amount: { chars: 4 } }]);
@@ -99,7 +89,7 @@ test('百炼合成服务：当前音色为绑定了模型的自定义音色时�
 test('百炼合成服务：接口拒绝、超过字数、不是文字、页面发来的调用、没填密钥时调用失败，不记用量', async t => {
   let status = 200;
   const sent = fakeFetch(t, () => ({ status, body: status === 200 ? SSE : 'busy' }));
-  const tts = mount(CONFIG);
+  const tts = await mount(t,CONFIG);
   status = 503;
   await assert.rejects(tts.synth('a'), /合成请求被拒绝 503：busy/);
   status = 200;
@@ -110,7 +100,7 @@ test('百炼合成服务：接口拒绝、超过字数、不是文字、页面�
   assert.deepEqual([sent.length, tts.usage, tts.logs], [1, [], []]);
 
   // 未填写的密钥提供为空串：照常登记，调用时失败
-  const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: DOMAIN } });
+  const noKey = await mount(t,CONFIG, { aliyun: { apiKey: '', domain: DOMAIN } });
   assert.deepEqual(noKey.served, [['synthesizer', {}]]);
   await assert.rejects(noKey.synth('a'), /bailian api key not set/);
   assert.equal(sent.length, 1);
@@ -118,21 +108,21 @@ test('百炼合成服务：接口拒绝、超过字数、不是文字、页面�
 
 test('百炼合成服务：接入域名照 aliyun 服务交出的设置', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: SSE }));
-  const tts = mount(CONFIG, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
+  const tts = await mount(t,CONFIG, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
   await tts.synth('你好');
   assert.deepEqual([sent[0]?.url, sent[0]?.auth], ['https://dashscope-intl.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer', 'Bearer sk-other']);
   assert.deepEqual(tts.logs, ['connected to dashscope-intl.aliyuncs.com']);
 });
 
-test('百炼合成服务：aliyun 服务没交出设置时加载失败', () => {
-  assert.throws(() => mount(CONFIG, {}), { message: 'service "aliyun" exposes no settings' });
+test('百炼合成服务：aliyun 服务没交出设置时加载失败', async t => {
+  await assert.rejects(mount(t, CONFIG, {}), { message: 'service "aliyun" exposes no settings' });
   // 别的服务交出的、组件自己设置里的同名项都不算
-  assert.throws(() => mount({ ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
+  await assert.rejects(mount(t, { ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
 });
 
-test('百炼合成服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', () => {
-  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 5, domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
+test('百炼合成服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', async t => {
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: 5, domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
 });

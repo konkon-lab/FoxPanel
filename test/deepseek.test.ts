@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { parseRecognition, recognize } from '../components/deepseek/shared/asr.ts';
 import { asrCost, asrSeconds, chatCost, isPeak, ttsChars, ttsCost } from '../components/deepseek/shared/pricing.ts';
 import { chatTokens, systemPrompt, translate } from '../components/deepseek/shared/translate.ts';
@@ -11,7 +11,9 @@ import { wavFile } from '../components/_shared/wav.ts';
 import asrPlugin from '../components/deepseek/asr/src/main.ts';
 import ttsPlugin from '../components/deepseek/tts/src/main.ts';
 import { needsOf, parseManifest } from '../src/shared/manifest.ts';
+import { loadMain } from './component-context.ts';
 import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
+import { ServedRelay } from './served-relay.ts';
 
 interface Sent {
   url: string;
@@ -174,79 +176,56 @@ test('DeepSeek 组件的清单：提供 deepseek，密钥写了 expose；三个 
   }
 });
 
-// 组件的主进程部分接在假的上下文上：它登记的远程服务(output、synthesizer)的实现和发布的状态，总线上发的，记的用量，日志；
+// 加载 DeepSeek 合成服务的主进程部分：它登记的服务名和发布的状态、总线上发的、记的用量；synth 像宿主那样把一次调用交给它登记的实现。
 // config 是组件自己的设置，exposed 是清单 requires 的服务交出的设置
-function mount(plugin: { apply(ctx: MainContext): void }, config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
-  const listeners: [string, (data: unknown) => void][] = [];
-  const disposers: (() => void)[] = [];
-  const caller = { component: 'yanuo.ime', where: 'process' };
-  const m = {
-    served: [] as [string, unknown][],   // 登记的服务名和发布的状态
-    bus: [] as [string, unknown][],
-    usage: [] as unknown[],
-    logs: [] as string[],
-    output: undefined as { send(p: { text: string; spoken: string; notify: boolean }): void } | undefined,
-    synth: undefined as ((text: unknown) => Promise<{ audio: Uint8Array; mime: string }>) | undefined,
-    deliver: (channel: string, data: unknown): void => { for (const [c, fn] of listeners) if (c === channel) fn(data); },
-    dispose: (): void => { for (const d of disposers) d(); },
+async function mountTts(t: TestContext, config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
+  const relay = new ServedRelay('yanuo.tts-deepseek');
+  const bus: [string, unknown][] = [];
+  const usage: unknown[] = [];
+  await loadMain(t, ttsPlugin, {
+    id: 'yanuo.tts-deepseek', config, exposed, relay,
+    bus: { send: (channel, data) => { bus.push([channel, data]); } },
+    log: () => undefined,
+  }, { owned: relay.owned, provided: { usage: { add: e => { usage.push(e); } } } });
+  return {
+    served: relay.published, bus, usage,
+    synth: (text: unknown) => relay.call('synthesizer', { component: 'yanuo.ime', where: 'process' }, 'synthesize', text) as Promise<SynthesizedAudio>,
   };
-  const ctx = {
-    id: 'yanuo.test',
-    config,
-    exposed,
-    bus: {
-      send: (channel: string, data?: unknown) => { m.bus.push([channel, data]); },
-      on: (channel: string, fn: (data: unknown) => void) => { listeners.push([channel, fn]); return () => undefined; },
-    },
-    relay: {
-      // 收到的调用第一个参数是调用者
-      serve: (name: string, impl: Record<string, (from: unknown, ...args: unknown[]) => unknown>) => {
-        if (name === 'output') m.output = { send: p => { impl['send']?.(caller, p); } };
-        if (name === 'synthesizer') m.synth = text => impl['synthesize']?.(caller, text) as Promise<{ audio: Uint8Array; mime: string }>;
-        return { active: true, watch: () => () => undefined, publish: (state: unknown) => { m.served.push([name, state]); }, close: () => undefined };
-      },
-    },
-    log: (text: string) => { m.logs.push(text); },
-    get: (name: string) => (name === 'usage' ? { add: (e: unknown) => { m.usage.push(e); } } : undefined),
-    effect: (fn: () => () => void) => { disposers.push(fn()); },
-  };
-  plugin.apply(ctx as unknown as MainContext);
-  return m;
 }
 
 test('DeepSeek 合成服务：登记成 synthesizer，将文字合成为 WAV 并返回，按计费字符记用量；接口拒绝、超过字数、不是文字、没填密钥时调用失败', async t => {
   let status = 200;
   const sent = fakeFetch(t, () => ({ status, body: status === 200 ? new Uint8Array(4) : 'busy' }));
-  const tts = mount(ttsPlugin, { voice: 'stella' });
+  const tts = await mountTts(t, { voice: 'stella' });
   assert.deepEqual(tts.served, [['synthesizer', {}]]);
-  const out = await tts.synth?.('hi 你');
+  const out = await tts.synth('hi 你');
   assert.equal(sent[0]!.body, '{"text":"hi 你","voice_id":"stella","format":"pcm"}');
   // 密钥为 deepseek 服务提供的密钥
   assert.deepEqual(sent[0]!.headers, { Authorization: 'Bearer sk-test', 'Content-Type': 'application/json' });
-  assert.deepEqual([out?.mime, out?.audio.byteLength], ['audio/wav', 48]);
+  assert.deepEqual([out.mime, out.audio.byteLength], ['audio/wav', 48]);
   assert.deepEqual(tts.usage, [{ item: 'tts', amount: { chars: 5 }, cost: 5 * 3 / 10000 }]);
 
   status = 503;
-  await assert.rejects(async () => tts.synth?.('a'), /合成请求被拒绝 503：busy/);
-  await assert.rejects(async () => tts.synth?.('x'.repeat(501)), /at most 500 chars per sentence/);
-  await assert.rejects(async () => tts.synth?.(5), /参数无效/);
+  await assert.rejects(tts.synth('a'), /合成请求被拒绝 503：busy/);
+  await assert.rejects(tts.synth('x'.repeat(501)), /at most 500 chars per sentence/);
+  await assert.rejects(tts.synth(5), /参数无效/);
   assert.equal(tts.usage.length, 1);
   // 合成结果不经总线，直接返回调用方
   assert.deepEqual(tts.bus, []);
 
   // 没填的密钥交出来是空串：照常登记，调用时才失败
-  const noKey = mount(ttsPlugin, { voice: 'stella' }, NO_KEY);
+  const noKey = await mountTts(t, { voice: 'stella' }, NO_KEY);
   assert.deepEqual(noKey.served, [['synthesizer', {}]]);
-  await assert.rejects(async () => noKey.synth?.('a'), /deepseek api key not set/);
+  await assert.rejects(noKey.synth('a'), /deepseek api key not set/);
   assert.equal(sent.length, 2);
 });
 
-test('DeepSeek 合成服务：deepseek 服务没交出设置、交出的设置里没有 apiKey 时加载失败', () => {
-  assert.throws(() => mount(ttsPlugin, { voice: 'stella' }, {}), { message: 'service "deepseek" exposes no settings' });
+test('DeepSeek 合成服务：deepseek 服务没交出设置、交出的设置里没有 apiKey 时加载失败', async t => {
+  await assert.rejects(mountTts(t, { voice: 'stella' }, {}), { message: 'service "deepseek" exposes no settings' });
   // 别的服务交出的、组件自己设置里的同名项都不算
-  assert.throws(() => mount(ttsPlugin, { apiKey: 'sk-test', voice: 'stella' }, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'service "deepseek" exposes no settings' });
-  assert.throws(() => mount(ttsPlugin, { voice: 'stella' }, { deepseek: {} }), { message: 'service "deepseek" does not expose "apiKey"' });
-  assert.throws(() => mount(ttsPlugin, { voice: 'stella' }, { deepseek: { apiKey: 5 } }), { message: 'service "deepseek" does not expose "apiKey"' });
+  await assert.rejects(mountTts(t, { apiKey: 'sk-test', voice: 'stella' }, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'service "deepseek" exposes no settings' });
+  await assert.rejects(mountTts(t, { voice: 'stella' }, { deepseek: {} }), { message: 'service "deepseek" does not expose "apiKey"' });
+  await assert.rejects(mountTts(t, { voice: 'stella' }, { deepseek: { apiKey: 5 } }), { message: 'service "deepseek" does not expose "apiKey"' });
 });
 
 const NO_RESULT = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };

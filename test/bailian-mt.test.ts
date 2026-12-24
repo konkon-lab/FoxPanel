@@ -2,9 +2,11 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import mtPlugin from '../components/bailian/mt/src/main.ts';
 import { needsOf, parseManifest } from '../src/shared/manifest.ts';
+import { loadMain } from './component-context.ts';
+import { ServedRelay } from './served-relay.ts';
 
 const CALLER: Caller = { component: 'yanuo.mt', where: 'process' };
 const MT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
@@ -42,32 +44,20 @@ const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: DOMAIN } };
 // 读百炼组合包里一个组件的清单；name 是子文件夹名
 const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', name, 'component.json'), 'utf8'));
 
-// 百炼翻译服务的主进程部分挂载于模拟上下文：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
+// 加载百炼翻译服务的主进程部分：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
 // translate 像宿主那样把一次调用交给它登记的实现，prompt 是提示词
-function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
-  let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
-  const m = {
-    served: [] as [string, unknown][],
-    usage: [] as unknown[],
-    logs: [] as string[],
-    translate: (text: unknown, target: unknown, prompt: unknown = '', caller: Caller = CALLER): Promise<unknown> => (
-      Promise.resolve().then(() => impl['translate']?.(caller, text, target, prompt))
-    ),
+async function mount(t: TestContext, config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
+  const relay = new ServedRelay('yanuo.mt-bailian');
+  const usage: unknown[] = [];
+  const logs: string[] = [];
+  await loadMain(t, mtPlugin, {
+    id: 'yanuo.mt-bailian', config, exposed, relay,
+    log: (text, level = 'info') => { logs.push(level === 'info' ? text : `${level} ${text}`); },
+  }, { owned: relay.owned, provided: { usage: { add: e => { usage.push(e); } } } });
+  return {
+    served: relay.published, usage, logs,
+    translate: (text: unknown, target: unknown, prompt: unknown = '', caller: Caller = CALLER): Promise<unknown> => relay.call('translator', caller, 'translate', text, target, prompt),
   };
-  mtPlugin.apply({
-    id: 'yanuo.mt-bailian',
-    config,
-    exposed,
-    relay: {
-      serve: (name: string, served: typeof impl) => {
-        impl = served;
-        return { active: true, watch: () => () => undefined, publish: (state: unknown) => { m.served.push([name, state]); }, close: () => undefined };
-      },
-    },
-    log: (text: string, level = 'info') => { m.logs.push(level === 'info' ? text : `${level} ${text}`); },
-    get: (name: string) => (name === 'usage' ? { add: (e: unknown) => { m.usage.push(e); } } : undefined),
-  } as unknown as MainContext);
-  return m;
 }
 
 test('百炼翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片；名字和翻译组件的一样', () => {
@@ -99,7 +89,7 @@ test('百炼翻译服务：登记成 translator，请求里的目标语言是标
     return new AbortController().signal;
   });
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
-  const mt = mount(CONFIG);
+  const mt = await mount(t, CONFIG);
   assert.deepEqual(mt.served, [['translator', { prompt: false }]]);
   assert.equal(await mt.translate('你好', 'ja'), 'こんにちは');
   // 密钥是 aliyun 服务交出的那一个
@@ -122,14 +112,14 @@ test('百炼翻译服务：登记成 translator，请求里的目标语言是标
 
 test('百炼翻译服务：不看提示词，给了提示词的请求和没给的一样', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
-  const mt = mount(CONFIG);
+  const mt = await mount(t, CONFIG);
   assert.equal(await mt.translate('你好', 'ja', 'be formal'), 'こんにちは');
   assert.equal(sent[0]?.body, '{"model":"qwen-mt-flash","messages":[{"role":"user","content":"你好"}],"translation_options":{"source_lang":"auto","target_lang":"Japanese"}}');
 });
 
 test('百炼翻译服务：价格表中未列出的模型不计费；接入域名依据 aliyun 服务提供的设置', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
-  const mt = mount({ ...CONFIG, model: 'my-model' }, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
+  const mt = await mount(t, { ...CONFIG, model: 'my-model' }, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
   await mt.translate('你好', 'en');
   assert.deepEqual([sent[0]?.url, sent[0]?.auth], ['https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', 'Bearer sk-other']);
   assert.deepEqual(mt.usage, [{ item: 'my-model', amount: { input: 12, output: 7 } }]);
@@ -137,7 +127,7 @@ test('百炼翻译服务：价格表中未列出的模型不计费；接入域�
 
 test('百炼翻译服务：无法识别的目标语言、非文字参数、页面发来的调用、未填写密钥时调用失败，不发送请求、不记录用量', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
-  const mt = mount(CONFIG);
+  const mt = await mount(t, CONFIG);
   await assert.rejects(mt.translate('你好', 'xx'), /unknown target language: xx/);
   await assert.rejects(mt.translate('你好', 'Japanese'), /unknown target language: Japanese/);
   await assert.rejects(mt.translate('你好', 'ja_JP'), /unknown target language: ja_JP/);
@@ -150,29 +140,29 @@ test('百炼翻译服务：无法识别的目标语言、非文字参数、页�
   assert.deepEqual([sent.length, mt.usage, mt.logs], [0, [], []]);
 
   // 未填写的密钥提供为空串：照常登记，调用时失败
-  const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: DOMAIN } });
+  const noKey = await mount(t, CONFIG,{ aliyun: { apiKey: '', domain: DOMAIN } });
   assert.deepEqual(noKey.served, [['translator', { prompt: false }]]);
   await assert.rejects(noKey.translate('你好', 'ja'), /bailian api key not set/);
   assert.deepEqual([sent.length, noKey.usage, noKey.logs], [0, [], ['error bailian api key not set']]);
 });
 
-test('百炼翻译服务：aliyun 服务没交出设置时加载失败', () => {
-  assert.throws(() => mount(CONFIG, {}), { message: 'service "aliyun" exposes no settings' });
+test('百炼翻译服务：aliyun 服务没交出设置时加载失败', async t => {
+  await assert.rejects(mount(t, CONFIG, {}), { message: 'service "aliyun" exposes no settings' });
   // 别的服务交出的、组件自己设置里的同名项都不算
-  assert.throws(() => mount({ ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
+  await assert.rejects(mount(t, { ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
 });
 
-test('百炼翻译服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', () => {
-  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test', domain: null } }), { message: 'service "aliyun" does not expose "domain"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
+test('百炼翻译服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', async t => {
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: 'sk-test', domain: null } }), { message: 'service "aliyun" does not expose "domain"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
 });
 
 test('百炼翻译服务：接口拒绝、没有译文时调用失败并记一行，不记用量', async t => {
   let reply = { status: 401, body: 'denied' };
   const sent = fakeFetch(t, () => reply);
-  const mt = mount(CONFIG);
+  const mt = await mount(t, CONFIG);
   await assert.rejects(mt.translate('你好', 'ja'), /翻译请求被拒绝 401：denied/);
   reply = { status: 200, body: '{"error":{"message":"Invalid API-key provided."}}' };
   await assert.rejects(mt.translate('你好', 'ja'), /翻译失败：Invalid API-key provided\./);
