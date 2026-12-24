@@ -59,12 +59,16 @@ export interface XrThreadDeps {
 
 // 一个组件的取用
 interface Lease {
-  host: XrHost;
+  component: string;
   lease: number;          // 取用编号
   pid: number;
+  host: XrHost;           // 取用所在的进程
   created: string;
   options: XrOptions;
 }
+
+// 和运行时之间指明一次取用的三项(见 src/shared/xr-thread.ts)合成的键
+const keyOf = ({ component, lease, pid }: Pick<Lease, 'component' | 'lease' | 'pid'>): string => `${component} ${lease} ${pid}`;
 
 // 用 node:worker_threads 起工作线程：file 是 dist/xr-worker.js；端口的另一头经 workerData.port 交给线程
 export function spawnWorker(file: string): XrLink {
@@ -98,13 +102,13 @@ const isSeq = (v: unknown): v is number => typeof v === 'number' && Number.isSaf
 // 工作线程发来的消息收窄；格式不对时为 null
 export function readFromRuntime(raw: unknown): FromRuntime | null {
   if (!isObject(raw)) return null;
-  const { component, lease, reason, mapping, event, size, pages, id, seq, text, level, connected, headset } = raw;
+  const { component, lease, pid, reason, mapping, event, size, pages, id, seq, text, level, connected, headset } = raw;
   switch (raw['t']) {
     case 'linked':
-      return isText(component) && isSeq(lease) && isText(mapping) && isText(event) && isSeq(size)
-        ? { t: 'linked', component, lease, mapping, event, size } : null;
-    case 'failed': return isText(component) && isSeq(lease) && isText(reason) ? { t: 'failed', component, lease, reason } : null;
-    case 'released': return isText(component) && isSeq(lease) ? { t: 'released', component, lease } : null;
+      return isText(component) && isSeq(lease) && isSeq(pid) && isText(mapping) && isText(event) && isSeq(size)
+        ? { t: 'linked', component, lease, pid, mapping, event, size } : null;
+    case 'failed': return isText(component) && isSeq(lease) && isSeq(pid) && isText(reason) ? { t: 'failed', component, lease, pid, reason } : null;
+    case 'released': return isText(component) && isSeq(lease) && isSeq(pid) ? { t: 'released', component, lease, pid } : null;
     case 'wanted':
       if (!Array.isArray(pages)) return null;
       return { t: 'wanted', pages: pages.flatMap((p: unknown) => (isObject(p) && isText(p['component']) && isText(p['id']) ? [{ component: p['component'], id: p['id'] }] : [])) };
@@ -120,10 +124,8 @@ export function readFromRuntime(raw: unknown): FromRuntime | null {
 export class XrThread {
   private readonly deps: XrThreadDeps;
   private link: XrLink | null = null;
-  private readonly leases = new Map<string, Lease>();   // 组件 id → 它现在的取用
-  private readonly hosts = new Map<string, XrHost>();   // 组件 id → 它最近一次取用所在的进程(交回已放掉的取用的句柄用)
-  // 「组件 id 取用编号」→ 让运行时放掉了、等它回话的一次取用和它所在的进程
-  private readonly releasing = new Map<string, { host: XrHost; component: string; lease: number }>();
+  private readonly leases = new Map<string, Lease>();      // 组件 id → 它现在的取用
+  private readonly releasing = new Map<string, Lease>();   // 让运行时放掉了、等它回话的取用，键是 keyOf
   private fragmentList: XrFragment[] = [];
   private fragmentSig = '[]';
   private readonly crashes = new FaultWindow(CRASH_WINDOW_MS);
@@ -147,19 +149,15 @@ export class XrThread {
     if (m.t === 'xrRelease') return this.release(component, lease, host);
     m satisfies Received<'xrAcquire'>;
     if (!host.runs(component)) return;
-    this.hosts.set(component, host);
     const old = this.leases.get(component);
-    if (old) {
-      this.leases.delete(component);
-      this.dismiss(component, old.lease, old.host);
-    }
+    if (old) this.dismiss(old);
     const fail = (reason: string): void => host.post({ t: 'xrFailed', component, lease, reason });
     const options = readOptions(m['options']);
     if (!options) return fail('bad options');
     const pid = host.pid;
     const created = pid === undefined ? null : this.deps.created(pid);
     if (pid === undefined || created === null) return fail('cannot open the process');
-    this.leases.set(component, { host, lease, pid, created, options });
+    this.leases.set(component, { component, lease, pid, host, created, options });
     // 起线程时会为全部取用着的组件各取用一次
     if (this.link) this.send({ t: 'acquire', component, lease, pid, created, options });
     else if (!this.cancelRestart && !this.halted) this.spawn();
@@ -168,16 +166,16 @@ export class XrThread {
   // 组件放掉；不是这个进程的、不是当前的取用时不做
   private release(component: string, lease: number, host: XrHost): void {
     const had = this.leases.get(component);
-    if (had?.host !== host || had.lease !== lease) return;
-    this.leases.delete(component);
-    this.dismiss(component, lease, host);
+    if (had?.host === host && had.lease === lease) this.dismiss(had);
   }
 
-  // 让运行时放掉一次取用，记下等它回话的进程：运行时回 released 或线程退出时给这个进程发 xrReleased；线程没在跑时直接发
-  private dismiss(component: string, lease: number, host: XrHost): void {
+  // 让运行时放掉组件当前的取用，等它回话：运行时回 released 或线程退出时给取用所在的进程发 xrReleased；线程没在跑时直接发
+  private dismiss(old: Lease): void {
+    const { component, lease, pid, host } = old;
+    this.leases.delete(component);
     if (!this.link) return host.post({ t: 'xrReleased', component, lease });
-    this.releasing.set(`${component} ${lease}`, { host, component, lease });
-    this.send({ t: 'release', component, lease });
+    this.releasing.set(keyOf(old), old);
+    this.send({ t: 'release', component, lease, pid });
   }
 
   // 一次放掉有了着落(运行时回话了，或线程退出了)：告诉等着的进程
@@ -196,7 +194,6 @@ export class XrThread {
       this.leases.delete(component);
       pids.add(lease.pid);
     }
-    for (const [component, h] of this.hosts) if (h === host) this.hosts.delete(component);
     for (const [key, waiting] of this.releasing) if (waiting.host === host) this.releasing.delete(key);
     for (const pid of pids) this.send({ t: 'left', pid });
   }
@@ -295,23 +292,29 @@ export class XrThread {
     }, RESTART_MS);
   }
 
+  // 运行时的回话 m 说的是不是组件当前的取用：是时返回它，否则为 null
+  private current(m: Extract<FromRuntime, { t: 'linked' | 'failed' }>): Lease | null {
+    const lease = this.leases.get(m.component);
+    return lease && keyOf(lease) === keyOf(m) ? lease : null;
+  }
+
   private onMessage(m: FromRuntime): void {
     switch (m.t) {
-      // 句柄已复制进组件的进程：交给它(已放掉的取用也交，由组件关掉句柄)
+      // 句柄已复制进取用所在的进程：交给它(正在放掉的取用也交，由组件关掉句柄)。进程已退出的不交
       case 'linked': {
-        const lease = this.leases.get(m.component);
-        const host = lease?.lease === m.lease ? lease.host : this.hosts.get(m.component);
-        host?.post({ ...m, t: 'xrLink' });
+        const { component, lease, mapping, event, size } = m;
+        const owner = this.current(m) ?? this.releasing.get(keyOf(m));
+        owner?.host.post({ t: 'xrLink', component, lease, mapping, event, size });
         return;
       }
       case 'failed': {
-        const lease = this.leases.get(m.component);
-        if (lease?.lease !== m.lease) return;
+        const lease = this.current(m);
+        if (!lease) return;
         this.leases.delete(m.component);
         lease.host.post({ t: 'xrFailed', component: m.component, lease: m.lease, reason: m.reason });
         return;
       }
-      case 'released': return this.released(`${m.component} ${m.lease}`);
+      case 'released': return this.released(keyOf(m));
       case 'wanted': return this.deps.wanted(m.pages);
       case 'release': return this.deps.release(m.id, m.seq);
       case 'log': return this.deps.log(`${LOG_PREFIX}${m.text}`, m.level, m.component);

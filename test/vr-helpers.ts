@@ -310,7 +310,7 @@ export class Bench {
       const linked = this.posts.findLast(p => p.t === 'linked' && p.lease === lease);
       assert.ok(linked?.t === 'linked', '运行时没有交来段');
       const mem = this.ipc.memoryOf(1000, BigInt(linked.mapping));
-      const handle = new Handle(new Channel(mem, 1000), () => this.runtime.receive({ t: 'release', component: COMPONENT, lease }));
+      const handle = new Handle(new Channel(mem, 1000), () => this.runtime.receive({ t: 'release', component: COMPONENT, lease, pid: 1000 }));
       this.handles.push(handle);
       handle.pump();
       return handle;

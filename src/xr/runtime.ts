@@ -126,7 +126,7 @@ export function toRuntimeOf(raw: unknown): ToRuntime | null {
       return isText(raw['component']) && isCount(raw['lease']) && isCount(raw['pid']) && isText(raw['created'])
         ? { t: 'acquire', component: raw['component'], lease: raw['lease'], pid: raw['pid'], created: raw['created'], options: wantsOf(raw['options']) } : null;
     case 'release':
-      return isText(raw['component']) && isCount(raw['lease']) ? { t: 'release', component: raw['component'], lease: raw['lease'] } : null;
+      return isText(raw['component']) && isCount(raw['lease']) && isCount(raw['pid']) ? { t: 'release', component: raw['component'], lease: raw['lease'], pid: raw['pid'] } : null;
     case 'left':
       return isCount(raw['pid']) ? { t: 'left', pid: raw['pid'] } : null;
     case 'fragments': {
@@ -199,10 +199,12 @@ export class Runtime {
       case 'start': return;
       case 'acquire': return this.acquire(m.component, m.lease, m.pid, m.created, m.options);
       // 放掉后回 released：这次取用的事件队列之后不再写
-      case 'release':
-        if (this.clients.get(m.component)?.lease === m.lease) this.drop(m.component, null);
-        this.deps.post({ t: 'released', component: m.component, lease: m.lease });
+      case 'release': {
+        const c = this.clients.get(m.component);
+        if (c?.lease === m.lease && c.pid === m.pid) this.drop(m.component, null);
+        this.deps.post({ t: 'released', component: m.component, lease: m.lease, pid: m.pid });
         return;
+      }
       case 'left':
         for (const c of [...this.clients.values()]) if (c.pid === m.pid) this.drop(c.component, 'its process exited');
         return;
@@ -222,13 +224,13 @@ export class Runtime {
     try {
       client = Client.open(this.deps.ipc, component, lease, pid, created, options, this.deps.now());
     } catch (e) {
-      this.deps.post({ t: 'failed', component, lease, reason: errorText(e) });
+      this.deps.post({ t: 'failed', component, lease, pid, reason: errorText(e) });
       this.log(component, `cannot use the runtime: ${errorText(e)}`, 'warn');
       return;
     }
     this.clients.set(component, client);
     this.lingerUntil = null;
-    this.deps.post({ t: 'linked', component, lease, ...client.linked });
+    this.deps.post({ t: 'linked', component, lease, pid, ...client.linked });
     if (this.link) client.push({ kind: 'connected' }, this.log);
     else client.writeFrame(this.offFrame(), this.log);
     client.wake(true);

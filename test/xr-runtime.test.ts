@@ -25,9 +25,11 @@ test('取用：建段、复制进组件的进程并告诉主线程；有人取�
   assert.deepEqual(a.drain(), [{ kind: 'connected' }]);
   const b = r.acquire('b.two');
   assert.deepEqual(b.drain(), [{ kind: 'connected' }]);
-  r.runtime.receive({ t: 'release', component: 'a.one', lease: 0 });
-  assert.deepEqual(r.runtime.users, ['a.one', 'b.two'], '不是当前取用的放掉不理');
-  assert.deepEqual(r.posts.at(-1), { t: 'released', component: 'a.one', lease: 0 }, '放掉处理完都回一次');
+  for (const other of [{ lease: linked.lease, pid: linked.pid + 1 }, { lease: 0, pid: linked.pid }]) {
+    r.runtime.receive({ t: 'release', component: 'a.one', ...other });
+    assert.deepEqual(r.runtime.users, ['a.one', 'b.two'], '不是当前取用的放掉不理');
+    assert.deepEqual(r.posts.at(-1), { t: 'released', component: 'a.one', ...other }, '放掉处理完都回一次');
+  }
   r.release('a.one');
   assert.equal(r.posts.at(-1)?.t, 'released');
   assert.ok(r.runtime.live, '还有人取用');
@@ -624,8 +626,9 @@ test('主线程的消息收窄：缺字段、类型不对的为 null', () => {
     { t: 'acquire', component: 'a.b', lease: 2, pid: 3, created: '9', options: { spaces: ['raw'], frames: true, eyes: true } });
   assert.equal(toRuntimeOf({ t: 'acquire', component: 'a.b', lease: 2, pid: -1, created: '9' }), null);
   assert.equal(toRuntimeOf({ t: 'acquire', component: 'a.b', pid: 3, created: '9' }), null);
-  assert.deepEqual(toRuntimeOf({ t: 'release', component: 'a.b', lease: 2 }), { t: 'release', component: 'a.b', lease: 2 });
-  assert.equal(toRuntimeOf({ t: 'release', component: 'a.b' }), null);
+  assert.deepEqual(toRuntimeOf({ t: 'release', component: 'a.b', lease: 2, pid: 3 }), { t: 'release', component: 'a.b', lease: 2, pid: 3 });
+  assert.equal(toRuntimeOf({ t: 'release', component: 'a.b', pid: 3 }), null);
+  assert.equal(toRuntimeOf({ t: 'release', component: 'a.b', lease: 2 }), null);
   assert.deepEqual(toRuntimeOf({ t: 'frame', id: 'p', seq: 1, handle: '5', width: 2, height: 3 }), { t: 'frame', id: 'p', seq: 1, handle: '5', width: 2, height: 3 });
   assert.equal(toRuntimeOf({ t: 'frame', id: 'p', seq: 1, handle: 5, width: 2, height: 3 }), null);
   assert.equal(toRuntimeOf({ t: 'fragments', fragments: [{ component: 'a' }] }), null);

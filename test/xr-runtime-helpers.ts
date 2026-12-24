@@ -280,13 +280,13 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
   const runtime = new Runtime({
     appKey: APP_KEY, appDir: dir, dataDir: path.join(dir, 'data'), exe: 'C:/app/app.exe', args: '', dll: '', sim: null, fragments: fragments(dir), ...start,
   }, { backend, ipc, post: m => posts.push(m), now: () => clock.t, timeOrigin: 1_700_000_000_000, pid: 4242, eyeLimits: { ...EYE_LIMITS, ...eyeLimits } });
-  const leases = new Map<string, number>();
+  const leases = new Map<string, { lease: number; pid: number }>();   // 组件 → 它最近一次取用
   return {
     runtime, backend, ipc, posts, dir, clock,
     acquire(component, options = {}, pid) {
       const lease = ++count;
-      leases.set(component, lease);
       pid ??= 1000 + lease;
+      leases.set(component, { lease, pid });
       ipc.processes.set(pid, 77n);
       runtime.receive({ t: 'acquire', component, lease, pid, created: '77', options });
       const linked = posts.findLast(p => p.t === 'linked' && p.component === component && p.lease === lease);
@@ -294,7 +294,9 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
       return new Side(ipc.memoryOf(pid, BigInt(linked.mapping)), pid);
     },
     release(component) {
-      runtime.receive({ t: 'release', component, lease: leases.get(component) ?? 0 });
+      const taken = leases.get(component);
+      if (!taken) throw new Error(`${component} 没有取用过`);
+      runtime.receive({ t: 'release', component, ...taken });
     },
     frame(ms = 11) {
       clock.t += ms;

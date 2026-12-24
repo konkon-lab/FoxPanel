@@ -311,7 +311,7 @@ test('归属：结果写进去之后段归组件，组件被放掉时运行时�
   r.release('a.one');
   assert.deepEqual(r.ipc.closedIn, []);
   assert.deepEqual(r.ipc.openOf('section', a.pid), [handle]);
-  assert.deepEqual(r.posts.at(-1), { t: 'released', component: 'a.one', lease: r.posts.findLast(p => p.t === 'linked')?.lease });
+  assert.deepEqual(r.posts.at(-1), { t: 'released', component: 'a.one', lease: r.posts.findLast(p => p.t === 'linked')?.lease, pid: a.pid });
   clean(r, vr);
 });
 

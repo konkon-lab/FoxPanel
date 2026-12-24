@@ -43,12 +43,15 @@ export interface XrStart {
   fragments: XrFragment[];
 }
 
+// 主线程和工作线程之间，一次取用由 component、lease、pid(取用它的组件进程)三项指明：
+// 取用编号在各组件进程里各自递增，组件换了进程时前后两次取用的编号可以相同。
+
 // 主线程 → 工作线程
 export type ToRuntime =
   | { t: 'start'; start: XrStart }
-  // 组件 component 的第 lease 次取用：pid、created 是它所在进程的 pid 和创建时间(FILETIME，十进制)
+  // created 是进程 pid 的创建时间(FILETIME，十进制)
   | { t: 'acquire'; component: string; lease: number; pid: number; created: string; options: XrOptions }
-  | { t: 'release'; component: string; lease: number }
+  | { t: 'release'; component: string; lease: number; pid: number }
   // 组件进程退出了：这个进程里尚未放掉的取用均不再有效
   | { t: 'left'; pid: number }
   | { t: 'fragments'; fragments: XrFragment[] }                    // 装着的组件变了
@@ -65,9 +68,9 @@ export interface XrWanted {
 
 // 工作线程 → 主线程
 export type FromRuntime =
-  | { t: 'linked'; component: string; lease: number; mapping: string; event: string; size: number }   // 句柄已复制进组件的进程
-  | { t: 'failed'; component: string; lease: number; reason: string }
-  | { t: 'released'; component: string; lease: number }            // 放掉(release)处理完了：这次取用的事件队列之后不再写
+  | { t: 'linked'; component: string; lease: number; pid: number; mapping: string; event: string; size: number }   // 句柄已复制进进程 pid
+  | { t: 'failed'; component: string; lease: number; pid: number; reason: string }
+  | { t: 'released'; component: string; lease: number; pid: number }   // 放掉(release)处理完了：这次取用的事件队列之后不再写
   | { t: 'wanted'; pages: XrWanted[] }                             // 现在要哪些页面的帧(整份)
   | { t: 'release'; id: string; seq: number }                      // 这一帧用完了
   // 一行日志：component 是它所属的组件，运行时自己的为空串；text 不带「vr: 」，主线程记日志时加上
