@@ -354,7 +354,7 @@ test('外接输入引擎：状态刷新后仍能逐键退格，删空后继续�
 // rime 已经启动好的
 async function ready(lang: string, modes: Record<string, string> = {}): Promise<Rig> {
   const r = new Rig(lang, modes);
-  await r.kb.start();
+  await r.kb.deploy();
   return r;
 }
 
@@ -395,13 +395,13 @@ test('启动：从用户词库删除了含 emoji 的词时记一行日志；词�
   const dropped = new Rig('zh');
   dropped.ime.emojiWords = 2;
   dropped.ime.brokenDicts = ['clover', 'easy_en'];
-  await dropped.kb.start();
+  await dropped.kb.deploy();
   assert.deepEqual(dropped.logs, ['ime removed 2 user words with emoji', 'ime user words: cannot open clover, easy_en', 'ime ready']);
   await dropped.kb.stop();
 
   const broken = new Rig('zh');
   broken.ime.failing.add('dropEmoji');
-  await broken.kb.start();
+  await broken.kb.deploy();
   assert.deepEqual([broken.logs, broken.last.status], [['ime user words: dropEmoji failed', 'ime ready'], 'ready']);
   await broken.type('ni');
   assert.equal(broken.last.composition, 'ni');
@@ -569,7 +569,7 @@ test('直接打字母：不经过 rime', async () => {
 test('直接打字母：rime 部署期间即可使用；换到用 rime 的模式后等待部署完成', async () => {
   const r = new Rig('en', { en: 'letter' });
   const release = r.ime.hold('init');
-  const started = r.kb.start();
+  const started = r.kb.deploy();
   await until(() => r.states.length > 0);
   assert.equal(r.last.status, 'ready');
   await r.type('ab');
@@ -654,7 +654,7 @@ test('排队：粘贴等剪贴板时按的键排在粘贴后面；单个操作�
 test('初始化失败：rime 的语言为 failed，用到 rime 的键不生效；直接打字母和韩文仍为 ready、可以输入；重新部署仅确定当前语言，不恢复为 ready', async () => {
   const r = new Rig('zh');
   r.ime.failing.add('init');
-  await r.kb.start();
+  await r.kb.deploy();
   assert.equal(r.last.status, 'failed');
   assert.ok(r.logs.some(l => l.startsWith('ime init failed')));
   await r.type('ni');
@@ -667,7 +667,7 @@ test('初始化失败：rime 的语言为 failed，用到 rime 的键不生效�
   await r.type('dk');
   assert.deepEqual([r.last.status, r.last.composition], ['ready', '아']);
   r.packs = [ZH];
-  await r.kb.redeploy();
+  await r.kb.deploy();
   assert.deepEqual([r.last.lang, r.last.status, r.last.composition], ['zh', 'failed', '']);
   assert.deepEqual(r.ime.kinds, ['init']);
   await r.kb.stop();
@@ -683,7 +683,7 @@ test('工作线程意外终止：rime 的语言变为 failed，未完成的输�
   const { length } = r.logs;
   await r.type('ni');
   assert.deepEqual([r.last.composition, r.logs.length], ['', length]);
-  await r.kb.redeploy();
+  await r.kb.deploy();
   assert.equal(r.last.status, 'failed');
   await r.kb.act({ kind: 'lang', lang: 'ko' });
   await r.type('dk');
@@ -694,7 +694,7 @@ test('工作线程意外终止：rime 的语言变为 failed，未完成的输�
 test('工作线程在重新部署期间意外终止：部署结束后为 failed', async () => {
   const r = await ready('zh');
   const release = r.ime.hold('deploy');
-  const done = r.kb.redeploy();
+  const done = r.kb.deploy();
   await until(() => r.ime.kinds.at(-1) === 'deploy');
   assert.equal(r.last.status, 'deploying');
   r.ime.crash();
@@ -708,7 +708,7 @@ test('重新部署：丢弃未完成的输入，部署期间不就绪，部署�
   const r = await ready('zh');
   await r.type('ni');
   const release = r.ime.hold('deploy');
-  const done = r.kb.redeploy();
+  const done = r.kb.deploy();
   await until(() => r.ime.kinds.at(-1) === 'deploy');
   assert.equal(r.last.status, 'deploying');
   assert.equal(r.last.composition, '');
@@ -724,7 +724,7 @@ test('重新部署：丢弃未完成的输入，部署期间不就绪，部署�
   assert.deepEqual(r.ime.kinds.slice(-3), ['clear', 'deploy', 'schema']);
 
   r.ime.failing.add('deploy');
-  await r.kb.redeploy();
+  await r.kb.deploy();
   assert.equal(r.last.status, 'ready');
   assert.ok(r.logs.some(l => l.startsWith('ime redeploy failed')));
   assert.equal(r.ime.schema, 'clover');
@@ -736,7 +736,7 @@ test('重新部署：丢弃未完成的输入，部署期间不就绪，部署�
 test('启动：部署期间推一次没就绪的状态，语言包和设置已经有了；部署完变成就绪', async () => {
   const r = new Rig('ja', { ja: 'hiragana' });
   const release = r.ime.hold('init');
-  const started = r.kb.start();
+  const started = r.kb.deploy();
   await until(() => r.states.length > 0);
   assert.equal(r.states.length, 1);
   assert.deepEqual([r.last.status, r.last.lang, r.last.pack.id, r.last.mode.id, r.last.packs.length], ['deploying', 'ja', 'ja', 'hiragana', 4]);
@@ -751,8 +751,8 @@ test('启动：部署期间推一次没就绪的状态，语言包和设置已�
 test('启动时就要求重新部署：排在初始化后面', async () => {
   const r = new Rig('zh');
   r.ime.delayMs = 2;
-  const started = r.kb.start();
-  const redeployed = r.kb.redeploy();
+  const started = r.kb.deploy();
+  const redeployed = r.kb.deploy();
   await Promise.all([started, redeployed]);
   assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji', 'schema', 'deploy', 'schema']);
   assert.equal(r.last.status, 'ready');
@@ -990,7 +990,7 @@ test('setMode：前序操作未完成时连续修改两种语言的模式，两�
 test('退格：仅在输入框为空时写入状态的 idleKey，长按从有字删至空时不写入，松开后再次按下才写入，序号每次加 1', async t => {
   const r = new Rig('en', { en: 'letter' });
   t.after(() => r.kb.stop());
-  await r.kb.start();
+  await r.kb.deploy();
   const back = (repeat: boolean): Promise<void> => r.kb.act({ kind: 'key', code: 'Backspace', shift: false, repeat });
   assert.equal(r.last.idleKey, null);
   await r.kb.act({ kind: 'text', text: '你好' });
@@ -1007,7 +1007,7 @@ test('退格：仅在输入框为空时写入状态的 idleKey，长按从有字
 test('退格：正在组字的输入串不视为空，删除输入串时 idleKey 不变', async t => {
   const r = new Rig('zh');
   t.after(() => r.kb.stop());
-  await r.kb.start();
+  await r.kb.deploy();
   await r.kb.act({ kind: 'key', code: 'KeyN', shift: false });
   await r.kb.act({ kind: 'key', code: 'Backspace', shift: false });
   await r.kb.act({ kind: 'key', code: 'Backspace', shift: false, repeat: true });
@@ -1017,7 +1017,7 @@ test('退格：正在组字的输入串不视为空，删除输入串时 idleKey
 test('语音输入中还没说完的一句不算空，这时的退格 idleKey 不动', async t => {
   const r = new Rig('en', { en: 'letter' });
   t.after(() => r.kb.stop());
-  await r.kb.start();
+  await r.kb.deploy();
   await r.key('Backspace');
   await r.kb.act({ kind: 'dictate' });
   r.kb.dictated('你', false);
@@ -1029,7 +1029,7 @@ test('输入框为空时的按键：外接输入引擎未返回结果时也推�
   const r = new Rig(EXT.id);
   r.packs = [EXT];
   t.after(() => r.kb.stop());
-  await r.kb.start();
+  await r.kb.deploy();
   const before = r.states.length;
   await r.key('ArrowLeft');
   assert.ok(r.states.length > before);
@@ -1044,7 +1044,7 @@ test('输入框为空时的按键：外接输入引擎未返回结果时也推�
 test('方向键：仅在输入框为空时写入 idleKey，有文字时仅移动输入框光标', async t => {
   const r = new Rig('en', { en: 'letter' });
   t.after(() => r.kb.stop());
-  await r.kb.start();
+  await r.kb.deploy();
   const key = (code: KeyCode, repeat = false): Promise<void> => r.kb.act({ kind: 'key', code, shift: false, repeat });
   await r.kb.act({ kind: 'text', text: 'ab' });
   await key('ArrowLeft');

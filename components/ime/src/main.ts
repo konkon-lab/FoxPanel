@@ -229,10 +229,10 @@ export default {
       if (!fresh && seen && update) kb.engineUpdate(seen.pack, update);
     }));
 
-    // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)仅在这些项变化时更新，忽略其他组件的启停和顺序
+    // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)仅在这些项变化时更新，忽略其他组件的启停和顺序。
+    // 返回变化的范围：files = 各语言的 rime 文件也有变化；这几项均未变化时为 null
     let infoSig = '';
-    let started = false;   // 键盘服务已启动
-    const useInfo = (next: AppInfo): void => {
+    const useInfo = (next: AppInfo): { files: boolean } | null => {
       const langs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
       const installed = langs.map(c => ({ dir: c.dir, manifest: c.manifest }));
       const active = langs.filter(c => c.active).map(c => c.id);
@@ -240,21 +240,21 @@ export default {
       const targets = outputsIn(next.components).map(c => [c.id, c.name, c.on]);
       const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine')).map(c => [c.id, requiredOf(c.manifest)] as const);
       const sig = JSON.stringify([next.locale, targets, installed, active, offers, engines]);
-      if (sig === infoSig) return;
+      if (sig === infoSig) return null;
       infoSig = sig;
       info = next;
       layouts = offers;
       engineRequires = new Map(engines);
       useEngine(engineNow());
-      const redeploy = useLangs(installed, active);
-      // 语言列表首次就绪时启动键盘服务(启动时部署，无需另行重新部署)，此后重新确定当前语言
-      if (!started) void kb.start();
-      else if (redeploy) void kb.redeploy();
-      else kb.refresh();
-      started = true;
+      return { files: useLangs(installed, active) };
     };
     useInfo(ctx.app.info);
-    ctx.effect(() => ctx.app.watch(useInfo));
+    void kb.deploy();
+    ctx.effect(() => ctx.app.watch(next => {
+      const change = useInfo(next);
+      if (change?.files) void kb.deploy();
+      else if (change) kb.refresh();
+    }));
     // 组件的卸载等到工作线程结束 rime 并退出：重新加载的一次在用户词库关闭之后才打开它
     ctx.effect(() => () => kb.stop());
   },

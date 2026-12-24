@@ -16,23 +16,38 @@ const RIME_EDIT: Partial<Record<KeyCode, string>> = {
 // 平假名 → 片假名(两个区块里同一个音相差 0x60)
 const toKatakana = (s: string): string => s.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
 
+// 键盘流程给部署用的部分：部署开始和结束时的切换各在一个操作里完成，部署期间不占用操作队列
+export interface DeployFlow {
+  queue(op: () => Promise<void>): Promise<void>;   // 加入操作队列末尾执行
+  discard(): Promise<void> | void;                 // 丢弃当前语言未完成的输入
+  useCurrent(): Promise<void>;                     // 重新确定当前语言
+}
+
 export class RimeEngine implements InputEngine {
   private state: KeyboardStatus = 'deploying';
+  private initialized = false;                          // rime 已初始化：之后的部署为重新部署
+  private deploys: Promise<void> = Promise.resolve();   // 部署队列的末尾
   private readonly ime: ImePort;
+  private readonly paths: RimePaths;
   private readonly host: EngineHost;
+  private readonly flow: DeployFlow;
 
-  constructor(ime: ImePort, host: EngineHost) {
+  constructor(ime: ImePort, paths: RimePaths, host: EngineHost, flow: DeployFlow) {
     this.ime = ime;
+    this.paths = paths;
     this.host = host;
+    this.flow = flow;
+    // 工作线程意外终止：rime 此后无法使用。当前语言由 rime 处理时重新确定当前语言，其间清除未完成的输入
+    ime.onDown(() => {
+      this.state = 'failed';
+      void flow.queue(async () => {
+        if (this.schema !== null) await flow.useCurrent();
+      }).catch((e: unknown) => this.logDeploy(e));
+    });
   }
 
   get status(): KeyboardStatus {
     return this.state;
-  }
-
-  // 启动和部署由键盘流程安排，状态由它更新；失败后 rime 一直无法使用，状态保持 failed
-  mark(state: KeyboardStatus): void {
-    if (this.state !== 'failed') this.state = state;
   }
 
   // 当前语言用的 rime 方案；当前语言和模式由其他引擎处理时为 null
@@ -55,10 +70,49 @@ export class RimeEngine implements InputEngine {
     return this.kana && this.host.mode.output === 'katakana';
   }
 
-  // 初始化 rime 并部署词库(首次较慢)，清理用户词库；之后由 use 选择方案，重新部署、导入词库之后相同
-  async init(paths: RimePaths): Promise<void> {
-    await this.ime.request({ kind: 'init', paths });
+  // 使各语言的方案部署到位，并重新确定当前语言：第一次为初始化(首次较慢)，之后为重新部署；多次调用依次执行。
+  // rime 无法使用时不部署，仅重新确定当前语言
+  deploy(): Promise<void> {
+    this.deploys = this.deploys.then(() => this.runDeploy()).catch((e: unknown) => this.logDeploy(e));
+    return this.deploys;
+  }
+
+  private logDeploy(e: unknown): void {
+    this.host.log(`ime deploy: ${errorText(e)}`, 'error');
+  }
+
+  private async runDeploy(): Promise<void> {
+    const { flow } = this;
+    if (this.state === 'failed') return flow.queue(() => flow.useCurrent());
+    await flow.queue(async () => {
+      await flow.discard();
+      this.enter('deploying');
+      await flow.useCurrent();
+    });
+    const state = this.initialized ? await this.redeploy() : await this.init();
+    await flow.queue(() => {
+      this.enter(state);
+      return flow.useCurrent();
+    });
+  }
+
+  // 更换状态；无法使用后保持 failed
+  private enter(state: KeyboardStatus): void {
+    if (this.state !== 'failed') this.state = state;
+  }
+
+  // 初始化 rime 并部署词库；返回之后的状态
+  private async init(): Promise<KeyboardStatus> {
+    try {
+      await this.ime.request({ kind: 'init', paths: this.paths });
+    } catch (e) {
+      this.host.log(`ime init failed: ${errorText(e)}`, 'error');
+      return 'failed';
+    }
+    this.initialized = true;
     await this.dropEmoji();
+    this.host.log('ime ready');
+    return 'ready';
   }
 
   // 从用户词库里删除含 emoji 的词：rime 把用过的词排在前面，空格上屏的会是候选列表没有列出的词。出错时 rime 仍可使用
@@ -72,12 +126,18 @@ export class RimeEngine implements InputEngine {
     }
   }
 
-  // 重新部署(装上 / 卸载语言包后)
-  deploy(): Promise<void> {
-    return this.ime.request({ kind: 'deploy' });
+  // 重新部署；失败时工作线程同样创建新会话，rime 仍可使用
+  private async redeploy(): Promise<KeyboardStatus> {
+    try {
+      await this.ime.request({ kind: 'deploy' });
+      this.host.log('ime redeployed');
+    } catch (e) {
+      this.host.log(`ime redeploy failed: ${errorText(e)}`, 'error');
+    }
+    return 'ready';
   }
 
-  // 把词库文件导入一个方案的用户词库，返回条数(失败为 -1)
+  // 把词库文件导入一个方案的用户词库，返回条数(失败为 -1)；之后是新会话，由 use 选择方案
   importDict(dict: string, file: string): Promise<number> {
     return this.ime.request({ kind: 'importDict', dict, file });
   }
@@ -107,8 +167,9 @@ export class RimeEngine implements InputEngine {
     }
   }
 
-  // 选择方案和开关
+  // 选择方案和开关；rime 不能用时没有未完成的输入
   async use(): Promise<void> {
+    if (this.state !== 'ready') return this.host.show('', 0, []);
     const schema = this.schema;
     if (schema) await this.ask({ kind: 'schema', id: schema, switches: this.switches });
   }

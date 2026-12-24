@@ -1,9 +1,9 @@
 // VR 键盘的输入：键盘面板发来的键位交给当前语言和模式的输入引擎(engine.ts：直接打字母、rime、内置韩文、外接输入引擎)，
 // 引擎给出的输入串和候选放进键盘状态，上屏文字插入输入框。发送、自动送出、PIN 在 outbox.ts。
-// 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、部署前后的切换、工作线程终止后的处理)
+// 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、rime 引擎部署前后和工作线程终止后的切换)
 // 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)。
 
-import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, KeyboardStatus, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import type { SogouImport } from './channels.ts';
@@ -60,72 +60,26 @@ export class KeyboardService {
   private dictation = '';
   private heldOutside = false;                // 本次按住的退格或方向键始于输入框为空时
   private idleKey: IdleKeyNotice | null = null;   // 输入框为空时最近一次按下的退格或方向键
-  private ops: Promise<unknown> = Promise.resolve();       // 操作队列的末尾
-  private deploys: Promise<void> = Promise.resolve();      // 部署(初始化、重新部署)队列的末尾
+  private ops: Promise<unknown> = Promise.resolve();   // 操作队列的末尾
 
   constructor(deps: KeyboardDeps) {
     this.deps = deps;
     this.outbox = new Outbox({ ...deps, text: () => this.buf.text });
     const host = this.host();
     this.direct = new DirectEngine(host);
-    this.rime = new RimeEngine(deps.ime, host);
+    this.rime = new RimeEngine(deps.ime, deps.rimePaths, host, {
+      queue: op => this.enqueue(op),
+      discard: () => this.active.discard(),
+      useCurrent: () => this.useCurrent(),
+    });
     this.hangul = new HangulEngine(deps.hanjaFile, host);
     this.external = new ExternalEngine(deps.engine, host);
     this.active = this.rime;
-    deps.ime.onDown(() => this.rimeDown());
   }
 
-  // 语言列表就绪后调用一次：初始化 rime 并部署词库(首次较慢)，并按设置确定当前语言。
-  // 部署期间的状态(语言包、界面语言、设置已有)在开始时推一次
-  start(): Promise<void> {
-    this.refresh();
-    return this.deploy(async () => {
-      let status: KeyboardStatus = 'ready';
-      try {
-        await this.rime.init(this.deps.rimePaths);
-        this.deps.log('ime ready');
-      } catch (e) {
-        status = 'failed';
-        this.deps.log(`ime init failed: ${errorText(e)}`, 'error');
-      }
-      await this.enqueue(() => {
-        this.rime.mark(status);
-        return this.useCurrent();
-      });
-    });
-  }
-
-  // 语言包安装或卸载后：重新部署 rime 并按设置确定当前语言；rime 无法使用时仅确定当前语言
-  redeploy(): Promise<void> {
-    return this.deploy(async () => {
-      if (this.rime.status === 'failed') return this.enqueue(() => this.useCurrent());
-      await this.enqueue(async () => {
-        await this.active.discard();
-        this.rime.mark('deploying');
-        this.emit();
-      });
-      try {
-        await this.rime.deploy();
-        this.deps.log('ime redeployed');
-      } catch (e) {
-        this.deps.log(`ime redeploy failed: ${errorText(e)}`, 'error');
-      }
-      // 部署失败时工作线程同样会重建会话，rime 仍可使用
-      await this.enqueue(() => {
-        this.rime.mark('ready');
-        return this.useCurrent();
-      });
-    });
-  }
-
-  // 工作线程意外终止：rime 此后无法使用。当前语言由 rime 处理时丢弃未完成的输入并发布新状态
-  private rimeDown(): void {
-    this.rime.mark('failed');
-    this.background(async () => {
-      if (this.active !== this.rime) return;
-      await this.rime.discard();
-      this.emit();
-    });
+  // 语言列表首次就绪、各语言的 rime 文件变化后：部署词库并确定当前语言；部署开始和结束时各发布一次状态
+  deploy(): Promise<void> {
+    return this.rime.deploy();
   }
 
   // 组件卸载时：若正在语音输入则通知其提供方停止，并停止计时器和工作线程；工作线程退出后返回
@@ -147,12 +101,6 @@ export class KeyboardService {
   // 排队执行、不等结果的操作：出错记日志
   private background(op: () => void | Promise<void>): void {
     void this.enqueue(op).catch((e: unknown) => this.deps.log(`ime: ${errorText(e)}`, 'error'));
-  }
-
-  // 部署依次执行；等待 rime 部署期间不占用操作队列：按键照常处理，依赖 rime 的操作不生效
-  private deploy(step: () => Promise<void>): Promise<void> {
-    this.deploys = this.deploys.then(step).catch((e: unknown) => this.deps.log(`ime deploy: ${errorText(e)}`, 'error'));
-    return this.deploys;
   }
 
   // ---------- 状态 ----------
