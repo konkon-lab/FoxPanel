@@ -7,19 +7,19 @@ const CLIENT = 'bca0db79-b259-4aa4-b2ba-271ffc64374e';   // 项目的公开写�
 const SDK = { sdk: 'foxpanel', sdkVersion: '2' };
 const TIMEOUT_MS = 10_000;                               // 一次请求的最长等待时间(毫秒)
 
+// 一个事件的内容
 export interface EventBody {
-  type: 'track';
-  payload: { profileId: string; name: string; properties: Record<string, unknown> };
+  profileId: string;   // 设备标识
+  name: string;
+  properties: Record<string, unknown>;
 }
 
 // 发送并校验受理回执，返回回执给出的心跳间隔(分钟)；回执缺少该字段或值无效时为 null。
 // 未受理、超时或 cancel 中止时抛出异常
-export async function sendEvent(endpoint: string, body: EventBody, cancel?: AbortSignal): Promise<number | null> {
+export async function sendEvent(endpoint: string, { profileId, name, properties }: EventBody, cancel: AbortSignal): Promise<number | null> {
   const url = new URL(endpoint);
   if (url.pathname !== '/track') throw new Error('invalid telemetry endpoint');
-  const { profileId, name, properties } = body.payload;
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
+  const signal = AbortSignal.any([cancel, AbortSignal.timeout(TIMEOUT_MS)]);
   signal.throwIfAborted();
   const client = new OpenPanel({ clientId: CLIENT, apiUrl: url.origin, ...SDK });
   client.api.fetch = async <Req, Res>(path: string, payload: Req): Promise<Res | null> => {

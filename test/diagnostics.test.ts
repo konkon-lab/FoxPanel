@@ -45,11 +45,11 @@ test('异常摘要只保留异常类别和入口行列号，过滤目录、消�
   const first = sent[0];
   assert.ok(first);
   const body = reportBody('device', first);
-  assert.equal(body.payload.properties.session, source.run);
-  assert.equal(body.payload.properties.component, 't.worker');
-  assert.match(body.payload.properties.fingerprint, /^[a-f0-9]{64}$/);
+  assert.equal(body.properties.session, source.run);
+  assert.equal(body.properties.component, 't.worker');
+  assert.match(body.properties.fingerprint, /^[a-f0-9]{64}$/);
   assert.doesNotMatch(JSON.stringify(body) + fs.readFileSync(file, 'utf8'), /privateUser|secret|token\.js/);
-  assert.equal(reportBody('device', { ...first, time: 0, id: 'other' }).payload.properties.fingerprint, body.payload.properties.fingerprint);
+  assert.equal(reportBody('device', { ...first, time: 0, id: 'other' }).properties.fingerprint, body.properties.fingerprint);
 });
 
 test('异常摘要的入口坐标：组件入口地址附带的修改时间不影响提取；页面的控制台消息取出错脚本的文件名和行号，未知文件不记录', () => {
@@ -249,7 +249,7 @@ test('本机接收诊断事件，成功确认后重新启动不重发', { timeou
     book.gone('renderer', 'oom', 2);
   });
   assert.equal(request, 'POST /track application/json');
-  assert.equal(body, JSON.stringify(reportBody('device', event)));
+  assert.equal(body, JSON.stringify({ type: 'track', payload: reportBody('device', event) }));
   book.close();
   open().watch(ID, 2, () => assert.fail('重复交付'));
 });

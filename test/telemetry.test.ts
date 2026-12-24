@@ -59,10 +59,10 @@ test('状态的收窄：缺少字段、无法识别的停发原因、无效的�
   for (const heartbeatMinutes of [undefined, null, 0, 16, 2.5, '10']) assert.equal(readState({ ...s, heartbeatMinutes }), null, String(heartbeatMinutes));
 });
 
-test('心跳默认每 10 分钟一条，停下后不再发', t => {
+test('心跳按给定的间隔发送，停下后不再发', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   let n = 0;
-  const stop = startBeats(() => { n++; });
+  const stop = startBeats(() => { n++; }, 10);
   t.mock.timers.tick(EVERY_MS - 1);
   assert.equal(n, 0);
   t.mock.timers.tick(1);
@@ -74,7 +74,7 @@ test('心跳默认每 10 分钟一条，停下后不再发', t => {
   assert.equal(n, 4);
   // 第一条之前停下
   let m = 0;
-  startBeats(() => { m++; })();
+  startBeats(() => { m++; }, 10)();
   t.mock.timers.tick(EVERY_MS);
   assert.equal(m, 0);
 });

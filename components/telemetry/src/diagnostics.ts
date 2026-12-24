@@ -6,19 +6,17 @@ import { sendEvent } from './events.ts';
 const MAX_RETRY_MS = 30 * 60_000;
 const TTL_MS = 7 * 24 * 60 * 60_000;
 
+// 一条诊断摘要对应的事件；同一处错误的指纹相同，与时间和记录编号无关
 export function reportBody(device: string, issue: Diagnostic) {
   const { id, time, type, run, version, process, component, componentVersion, reason, exitCode, frames } = issue;
   const signature = [type, process, component, reason, exitCode, frames];
   const fingerprint = createHash('sha256').update(JSON.stringify(signature)).digest('hex');
   return {
-    type: 'track' as const,
-    payload: {
-      name: type === 'crash' || type === 'interrupted' || type === 'app_exit' ? type : 'error',
-      profileId: device,
-      properties: {
-        eventId: id, occurredAt: time, session: run, app: version, kind: type, process,
-        component, componentVersion, reason, exitCode, frames: frames?.join('\n'), fingerprint,
-      },
+    name: type === 'crash' || type === 'interrupted' || type === 'app_exit' ? type : 'error',
+    profileId: device,
+    properties: {
+      eventId: id, occurredAt: time, session: run, app: version, kind: type, process,
+      component, componentVersion, reason, exitCode, frames: frames?.join('\n'), fingerprint,
     },
   };
 }

@@ -8,9 +8,10 @@ import { deviceId, randomDevice, readMachineGuid } from './device.ts';
 import { reportDiagnostics } from './diagnostics.ts';
 import { ENDPOINT } from './endpoint.ts';
 import { environment, headsetModel } from './environment.ts';
-import { DEFAULT_HEARTBEAT_MINUTES, whyOff, type TelemetryState } from './state.ts';
+import { whyOff, type TelemetryState } from './state.ts';
 
-const DEVICE_KEY = 'device';   // 组件数据里的键：读不到 MachineGuid 时用的随机设备标识
+const DEVICE_KEY = 'device';            // 组件数据里的键：读不到 MachineGuid 时用的随机设备标识
+const DEFAULT_HEARTBEAT_MINUTES = 10;   // 心跳的初始间隔(分钟)，接收端给出间隔之前使用
 
 export interface TelemetryDeps {
   endpoint: string;                                     // 接收地址，空 = 不发送
