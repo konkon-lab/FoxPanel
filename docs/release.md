@@ -74,7 +74,7 @@
 | `src/window.ts` | `window.js` | 同上，共享库按主窗口的那张表 |
 | `src/main.ts` | `main.js` | esbuild，Node ESM；宿主交给组件进程的模块(`src/shared/libs.ts` 的 `HOST_LIBS`：`cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp`)不打进去，组件进程里用宿主那份；在开头添加一个 `require`，给打进去的 CommonJS 依赖用 |
 | `src/worker.ts` | `worker.js` | esbuild，Node ESM；同一张名单里的模块不打进去 |
-| `src/` 以外的文件 | 原样复制 | `component.json`、布局、皮肤、语言数据等 |
+| `src/` 以外的文件 | 原样复制 | `component.json`、布局、皮肤、语言数据等；`node_modules/` 和 `package.json` 不复制(名单是 `scripts/pack-component.ts` 的 `SKIP`，和打包组件时一样) |
 
 入口按源文件名认，名单在 `src/shared/entries.ts`。每个组件打包前和清单对照(`scripts/component-entries.ts` 的 `entryProblems`)：清单的各入口、图标、皮肤、数据指向的文件都要在产物里；`src/` 下名为 `page.ts`、`media.ts`、`panel.ts`、`window.ts`、`main.ts` 的文件清单里要写着对应的 `<名字>.js`。有不符的构建失败。单元测试(`test/entries.test.ts`)用同一个函数核对，并核对画布页面、工作线程由主进程代码引用，工作线程不按名字导入宿主提供的模块。`npm run pack:component` 打包前也核对清单指向的文件在不在。
 
@@ -148,9 +148,8 @@
 npm 包的许可证全文：
 
 - 放在 `node_modules/` 里随安装包分发的包(`dependencies` 和它们的依赖)，许可证文件在各自的文件夹里。两处例外：`sherpa-onnx-node`、`sherpa-onnx-win-x64` 的文件夹里没有许可证文件，sherpa-onnx、ONNX Runtime 和原生库里静态链接的各库的许可证在 `vendor/sherpa-onnx/` 下；`node-llama-cpp` 的包里带着 llama.cpp 和 ggml 的二进制(里面静态带着 cpp-httplib 和 JSON for Modern C++)，它依赖的 `@reflink/reflink`、`@reflink/reflink-win32-x64-msvc` 的文件夹里也没有许可证文件，这几项的许可证在 `vendor/llama.cpp/` 下。
-- 打进 `dist/` 的包没有自己的文件夹，构建时汇总为 `dist/THIRD_PARTY_LICENSES.txt`：进安装包的每个 esbuild 产物(共享库、组件的 `main.js` 和 `worker.js`、主进程的几个入口)都出 metafile，`scripts/licenses.ts` 从里面找出实际被打包的 `node_modules` 包，加上原样复制的 Vue，读各包最外层的 `LICENSE*`、`COPYING*`、`NOTICE*` 文件，按包名排好写成一份文本。开发用的组件(`dist/dev/`)不算。
+- 打进 `dist/` 的包没有自己的文件夹，构建时汇总为 `dist/THIRD_PARTY_LICENSES.txt`：进安装包的每个代码文件(主进程的几个入口、共享库、宿主页面和主窗口、组件的各入口)都有一条打包记录，写明它由哪些文件组成(esbuild 的 metafile，Vite 打包的和原样复制的 Vue 写成同样的形状)；`dist/` 里有代码文件没有记录时构建失败。`scripts/licenses.ts` 从记录里找出实际带着代码的 `node_modules` 包，读各包最外层的 `LICENSE*`、`COPYING*`、`NOTICE*` 文件，按包名排好写成一份文本。开发用的组件(`dist/dev/`)不算。
 - 包里没有许可证文件的(cordis、vdirs、css-render、@css-render/plugin-bem、@css-render/vue3-ssr，以及 `node_modules` 里的 lazy-val)，这份文本里只有包名、版本、`package.json` 写的许可证名和来源。`node_modules` 里的 @koromix/koffi-win32-x64(koffi 的原生库)自己没带许可证文件，全文是旁边的 `node_modules/koffi/LICENSE.txt`。
-- 页面代码(Vite 打的那些)除共享库外只打进 semver，它是程序的依赖，许可证在 `node_modules/semver/LICENSE`；今后如有不在 `node_modules` 里随安装包分发的依赖须一并收录。
 
 ### 下载输入法引擎和词库
 

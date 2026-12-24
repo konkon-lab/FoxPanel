@@ -1,4 +1,4 @@
-// package.json 里和打包、发布有关的配置：本项目的许可证、语言包、第三方许可证文件的收集、不上传、Node 版本。
+// package.json 里和打包、发布有关的配置：本项目的许可证、语言包、第三方许可证文件进安装包、不上传、Node 版本。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,19 +43,7 @@ test('npm run pack 只打包不上传，更新源是 GitHub 仓库 konkon-lab/Fo
   assert.deepEqual(lock.packages['']?.engines, pkg.engines);
 });
 
-test('构建将打入安装包的 esbuild 产物均记入 metafile，全部打包完成后写入许可证全文；该文件位于 dist/，随 dist 进入安装包', () => {
-  const build = read('scripts/build.ts');
-  // 打入安装包的代码仅经 bundleCode 打包；直接调用 esbuild 的仅有 bundleCode 本身和开发用的组件
-  assert.equal([...build.matchAll(/(?<![\w.])build\(\{/g)].length, 1);
-  assert.match(build, /const result = await build\(\{ \.\.\.options, metafile: true \}\);\n {2}if \(shipped\) metas\.push\(result\.metafile\);/);
-  assert.match(build, /const bundle = shipped \? bundleCode : build;/);
-  // 预装组件和组合包中的组件均按打入安装包的方式打包
-  assert.match(build, /await buildComponent\(dir, path\.join\(out, id\), true\);/);
-  assert.match(build, /await buildComponent\(path\.join\(dir, folder\), path\.join\(dest, folder\), true\);/);
-  assert.match(build, /const COPIED_PACKAGES = \['node_modules\/vue'\];/);
-  assert.match(build, /fs\.writeFileSync\(path\.join\(dist, LICENSES_FILE\), licensesText\(/);
-  assert.match(build, /\nwriteImportMap\([^\n]+WINDOW_LIBS\);\nwriteLicenses\(\);\n$/);
+test('安装包带着 dist/(打进产物的 npm 包的许可证全文在其中)和 OPEN_SOURCE_LICENSES.md', () => {
   assert.ok(pkg.build.files.includes('dist/**/*'));
   assert.ok(pkg.build.files.includes('OPEN_SOURCE_LICENSES.md'));
-  assert.match(build, /const LICENSES_FILE = 'THIRD_PARTY_LICENSES\.txt';/);
 });

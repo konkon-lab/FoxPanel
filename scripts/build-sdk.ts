@@ -46,6 +46,12 @@ for (const e of ENTRIES) {
 fs.rmSync(emitted, { recursive: true, force: true });
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string; dependencies: Record<string, string>; devDependencies: Record<string, string>; repository: unknown };
+// package.json 的 field 里写的依赖版本；没有写时抛出异常
+function versionOf(field: 'dependencies' | 'devDependencies', name: string): string {
+  const version = pkg[field][name];
+  if (!version) throw new Error(`package.json 的 ${field} 里没有 ${name}`);
+  return version;
+}
 fs.writeFileSync(path.join(out, 'package.json'), `${JSON.stringify({
   name: '@konkon-lab/foxpanel-sdk',
   version: pkg.version,
@@ -61,7 +67,7 @@ fs.writeFileSync(path.join(out, 'package.json'), `${JSON.stringify({
   license: 'MIT',
   repository: pkg.repository,
   publishConfig: { access: 'public' },
-  peerDependencies: { cordis: pkg.dependencies['cordis'], vue: `^${pkg.dependencies['vue'] ?? pkg.devDependencies['vue'] ?? ''}` },
+  peerDependencies: { cordis: versionOf('dependencies', 'cordis'), vue: `^${versionOf('devDependencies', 'vue')}` },
   // 仅在编写主窗口组件、使用 @konkon-lab/foxpanel-window、读 ctx.state 时需要 vue
   peerDependenciesMeta: { vue: { optional: true } },
 }, null, 2)}\n`);

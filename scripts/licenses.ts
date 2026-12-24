@@ -1,11 +1,11 @@
-// 打进 dist/ 的 npm 包的许可证全文：按 esbuild 的 metafile 找出产物中实际包含的包，
+// 打进 dist/ 的 npm 包的许可证全文：按打包记录找出产物中实际包含的包，
 // 从各包的文件夹读名字、版本、许可证文件，拼成一份文本(scripts/build.ts 写到 dist/THIRD_PARTY_LICENSES.txt，随安装包分发)。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { isObject } from '../src/shared/util.ts';
 
-// esbuild 的 metafile 里用到的部分：每个产物由哪些输入文件组成、各占多少字节
+// 打包记录(esbuild 的 metafile 里用到的部分)：每个产物由哪些输入文件组成、各占多少字节；路径相对仓库根目录
 export interface BundleMeta {
   outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }>;
 }
@@ -34,6 +34,12 @@ export function packageDirOf(input: string): string | null {
   if (!first) return null;
   if (!first.startsWith('@')) return file.slice(0, at + MODULES.length) + first;
   return second ? `${file.slice(0, at + MODULES.length)}${first}/${second}` : null;
+}
+
+// files(相对仓库根目录，/ 分隔)里没有打包记录的
+export function unrecorded(files: readonly string[], metas: readonly BundleMeta[]): string[] {
+  const recorded = new Set(metas.flatMap(meta => Object.keys(meta.outputs)));
+  return files.filter(file => !recorded.has(file));
 }
 
 // 这些产物里实际带着代码的包文件夹，去重、排序

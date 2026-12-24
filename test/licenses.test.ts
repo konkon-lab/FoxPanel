@@ -1,11 +1,11 @@
-// 打进 dist/ 的 npm 包的许可证收集(scripts/licenses.ts)：从 metafile 找包、读包的许可证、拼成文本。
+// 打进 dist/ 的 npm 包的许可证收集(scripts/licenses.ts)：从打包记录找包和没有记录的文件、读包的许可证、拼成文本。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bundledPackageDirs, licensesText, packageDirOf, readPackage, type BundleMeta } from '../scripts/licenses.ts';
+import { bundledPackageDirs, licensesText, packageDirOf, readPackage, unrecorded, type BundleMeta } from '../scripts/licenses.ts';
 
 // 临时文件夹里写一个包：package.json 和几个文件
 function writePackage(t: TestContext, pkg: Record<string, unknown>, files: Record<string, string>): string {
@@ -46,6 +46,15 @@ test('产物里带着代码的包：只算占了字节的输入，去重、排�
   ];
   assert.deepEqual(bundledPackageDirs(metas), ['node_modules/@emotion/hash', 'node_modules/vooks']);
   assert.deepEqual(bundledPackageDirs([]), []);
+});
+
+test('没有打包记录的文件：记录里有这个产物的都算有，包括不含任何输入的；全部有时为空', () => {
+  const metas: BundleMeta[] = [
+    { outputs: { 'dist/main.js': { inputs: { 'src/main/main.ts': { bytesInOutput: 9 } } }, 'dist/main.js.map': { inputs: {} } } },
+    { outputs: { 'dist/host/lib/window.js': { inputs: {} } } },
+  ];
+  assert.deepEqual(unrecorded(['dist/main.js', 'dist/components/a.b/main.js', 'dist/host/lib/window.js', 'dist/host/lib/vue.js'], metas), ['dist/components/a.b/main.js', 'dist/host/lib/vue.js']);
+  assert.deepEqual(unrecorded(['dist/main.js', 'dist/host/lib/window.js'], metas), []);
 });
 
 test('读一个包：名字、版本、许可证名、作者、来源，最外层的许可证文件按文件名排', t => {
