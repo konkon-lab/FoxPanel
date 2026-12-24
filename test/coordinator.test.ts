@@ -40,7 +40,7 @@ function rig(over: Partial<CoordinatorDeps> = {}): Rig {
       active: new Active(LOADED, { ...EMPTY, groups: LOADED.map(c => c.manifest.id) }),
       mainComponents: () => new Promise(resolve => { secrets.push(resolve); }),
     },
-    senders: { add: note('add'), addPanel: note('addPanel'), addCanvas: note('addCanvas'), remove: note('remove') },
+    senders: { addWindow: note('addWindow'), addMedia: note('addMedia'), addPanel: note('addPanel'), addCanvas: note('addCanvas'), remove: note('remove') },
     pageBus: { deliver: note('deliver'), drop: note('bus.drop') },
     relay: { sync: note('relay.sync'), forgetPage: note('relay.forget') },
     panels: { sync: note('panels.sync'), sendAll: note('sendAll') },
@@ -115,7 +115,7 @@ test('登记页面：主窗口不带组件 id，媒体页面、面板页面、�
   coordinator.adopt(3, { ...plan, parts: {}, remotes: ['keyboard'] });
   coordinator.adopt(4, { kind: 'canvas', id: 'a.osc', component: { id: 'a.osc', name: 'a.osc', url: 'fox://component/a.osc/canvas.js', config: {} }, remotes: ['osc'] });
   assert.deepEqual(calls, [
-    ['add', 1, 'window'], ['add', 2, 'media', ['a.voice'], ['osc']],
+    ['addWindow', 1], ['addMedia', 2, ['a.voice'], ['osc']],
     ['addPanel', 3, 'a.clock', ['a.clock', 'a.badge'], []], ['addPanel', 3, 'a.clock', ['a.clock'], ['keyboard']],
     ['addCanvas', 4, 'a.osc', ['osc']],
   ]);
@@ -125,7 +125,7 @@ test('主窗口和媒体页面的窗口建好时登记并加上页面限制；�
   const { coordinator, calls } = rig();
   for (const [wc, kind] of [[new FakeContents(WINDOW), 'window'], [new FakeContents(MEDIA), 'media']] as const) {
     coordinator.opened(wc, kind);
-    assert.deepEqual(calls.splice(0), [kind === 'window' ? ['add', WINDOW, 'window'] : ['add', MEDIA, 'media', ['a.voice'], ['osc']]]);
+    assert.deepEqual(calls.splice(0), [kind === 'window' ? ['addWindow', WINDOW] : ['addMedia', MEDIA, ['a.voice'], ['osc']]]);
     assert.equal(wc.fire('will-navigate', 'https://example.com/'), true);
     assert.deepEqual(wc.openHandler?.(), { action: 'deny' });
     wc.startNavigation(true, false);
@@ -138,9 +138,9 @@ test('主窗口和媒体页面的窗口建好时登记并加上页面限制；�
 test('组件变化：媒体页面以新计划登记并随即更新，然后依次更新面板页面、远程服务、VR 运行时的动作声明、应用信息，解密之后加载组件进程', async () => {
   const { coordinator, calls, secrets } = rig();
   coordinator.componentsChanged();
-  assert.deepEqual(calls.map(c => c[0]), ['add', 'media.sync', 'panels.sync', 'relay.sync', 'fragments', 'refresh']);
+  assert.deepEqual(calls.map(c => c[0]), ['addMedia', 'media.sync', 'panels.sync', 'relay.sync', 'fragments', 'refresh']);
   assert.deepEqual(calls.slice(0, 3), [
-    ['add', MEDIA, 'media', ['a.voice'], ['osc']], ['media.sync', coordinator.mediaPlan()], ['panels.sync', coordinator.panelSpecs()],
+    ['addMedia', MEDIA, ['a.voice'], ['osc']], ['media.sync', coordinator.mediaPlan()], ['panels.sync', coordinator.panelSpecs()],
   ]);
   calls.length = 0;
   secrets[0]?.([]);

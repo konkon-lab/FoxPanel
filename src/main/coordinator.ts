@@ -20,7 +20,7 @@ import { matchLocale } from '../shared/util.ts';
 export interface CoordinatorDeps {
   config: Pick<Config, 'value'>;
   components: Pick<ComponentManager, 'active' | 'mainComponents'>;
-  senders: Pick<Senders, 'add' | 'addPanel' | 'addCanvas' | 'remove'>;
+  senders: Pick<Senders, 'addWindow' | 'addMedia' | 'addPanel' | 'addCanvas' | 'remove'>;
   pageBus: Pick<PageBus, 'deliver' | 'drop'>;
   relay: Pick<ServiceRelay, 'sync' | 'forgetPage'>;
   panels: Pick<PanelPages, 'sync' | 'sendAll'>;
@@ -93,8 +93,8 @@ export class Coordinator {
   adopt(page: number, what: { kind: 'window' } | MediaPlan | PanelPlan | CanvasPlan): void {
     const { senders } = this.deps;
     switch (what.kind) {
-      case 'window': return senders.add(page, 'window');
-      case 'media': return senders.add(page, 'media', what.components.map(c => c.id), what.remotes);
+      case 'window': return senders.addWindow(page);
+      case 'media': return senders.addMedia(page, what.components.map(c => c.id), what.remotes);
       case 'panel': return senders.addPanel(page, what.id, planIds(what), what.remotes);
       case 'canvas': return senders.addCanvas(page, what.id, what.remotes);
       default: what satisfies never;

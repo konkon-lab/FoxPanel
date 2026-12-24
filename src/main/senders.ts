@@ -26,9 +26,14 @@ export type SenderInfo =
 export class Senders {
   private readonly pages = new Map<number, SenderInfo>();
 
-  // 登记主窗口或媒体页面，或媒体页面的计划变了：媒体页面附带该页加载的组件 id 及可访问的远程服务名
-  add(id: number, kind: 'window' | 'media', ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
-    this.pages.set(id, kind === 'window' ? { kind } : { kind, ids: new Set(ids), remotes: new Set(remotes) });
+  // 登记主窗口
+  addWindow(id: number): void {
+    this.pages.set(id, { kind: 'window' });
+  }
+
+  // 登记媒体页面，或它的计划变了：附带该页加载的组件 id 及可访问的远程服务名
+  addMedia(id: number, ids: Iterable<string>, remotes: Iterable<string>): void {
+    this.pages.set(id, { kind: 'media', ids: new Set(ids), remotes: new Set(remotes) });
   }
 
   // 登记一块面板的页面，或它的计划变了：附带面板 id、该页加载的组件 id 及可访问的远程服务名

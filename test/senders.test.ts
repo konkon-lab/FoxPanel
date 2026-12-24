@@ -8,33 +8,30 @@ const remotes = (info: SenderInfo | undefined): string[] | null => (info && info
 
 test('登记：记录每个窗口的页面类别，媒体页面和面板页面附带加载的组件 id；未登记的无法查询', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.tts', 'a.asr']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.tts', 'a.asr'], []);
   s.addPanel(3, 'a.shell', ['a.shell'], []);
   assert.deepEqual(s.get(1), { kind: 'window' });
   assert.deepEqual([s.get(2)?.kind, ids(s.get(2))], ['media', ['a.tts', 'a.asr']]);
   assert.deepEqual([s.get(3)?.kind, ids(s.get(3))], ['panel', ['a.shell']]);
   assert.equal(s.get(4), undefined);
-  // 主窗口不附带组件 id，传入时也不记录
-  s.add(5, 'window', ['a.x']);
-  assert.deepEqual(s.get(5), { kind: 'window' });
 });
 
 test('媒体页面的计划变化时重新登记：组件 id 和远程服务名整体替换，主窗口和面板页面不受影响', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.tts'], ['keyboard', 'usage']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.tts'], ['keyboard', 'usage']);
   s.addPanel(3, 'a.shell', ['a.shell'], ['keyboard']);
-  s.add(2, 'media', ['a.tts', 'a.asr'], ['usage']);
+  s.addMedia(2, ['a.tts', 'a.asr'], ['usage']);
   assert.deepEqual([ids(s.get(2)), remotes(s.get(2))], [['a.tts', 'a.asr'], ['usage']]);
   assert.deepEqual([ids(s.get(3)), remotes(s.get(3)), s.get(1)], [['a.shell'], ['keyboard'], { kind: 'window' }]);
-  s.add(2, 'media', []);
+  s.addMedia(2, [], []);
   assert.deepEqual([ids(s.get(2)), remotes(s.get(2))], [[], []]);
 });
 
 test('注销：窗口销毁后查不到；同一个 id 可以重新登记成别的页面', () => {
   const s = new Senders();
-  s.add(2, 'media', ['a.tts']);
+  s.addMedia(2, ['a.tts'], []);
   s.remove(2);
   assert.equal(s.get(2), undefined);
   s.remove(2);
@@ -45,8 +42,8 @@ test('注销：窗口销毁后查不到；同一个 id 可以重新登记成别�
 
 test('组件 id：主窗口都能用，媒体页面和面板页面只能用自己加载的', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.tts']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.tts'], []);
   s.addPanel(3, 'a.shell', ['a.shell'], []);
   const owns = (id: number, component: unknown): boolean => {
     const info = s.get(id);
@@ -56,14 +53,14 @@ test('组件 id：主窗口都能用，媒体页面和面板页面只能用自�
   assert.deepEqual([owns(1, 'a.tts'), owns(1, 'a.none'), owns(1, 5)], [true, true, true]);
   assert.deepEqual([owns(2, 'a.tts'), owns(2, 'a.shell'), owns(2, undefined)], [true, false, false]);
   assert.deepEqual([owns(3, 'a.shell'), owns(3, 'a.tts'), owns(3, ['a.shell'])], [true, false, false]);
-  s.add(2, 'media', ['a.asr']);
+  s.addMedia(2, ['a.asr'], []);
   assert.deepEqual([owns(2, 'a.tts'), owns(2, 'a.asr')], [false, true]);
 });
 
 test('组件的状态：主窗口读得到全部，面板页面只读得到自己加载的组件的；媒体页面、画布页面读不到；readers 列出读得到的窗口', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.tts']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.tts'], []);
   s.addPanel(3, 'a.shell', ['a.shell', 'a.result'], []);
   s.addPanel(4, 'a.clock', ['a.clock'], []);
   s.addCanvas(5, 'a.result', []);
@@ -80,8 +77,8 @@ test('组件的状态：主窗口读得到全部，面板页面只读得到自�
 
 test('总线频道：主窗口都能发，媒体页面和面板页面只能发以自己加载的组件 id 加「/」开头的', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.asr']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.asr'], []);
   s.addPanel(3, 'a.shell', ['a.shell', 'a.keys'], []);
   const owns = (id: number, channel: unknown): boolean => {
     const info = s.get(id);
@@ -98,16 +95,16 @@ test('总线频道：主窗口都能发，媒体页面和面板页面只能发�
   // 不是字符串
   assert.deepEqual([owns(2, undefined), owns(2, ['a.asr/pcm']), owns(2, { toString: () => 'a.asr/pcm' })], [false, false, false]);
   assert.deepEqual([owns(3, 'a.shell/x'), owns(3, 'a.keys/x'), owns(3, 'a.asr/mic'), owns(3, 'core/x')], [true, true, false, false]);
-  s.add(2, 'media', ['a.tts']);
+  s.addMedia(2, ['a.tts'], []);
   assert.deepEqual([owns(2, 'a.asr/pcm'), owns(2, 'a.tts/play')], [false, true]);
 });
 
 test('远程服务：媒体页面和面板页面仅能使用登记时给定的名称；主窗口均不可使用', () => {
   const s = new Senders();
-  s.add(1, 'window', [], ['keyboard']);
-  s.add(2, 'media', ['a.asr'], ['keyboard', 'usage']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.asr'], ['keyboard', 'usage']);
   s.addPanel(3, 'a.shell', ['a.shell', 'a.keys'], ['keyboard']);
-  s.add(4, 'media', ['a.tts']);
+  s.addMedia(4, ['a.tts'], []);
   assert.deepEqual([s.get(1), remotes(s.get(2)), remotes(s.get(3)), remotes(s.get(4))], [{ kind: 'window' }, ['keyboard', 'usage'], ['keyboard'], []]);
   const uses = (id: number, name: unknown): boolean => {
     const info = s.get(id);
@@ -234,8 +231,8 @@ class FakeSession {
 
 test('会话的限制：按页面身份和回调传入的音视频类型授权，设备一律不给，下载一律取消', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.asr']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.asr'], []);
   s.addPanel(3, 'a.shell', ['a.shell'], []);
   const ses = new FakeSession();
   limitPermissions(ses, s);
@@ -283,8 +280,8 @@ const panelOf = (info: SenderInfo | undefined): string | null => (info?.kind ===
 
 test('面板页面：登记时附带面板 id、本页加载的组件 id 和可访问的远程服务；各面板相互独立', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.asr'], ['keyboard']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.asr'], ['keyboard']);
   s.addPanel(10, 'a.kb', ['a.kb', 'a.side', 'a.ime'], ['keyboard', 'panels']);
   s.addPanel(11, 'a.clock', ['a.clock'], []);
   assert.deepEqual([s.get(10)?.kind, panelOf(s.get(10)), ids(s.get(10)), remotes(s.get(10))], ['panel', 'a.kb', ['a.kb', 'a.side', 'a.ime'], ['keyboard', 'panels']]);
@@ -306,12 +303,12 @@ test('面板页面：登记时附带面板 id、本页加载的组件 id 和可�
 
 test('面板页面：计划变化时重新登记该页，其他页面重新登记不影响它；窗口销毁时注销', () => {
   const s = new Senders();
-  s.add(2, 'media', ['a.asr'], ['keyboard']);
+  s.addMedia(2, ['a.asr'], ['keyboard']);
   s.addPanel(10, 'a.kb', ['a.kb'], ['keyboard']);
   s.addPanel(11, 'a.clock', ['a.clock'], []);
   s.addPanel(10, 'a.kb', ['a.kb', 'a.side'], []);
   assert.deepEqual([ids(s.get(10)), remotes(s.get(10)), ids(s.get(11))], [['a.kb', 'a.side'], [], ['a.clock']]);
-  s.add(2, 'media', []);
+  s.addMedia(2, [], []);
   assert.deepEqual([ids(s.get(10)), ids(s.get(11)), panelOf(s.get(10))], [['a.kb', 'a.side'], ['a.clock'], 'a.kb']);
   assert.deepEqual(ids(s.get(2)), []);
   s.remove(10);
@@ -341,8 +338,8 @@ test('面板页面：什么权限都申请不到、查不到', () => {
 
 test('画布页面：登记时附带打开它的组件 id 和可访问的远程服务，该页仅加载此组件；计划变化时重新登记，窗口销毁时注销', () => {
   const s = new Senders();
-  s.add(1, 'window');
-  s.add(2, 'media', ['a.asr'], ['keyboard']);
+  s.addWindow(1);
+  s.addMedia(2, ['a.asr'], ['keyboard']);
   s.addPanel(10, 'a.snap', ['a.snap', 'a.side'], ['panels']);
   s.addCanvas(20, 'a.snap', ['translator', 'notes']);
   const sheet = s.get(20);

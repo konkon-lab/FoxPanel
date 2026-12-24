@@ -55,9 +55,9 @@ interface Rig {
 
 function rig(): Rig {
   const senders = new Senders();
-  senders.add(WINDOW, 'window');
+  senders.addWindow(WINDOW);
   senders.addPanel(SHELL, 'a.shell', ['a.shell'], ['keyboard']);
-  senders.add(MEDIA, 'media', ['a.asr'], ['keyboard', 'clock']);
+  senders.addMedia(MEDIA, ['a.asr'], ['keyboard', 'clock']);
   const order = ['a.ime', 'b.ime', 'a.clock', 'a.user'];
   const provides: Record<string, string[]> = { 'a.ime': ['keyboard'], 'b.ime': ['keyboard'], 'a.clock': ['clock'] };
   const every = new Set<string>();
@@ -339,7 +339,7 @@ test('页面：该页面的组件无法访问清单中未声明的远程服务�
   r.relay.message({ t: 'rvResult', req: sent?.req ?? -1, value: 'ok' }, host);
   assert.equal(await asked, 'ok');
   // 媒体页面的加载列表变更后，新组件无权访问 clock：订阅过也不给它发；面板页面关了：不给它发
-  r.senders.add(MEDIA, 'media', ['a.tts'], ['keyboard']);
+  r.senders.addMedia(MEDIA, ['a.tts'], ['keyboard']);
   r.senders.remove(SHELL);
   r.relay.forgetPage(SHELL);
   const before = r.pageStates.length;
@@ -1089,11 +1089,11 @@ test('页面：重新加载时清除它的订阅，别的页面的订阅保留�
   r.fire(IPC.relayUse, SHELL, 'keyboard', true);
   r.pageStates.length = 0;
   // 以不含 clock 的计划重新登记，重载尚未开始：clock 不发给它
-  r.senders.add(MEDIA, 'media', ['a.asr'], ['keyboard']);
+  r.senders.addMedia(MEDIA, ['a.asr'], ['keyboard']);
   publish('a.clock', 'clock', 2);
   assert.deepEqual(r.pageStates, []);
   // 重载期间：两个名字都不发给它
-  r.senders.add(MEDIA, 'media', ['a.asr'], ['keyboard', 'clock']);
+  r.senders.addMedia(MEDIA, ['a.asr'], ['keyboard', 'clock']);
   r.relay.forgetPage(MEDIA);
   publish('a.clock', 'clock', 3);
   publish('a.ime', 'keyboard', 'k2');

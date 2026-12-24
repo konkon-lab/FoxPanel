@@ -20,8 +20,8 @@ interface Rig {
 
 function rig(): Rig {
   const senders = new Senders();
-  senders.add(1, 'window');
-  senders.add(MEDIA, 'media', ['a.asr']);
+  senders.addWindow(1);
+  senders.addMedia(MEDIA, ['a.asr'], []);
   senders.addPanel(SHELL, 'a.shell', ['a.shell'], []);
   senders.addPanel(CLOCK, 'a.clock', ['a.clock'], []);
   senders.addPanel(NOTES, 'a.notes', ['a.notes'], []);

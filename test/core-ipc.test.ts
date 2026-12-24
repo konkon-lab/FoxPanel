@@ -16,7 +16,7 @@ const PANEL = 2;
 const MEDIA = 3;
 const CANVAS = 4;
 senders.addPanel(PANEL, 'a.clock', ['a.clock', 'a.side'], []);
-senders.add(MEDIA, 'media', ['a.voice'], []);
+senders.addMedia(MEDIA, ['a.voice'], []);
 senders.addCanvas(CANVAS, 'a.draw', []);
 
 const MEDIA_PLAN: MediaPlan = { kind: 'media', components: [], remotes: ['osc'] };

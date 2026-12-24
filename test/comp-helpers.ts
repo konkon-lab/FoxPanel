@@ -61,7 +61,7 @@ export function resetElectron(): void {
 // 测试里的窗口(webContents 的 id)：主窗口；面板页面由各测试用 senders.addPanel 登记
 export const WINDOW = 1;
 export const senders = new Senders();
-senders.add(WINDOW, 'window');
+senders.addWindow(WINDOW);
 
 // 被拒的调用写的警告日志
 export const refused: string[] = [];

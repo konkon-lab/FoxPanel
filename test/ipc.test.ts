@@ -32,8 +32,8 @@ interface Rig {
 
 function rig(): Rig {
   const senders = new Senders();
-  senders.add(ID.window, 'window');
-  senders.add(ID.media, 'media', [OWN.media], [REMOTE.media]);
+  senders.addWindow(ID.window);
+  senders.addMedia(ID.media, [OWN.media], [REMOTE.media]);
   senders.addPanel(SHELL, SHELL_ID, [SHELL_ID], [SHELL_REMOTE]);
   senders.addPanel(ID.panel, OWN.panel, [OWN.panel], [REMOTE.panel]);
   senders.addCanvas(ID.canvas, OWN.canvas, [REMOTE.canvas]);
