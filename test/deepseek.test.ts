@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { parseRecognition, recognize } from '../components/deepseek/shared/asr.ts';
 import { asrCost, asrSeconds, chatCost, isPeak, ttsChars, ttsCost } from '../components/deepseek/shared/pricing.ts';
-import { extractTokens, extractTranslation, systemPrompt, translate } from '../components/deepseek/shared/translate.ts';
+import { chatTokens, systemPrompt, translate } from '../components/deepseek/shared/translate.ts';
 import { synthesize } from '../components/deepseek/shared/tts.ts';
 import { wavFile } from '../components/_shared/wav.ts';
 import asrPlugin from '../components/deepseek/asr/src/main.ts';
@@ -79,14 +79,11 @@ test('DeepSeek 翻译请求：提示词接在系统提示固定的几句后面�
   }));
 });
 
-test('DeepSeek 翻译响应：没有译文、不是 JSON 时报出原因；Token 用量缺失或不是数字时按 0', () => {
-  assert.throws(() => extractTranslation('<html>'), /翻译响应不是 JSON：<html>/);
-  assert.throws(() => extractTranslation('{"choices":[{"message":{"content":"  "}}]}'), /翻译失败：/);
-  assert.throws(() => extractTranslation('{"choices":[{"message":{"content":5}}]}'), /翻译失败：/);
-  assert.deepEqual(extractTokens('{}'), { hit: 0, miss: 0, output: 0 });
-  assert.deepEqual(extractTokens('{"usage":{"prompt_tokens":"9","completion_tokens":3}}'), { hit: 0, miss: 0, output: 3 });
-  assert.deepEqual(extractTokens('{"usage":{"prompt_tokens":10,"completion_tokens":3}}'), { hit: 0, miss: 10, output: 3 });
-  assert.deepEqual(extractTokens('{"usage":{"prompt_tokens":10,"prompt_cache_hit_tokens":40}}'), { hit: 10, miss: 0, output: 0 });
+test('DeepSeek 翻译的 Token 用量：缺失或不是数字时按 0；命中缓存的输入不超过输入', () => {
+  assert.deepEqual(chatTokens({}), { hit: 0, miss: 0, output: 0 });
+  assert.deepEqual(chatTokens({ prompt_tokens: '9', completion_tokens: 3 }), { hit: 0, miss: 0, output: 3 });
+  assert.deepEqual(chatTokens({ prompt_tokens: 10, completion_tokens: 3 }), { hit: 0, miss: 10, output: 3 });
+  assert.deepEqual(chatTokens({ prompt_tokens: 10, prompt_cache_hit_tokens: 40 }), { hit: 10, miss: 0, output: 0 });
 });
 
 test('DeepSeek 计费：对话分高峰和空闲时段、分命中缓存，合成按计费字符，识别按秒；表里没有的对话模型不算钱', () => {

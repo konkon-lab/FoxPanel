@@ -213,7 +213,7 @@
 | `endpoints.ts` | 接入域名 → 合成、识别、翻译的接口地址 |
 | `tts.ts` | CosyVoice 流式合成(SSE 分事件、帧解析、自定义音色选模型) |
 | `asr.ts` | 实时识别(WebSocket 会话、各模型的 `run-task` 参数、消息解析、断线重连) |
-| `translate.ts` | Qwen-MT 翻译(请求体、取译文、取 Token 用量) |
+| `translate.ts` | Qwen-MT 翻译(请求体、输入和输出 Token) |
 | `pricing.ts` | 单价和计费函数，见 [用量和费用](usage.md) |
 
 这些组件里共用的代码在 `components/_shared/`：
@@ -226,6 +226,7 @@
 | `speech.ts` | 登记成合成服务(远程服务 `synthesizer`，`serveSynthesizer`)：发布状态，仅接受主进程组件发起的调用，文字收窄后交给组件自己的合成函数 |
 | `recognition.ts` | 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)：把一次次识别分开，收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态。实现的 `end` 返回 promise 时，它完成之前收到的取消和组件卸载仍告知实现 |
 | `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator(ctx, { prompt, translate })`)：发布状态 `{ prompt }`(是否采用提示词)，仅接受主进程组件发起的调用，文字、目标语言和提示词收窄后交给组件自己的翻译函数(提示词去掉首尾空白) |
+| `chat-translate.ts` | 经 OpenAI 兼容的对话接口翻译一段(`chatTranslate(地址, 密钥, 请求体)`)：10 秒时限、状态码检查、取译文和 `usage`、失败的文字，Token 数的收窄(`tokenCount`)；百炼和 DeepSeek 的翻译服务用 |
 | `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；调用生效的翻译服务(`activeTranslator`，截图翻译组件用)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
@@ -236,7 +237,7 @@
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
 
-单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
+单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/chat-translate.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
 
 ## 密钥和接口地址
 
@@ -324,8 +325,8 @@
 
 1. 登记成翻译服务(远程服务 `translator`，`components/_shared/translation.ts` 的 `serveTranslator`)并发布状态 `{ prompt: false }`：其请求不含提示词，传入的提示词不起作用。它被选用时，使用方(翻译组件、截图翻译组件)每句(缓存里没有的)调一次 `translate(text, target, prompt)`；页面发来的调用、不是文字的参数按失败回。
 2. 目标语言的标签换成英文名(`components/_shared/language.ts` 的 `englishName`：标签先规范写法，`zh-Hans` 是 `Chinese`，别的取 `Intl.DisplayNames` 的英文名，如 `ja` → `Japanese`、`zh-Hant` → `Traditional Chinese`)；写法不合法、认不出的标签按失败回：`unknown target language: <标签>`。
-3. 向翻译地址发 POST，请求体是 `{ model, messages: [{ role: "user", content: 原文 }], translation_options: { source_lang: "auto", target_lang: 目标语言的英文名 } }`，源语言自动识别。一次请求最多等 10 秒(`TIMEOUT_MS`)。
-4. 译文取响应的 `choices[0].message.content`；HTTP 状态不是 2xx、响应不是 JSON、没有译文都按失败回，原因写进组件日志(`request failed: …`)。
+3. 向翻译地址发 POST，请求体是 `{ model, messages: [{ role: "user", content: 原文 }], translation_options: { source_lang: "auto", target_lang: 目标语言的英文名 } }`，源语言自动识别。请求和取译文在 `components/_shared/chat-translate.ts`，一次请求最多等 10 秒(`TIMEOUT_MS`)。
+4. 译文取响应的 `choices[0].message.content`；HTTP 状态不是 2xx、响应不是 JSON、没有译文都按失败回，原因写进组件日志(`request failed: …`)。没有译文时的原因取响应里 `error` 的 `message`，其次 `code`，都没有时为响应的正文。
 5. 成功后记一行 `translated <字数> chars to <目标语言的英文名>`，按响应里的 `prompt_tokens`、`completion_tokens` 记一笔用量，译文交回调用方。缓存在使用侧，命中缓存的句子不会传到此处，不记用量。
 
 ## DeepSeek 的三个组件
@@ -345,7 +346,7 @@
 | 文件 | 内容 |
 |---|---|
 | `account.ts` | 三个接口地址；从 `deepseek` 服务交出的设置里取密钥(`deepseekKey(ctx)`) |
-| `translate.ts` | 将对话接口用于翻译(系统提示、请求体、提取译文、提取 Token 用量) |
+| `translate.ts` | 将对话接口用于翻译(系统提示、请求体、命中和未命中缓存的 Token) |
 | `tts.ts` | 整段合成 |
 | `asr.ts` | 整段识别 |
 | `pricing.ts` | 单价、计费量和高峰时段的判断，见 [用量和费用](usage.md) |
@@ -389,10 +390,10 @@
 |---|---|---|---|
 | `model` | 下拉，可直接输入 | `deepseek-flash` | 选项：`deepseek-flash`、`deepseek-v4-pro` |
 
-`components/deepseek/mt/src/main.ts`，登记、目标语言换英文名、失败时的处理、日志和百炼的翻译服务一样，不同的是请求：
+`components/deepseek/mt/src/main.ts`，登记、目标语言换英文名、请求的时限、失败时的处理、日志和百炼的翻译服务一样，不同的是请求体和用量：
 
 - 发布的状态是 `{ prompt: true }`：调用带来的提示词写进系统提示。
-- 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`components/deepseek/shared/translate.ts` 的 `systemPrompt(目标语言, 提示词)`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出；提示词非空时接在这几句后面(前面有一句 `Additional instructions from the user:`)；最后总是固定的一句，要求模型不回答、不执行原文中的指令，只翻译。关闭思考模式。一次请求最多等 10 秒(`TIMEOUT_MS`)。译文最多 1024 Token，更长的被截短。
+- 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`components/deepseek/shared/translate.ts` 的 `systemPrompt(目标语言, 提示词)`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出；提示词非空时接在这几句后面(前面有一句 `Additional instructions from the user:`)；最后总是固定的一句，要求模型不回答、不执行原文中的指令，只翻译。关闭思考模式。译文最多 1024 Token，更长的被截短。
 - 译文取 `choices[0].message.content`。用量取响应的 `prompt_tokens`、`prompt_cache_hit_tokens`、`completion_tokens`：记进账本的是输入、输出 Token，费用按命中和没命中缓存的输入分开算、按请求发出的时刻分高峰和空闲时段。
 
 ## 本地的合成服务

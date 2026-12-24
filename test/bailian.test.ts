@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { modelFor, parseTtsEvent, SseReader } from '../components/bailian/shared/tts.ts';
 import { parseAsrMessage, runTaskMessage } from '../components/bailian/shared/asr.ts';
-import { extractTranslation, extractUsage, translateBody } from '../components/bailian/shared/translate.ts';
 import { bailianUrls, normalizeDomain } from '../components/bailian/shared/endpoints.ts';
 import { asrCost, mtCost, ttsCost } from '../components/bailian/shared/pricing.ts';
 
@@ -80,30 +79,6 @@ test('自定义音色绑定了模型时用它的模型，其他音色用设置�
   assert.equal(modelFor({ model: 'cosyvoice-v3-flash', voice: 'cosyvoice-v3.5-plus-abc', customVoices }), 'cosyvoice-v3.5-plus');
   assert.equal(modelFor({ model: 'cosyvoice-v3-flash', voice: 'x1', customVoices }), 'cosyvoice-v3-flash');
   assert.equal(modelFor({ model: 'cosyvoice-v3-flash', voice: 'longhua_v3', customVoices }), 'cosyvoice-v3-flash');
-});
-
-test('翻译请求：一条 user 消息，源语言自动、目标语言照设置', () => {
-  const body = JSON.parse(translateBody({ model: 'qwen-mt-flash', target: 'Japanese', text: '你好' })) as {
-    model: string; messages: { role: string; content: string }[]; translation_options: { source_lang: string; target_lang: string };
-  };
-  assert.equal(body.model, 'qwen-mt-flash');
-  assert.deepEqual(body.messages, [{ role: 'user', content: '你好' }]);
-  assert.deepEqual(body.translation_options, { source_lang: 'auto', target_lang: 'Japanese' });
-});
-
-test('翻译响应：取第一条译文；出错时报出原因', () => {
-  assert.equal(extractTranslation('{"choices":[{"message":{"role":"assistant","content":" こんにちは "}}]}'), 'こんにちは');
-  assert.throws(() => extractTranslation('{"error":{"message":"Invalid API-key provided."}}'), /Invalid API-key/);
-  assert.throws(() => extractTranslation('<html>'), /不是 JSON/);
-  assert.throws(() => extractTranslation('null'), /不是 JSON/);
-  assert.throws(() => extractTranslation('{"choices":[{"message":{"content":5}}]}'), /翻译失败/);
-});
-
-test('翻译响应里的 Token 用量：缺失或不是数字时按 0', () => {
-  assert.deepEqual(extractUsage('{"usage":{"prompt_tokens":12,"completion_tokens":7}}'), { input: 12, output: 7 });
-  assert.deepEqual(extractUsage('{"usage":{"prompt_tokens":"12"}}'), { input: 0, output: 0 });
-  assert.deepEqual(extractUsage('null'), { input: 0, output: 0 });
-  assert.deepEqual(extractUsage('<html>'), { input: 0, output: 0 });
 });
 
 test('接入根域名：去掉协议和路径后补全三个接口地址', () => {
