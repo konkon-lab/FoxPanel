@@ -26,7 +26,7 @@ const bus = createBus(
 fox.onBus(bus.deliver);
 
 // 远程服务：这一页的组件共用一份；被宿主拒绝的订阅和调用、状态回调里的异常写到控制台
-export const relay = createRelay(fox, (what, e) => console.error(`${what}：`, e));
+const relay = createRelay(fox, (what, e) => console.error(`${what}：`, e));
 
 // 加载一个组件：在带 id / config / storage / bus / log / relay(和 extra)的子上下文里启动它的插件，get 取得插件
 // (import 入口，或由宿主生成)。插件等待 inject 的服务时不阻塞加载，服务可用后插件自行启动；

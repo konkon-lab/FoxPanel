@@ -208,6 +208,16 @@ class Side {
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
+// 卸载组件：释放它占用的全部资源，返回释放的项数
+function releaseAll(owner: Owned): number {
+  let released = 0;
+  owner.release(fn => {
+    released++;
+    fn();
+  });
+  return released;
+}
+
 interface Timer { ms: number; fn: () => void; cancelled: boolean }
 
 const WALL = 1_700_000_000_000;   // 假的墙上时间在时钟 0 时的值(毫秒)
@@ -270,7 +280,9 @@ test('取用：选项补全后发给宿主；空间不认识时抛出；再取�
     { t: 'xrRelease', component: 'a', lease: 1 },
     { t: 'xrAcquire', component: 'a', lease: 2, options: { spaces: ['standing'], frames: false, eyes: false } },
   ]);
-  assert.equal(owner.size, 1);
+  // 卸载时只有当前的取用需要释放
+  assert.equal(releaseAll(owner), 1);
+  assert.deepEqual(posts.slice(3), [{ t: 'xrRelease', component: 'a', lease: 2 }]);
 });
 
 test('组件卸载后的取用：不发消息，不放掉重新加载的组件的把手，给出的把手不起作用', async () => {
@@ -485,7 +497,6 @@ test('放掉：发给宿主、等着的回空，运行时回话后关掉段和�
   assert.ok(side.mem.closed);
   assert.ok(native.closed.has(side.event));
   assert.equal(native.waiting, 0);
-  assert.equal(owner.size, 0);
   handle.setLayers([layer('late')]);
   handle.release();
   assert.equal(posts.filter(p => p.t === 'xrRelease').length, 1);
@@ -494,8 +505,8 @@ test('放掉：发给宿主、等着的回空，运行时回话后关掉段和�
   const side2 = new Side(native);
   host.receive(side2.link('a', 2));
   await settle();
-  assert.equal(owner.size, 1);
-  owner.release(fn => { fn(); });
+  // 卸载时只需释放 again：另一次取用已自行放掉
+  assert.equal(releaseAll(owner), 1);
   await settle();
   assert.deepEqual(posts.at(-1), { t: 'xrRelease', component: 'a', lease: 2 });
   host.receive({ t: 'xrReleased', component: 'a', lease: 2 });

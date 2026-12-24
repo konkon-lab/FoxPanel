@@ -21,10 +21,6 @@ export class Owned {
     this.put(fn);
     return { forget: () => { this.list.delete(fn); } };
   }
-  // 记着的项数
-  get size(): number {
-    return this.list.size;
-  }
   // 组件卸载：按登记的逆序逐项释放；每一项经 run 调(出错由它处理)
   release(run: (fn: () => unknown) => void): void {
     this.over = true;

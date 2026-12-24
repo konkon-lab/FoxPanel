@@ -79,7 +79,7 @@ export function relayPart({ post, ask, guard, logError }: Link, info: () => AppI
   // 一个组件不用 name 了：本进程没有别的组件在用时向宿主退订
   function unsubscribe(name: string, entry: RemoteEntry): void {
     if (--entry.users > 0) return;
-    if (remotes.get(name) === entry) remotes.delete(name);
+    remotes.delete(name);
     post({ t: 'rvUse', name, on: false });
   }
 
@@ -97,7 +97,7 @@ export function relayPart({ post, ask, guard, logError }: Link, info: () => AppI
   // 一个组件不用 name 的全部提供方了：本进程没有别的组件在用时向宿主退订
   function unsubscribeEvery(name: string, entry: EveryEntry): void {
     if (--entry.users > 0) return;
-    if (everies.get(name) === entry) everies.delete(name);
+    everies.delete(name);
     post({ t: 'rvEvery', name, on: false });
   }
 
