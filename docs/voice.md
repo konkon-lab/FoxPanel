@@ -77,7 +77,7 @@
 
 `output` 为 `virtualMic` 时声音不在播放设备上播，送进编号 0 的虚拟麦克风。送进去的是 48 kHz 单声道 16 位小端 PCM(`MIC_SAMPLE_RATE`)，一块最多 48000 字节(0.5 秒，`MIC_CHUNK_BYTES`)。
 
-- 登记：所选合成服务可用之外，还要虚拟麦克风的状态(`ctx.virtualMic.state`)里编号 0 的那支 `ready` 为真才登记为发送目标；不为真时撤销登记，记一行 `virtual microphone is not ready`(连续不能用期间只记一次，核心尚未告知状态时不记)，为真了重新登记(`ctx.virtualMic.watch`)。这一层在 `src/gate.ts`(`gatedServing`)，交给 `followChosen` 的 `serve` 返回的就是它。
+- 登记：所选合成服务可用之外，还要虚拟麦克风的状态(`ctx.virtualMic.state`)里编号 0 的那支 `ready` 为真才登记为发送目标；不为真时撤销登记，记一行 `virtual microphone is not ready`(连续不能用期间只记一次，核心尚未告知状态时不记)，为真了重新登记(`ctx.virtualMic.watch`)。这一层在 `src/gate.ts` 的 `gatedServing`：按条件登记和撤销，返回只有 `close()` 的把手，由 `followChosen` 的 `serve` 返回。
 - 主进程部分给合成好的每一句一个编号 `seq`(从 1 起)，把 `{ seq, audio, mime }` 经 `yanuo.tts/play` 发给媒体页部分。
 - 媒体页部分排队解码，一次一句：用 48 kHz 的离线上下文解码(`new OfflineAudioContext(1, 1, 48000).decodeAudioData`，解出来就是 48 kHz，不建 `AudioContext`、不占用播放设备)，`OfflineAudioContext(1, 采样数, 48000)` 把各声道混成单声道，量化成 16 位，按序切成块，经频道 `yanuo.tts/pcm` 发回 `{ seq, index, last, pcm }`；解不了或没有声音时发 `{ seq, failed: true }`，记 `decode failed: …`。各句的块不交错。没有 `seq` 的记 `play skipped: no sentence number`。
 - `monitor` 开着时解码成功的句子另外在 `monitorDevice` 上播放(和 `outputDevice` 相同也播)，一次一句，和解码各排各的队。

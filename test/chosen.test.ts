@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { MainContext, Serving } from '@konkon-lab/foxpanel-sdk';
-import { followChosen, SETTLE_MS, type Chosen } from '../components/_shared/chosen.ts';
+import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import { followChosen, SETTLE_MS, type Chosen, type Registration } from '../components/_shared/chosen.ts';
 import { fakeRemote } from './remote-helpers.ts';
 
 // followChosen 挂载于模拟上下文和模拟的把手：first 为加载时已生效的提供方和它的状态，之后由 set 更新；
@@ -11,17 +11,10 @@ function rig(provider: string, first?: [string, unknown], withStopped = true) {
   if (first) set(...first);
   const cleanups: (() => void)[] = [];
   const events: string[] = [];
-  const opened: Serving<object>[] = [];
-  const serve = (): Serving<object> => {
+  const opened: Registration[] = [];
+  const serve = (): Registration => {
     events.push('serve');
-    const serving: Serving<object> = {
-      active: true,
-      watch: () => () => undefined,
-      used: false,
-      watchUsed: () => () => undefined,
-      publish: () => undefined,
-      close: () => { events.push('close'); },
-    };
+    const serving = { close: () => { events.push('close'); } };
     opened.push(serving);
     return serving;
   };
@@ -29,7 +22,7 @@ function rig(provider: string, first?: [string, unknown], withStopped = true) {
     log: (text: string, level = 'info') => { events.push(`${level} ${text}`); },
     effect: (make: () => () => void) => { cleanups.push(make()); },
   } as unknown as MainContext;
-  const chosen: Chosen<object> = followChosen(ctx, {
+  const chosen: Chosen<Registration> = followChosen(ctx, {
     service: 'synthesizer',
     remote,
     provider,
