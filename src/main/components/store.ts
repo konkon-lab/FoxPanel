@@ -10,7 +10,7 @@ import type { PackInfo, UnusablePackage } from '../../shared/public/components.t
 import type { Log } from '../logs.ts';
 import { insideDir } from '../paths.ts';
 import {
-  loadPackage, loadSingle, packDirs, packName, refused, unusableOf, withoutSession,
+  loadNamed, loadPackage, packDirs, packName, unusableOf, withoutSession,
   type Installed, type InstallSource, type LoadedPackage, type PackContent,
 } from './package.ts';
 import { reasonLog } from './sdk-range.ts';
@@ -33,13 +33,6 @@ export interface UnusableFolder extends UnusablePackage {
 }
 
 const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件夹
-
-// 读一个以组件 id 命名的文件夹：里面的组件须为该 id
-function loadNamed(dir: string, id: string): LoadedPackage {
-  const r = loadSingle(dir);
-  const own = r.ok ? r.items[0].manifest.id : id;
-  return own === id ? r : refused(dir, { kind: 'invalid', errors: [`文件夹名和 id ${own} 不一致`] });
-}
 
 export class ComponentStore {
   private readonly deps: ComponentStoreDeps;

@@ -192,7 +192,7 @@ function contentOf(dir: string, manifest: Manifest): { ok: true; item: Component
 }
 
 // 按原因 reason 不能使用的包文件夹：名称、版本、id 不校验清单地读
-export function refused(dir: string, reason: UnusableReason): Refused {
+function refused(dir: string, reason: UnusableReason): Refused {
   const root = readJson(path.join(dir, isPack(dir) ? PACK_FILE : MANIFEST));
   const [name, version] = isObject(root) ? [root['name'], root['version']] : [];
   return { ok: false, reason, name: isText(name) ? name : null, version: typeof version === 'string' ? version : null, ids: packageIds(dir) };
@@ -242,3 +242,10 @@ export const loadPackage = (dir: string): LoadedPackage => (isPack(dir) ? load(d
 export const loadSingle = (dir: string): LoadedSingle => (
   isPack(dir) ? refused(dir, { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] }) : load(dir, readSingle)
 );
+
+// 读一个以组件 id 命名的文件夹：里面的组件须为该 id
+export function loadNamed(dir: string, id: string): LoadedSingle {
+  const r = loadSingle(dir);
+  const own = r.ok ? r.items[0].manifest.id : id;
+  return own === id ? r : refused(dir, { kind: 'invalid', errors: [`文件夹名和 id ${own} 不一致`] });
+}

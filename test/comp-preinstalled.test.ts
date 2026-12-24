@@ -21,13 +21,20 @@ function bundle(dir: string, id: string, version = '1.0.0', pkg: Record<string, 
   fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name: pkgName(id), version, ...pkg }));
 }
 
-// 组件项目里已安装的 npm 包
+// 组件项目里已安装的 npm 包；已有的替换
 function npmBundle(dir: string, id: string, version: string): string {
   const scope = path.join(dir, 'node_modules', '@test');
   bundle(scope, id, version);
   const target = path.join(dir, 'node_modules', ...pkgName(id).split('/'));
+  fs.rmSync(target, { recursive: true, force: true });
   fs.renameSync(path.join(scope, id), target);
   return target;
+}
+
+// 使一个组件文件夹不能使用：清单多一个不认识的字段
+function spoil(dir: string): void {
+  const file = path.join(dir, 'component.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')) as object, unknown: 1 }));
 }
 
 interface Rig {
@@ -88,10 +95,7 @@ test('预装组件：程序带的版本比上次装的新时更新；用户已�
   bundle(r.pre, 'yanuo.a');
   r.install(['yanuo.a']);
   // 用户改用旧版本且随附版本未变：保持不变
-  bundle(path.join(r.dir, 'node_modules', '@test'), 'x', '0.9.0');
-  fs.rmSync(path.join(r.dir, 'node_modules', '@test', 'foxpanel-component-a'), { recursive: true });
-  fs.renameSync(path.join(r.dir, 'node_modules', '@test', 'x'), path.join(r.dir, 'node_modules', '@test', 'foxpanel-component-a'));
-  fs.writeFileSync(path.join(r.dir, 'node_modules', '@test', 'foxpanel-component-a', 'package.json'), JSON.stringify({ name: pkgName('yanuo.a'), version: '0.9.0' }));
+  npmBundle(r.dir, 'yanuo.a', '0.9.0');
   assert.deepEqual(r.install(['yanuo.a']), []);
   assert.equal(r.installed('yanuo.a'), '0.9.0');
   // 随附版本升级：执行更新，不计为新安装
@@ -101,7 +105,7 @@ test('预装组件：程序带的版本比上次装的新时更新；用户已�
   assert.deepEqual([r.deps(), r.record()], [{ '@test/foxpanel-component-a': '1.1.0' }, { '@test/foxpanel-component-a': '1.1.0' }]);
   assert.equal(r.logs.at(-1), 'info yanuo.a updated to 1.1.0');
   // 用户换成了更新的版本：程序带的版本再升、但不比它新，保持不变；记录的版本同步更新
-  fs.writeFileSync(path.join(r.dir, 'node_modules', '@test', 'foxpanel-component-a', 'package.json'), JSON.stringify({ name: pkgName('yanuo.a'), version: '3.0.0' }));
+  npmBundle(r.dir, 'yanuo.a', '3.0.0');
   bundle(r.pre, 'yanuo.a', '2.0.0');
   assert.deepEqual(r.install(['yanuo.a']), []);
   assert.equal(r.installed('yanuo.a'), '3.0.0');
@@ -127,16 +131,77 @@ test('预装组件：用户已卸载的不再重新安装，随附版本升级�
   fs.rmSync(r.root, { recursive: true, force: true });
 });
 
+test('预装组件：装着的一份不能使用时，不论版本高低均替换为随附的一份，不计为新安装；用户已卸载的不装回，能使用的保持不变', t => {
+  const r = rig();
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }));
+  const ids = ['yanuo.newer', 'yanuo.same', 'yanuo.gone', 'yanuo.fine'];
+  for (const id of ids) bundle(r.pre, id);
+  r.install(ids);
+  // 用户将两个包换成更高的版本，其中一个不能使用；一个装着的副本损坏；卸载一个
+  spoil(npmBundle(r.dir, 'yanuo.newer', '2.0.0'));
+  npmBundle(r.dir, 'yanuo.fine', '2.0.0');
+  spoil(path.join(r.dir, 'node_modules', pkgName('yanuo.same')));
+  fs.rmSync(path.join(r.dir, 'node_modules', pkgName('yanuo.gone')), { recursive: true });
+  const { [pkgName('yanuo.gone')]: _gone, ...left } = r.deps();
+  projectAt(r.dir, text => assert.fail(text)).setDependencies({ ...left, [pkgName('yanuo.newer')]: '2.0.0', [pkgName('yanuo.fine')]: '2.0.0' });
+  r.logs.length = 0;
+  assert.deepEqual(r.install(ids), []);
+  assert.deepEqual(ids.map(id => r.installed(id)), ['1.0.0', '1.0.0', undefined, '2.0.0']);
+  assert.deepEqual(r.deps(), { [pkgName('yanuo.fine')]: '2.0.0', [pkgName('yanuo.newer')]: '1.0.0', [pkgName('yanuo.same')]: '1.0.0' });
+  assert.deepEqual(r.logs, ['yanuo.newer', 'yanuo.same'].map(id => `info ${id} updated to 1.0.0 (the installed copy cannot be used: 未知字段 unknown)`));
+  const store = new ComponentStore({ dir: r.dir, preinstalled: r.pre, log: () => undefined });
+  store.scan([], r.deps());
+  assert.deepEqual([store.all.map(c => c.manifest.id).sort(), store.unusable], [['yanuo.fine', 'yanuo.newer', 'yanuo.same'], []]);
+  r.logs.length = 0;
+  assert.deepEqual([r.install(ids), r.logs], [[], []]);
+});
+
+test('预装组件：程序降级后随附的版本低于记录的版本，装着的一份不能使用时替换为随附的一份，用户已卸载的不装回', t => {
+  const r = rig();
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }));
+  const ids = ['yanuo.a', 'yanuo.gone'];
+  for (const id of ids) bundle(r.pre, id, '2.0.0');
+  r.install(ids);
+  spoil(path.join(r.dir, 'node_modules', pkgName('yanuo.a')));
+  projectAt(r.dir, text => assert.fail(text)).setDependencies({ [pkgName('yanuo.a')]: '2.0.0' });
+  for (const id of ids) bundle(r.pre, id, '1.0.0');
+  assert.deepEqual(r.install(ids), []);
+  assert.deepEqual([r.installed('yanuo.a'), r.deps(), r.record()], ['1.0.0', { [pkgName('yanuo.a')]: '1.0.0' }, { [pkgName('yanuo.a')]: '1.0.0', [pkgName('yanuo.gone')]: '2.0.0' }]);
+  // 程序再升级：按记录的版本更新
+  bundle(r.pre, 'yanuo.a', '2.0.0');
+  r.install(ids);
+  assert.equal(r.installed('yanuo.a'), '2.0.0');
+});
+
+test('预装组件：以 zip 安装的一份不能使用时装回随附的包，保存依赖清单之后才删除该文件夹；能使用的保持不变', t => {
+  const r = rig();
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }));
+  const ids = ['yanuo.bad', 'yanuo.fine'];
+  for (const id of ids) bundle(r.pre, id);
+  r.install(ids);
+  // 卸载两个包，再以 zip 安装
+  for (const id of ids) {
+    fs.rmSync(path.join(r.dir, 'node_modules', pkgName(id)), { recursive: true });
+    bundle(r.dir, id, '0.9.0');
+  }
+  projectAt(r.dir, text => assert.fail(text)).setDependencies({});
+  spoil(path.join(r.dir, 'yanuo.bad'));
+  // 保存依赖清单时出错：文件夹仍在，下次启动重试
+  const failing = { dependencies: () => ({}), setDependencies: () => { throw new Error('EBUSY'); } };
+  assert.throws(() => installPreinstalled({ bundled: r.pre, ids, dir: r.dir, project: failing, log: () => undefined }), /EBUSY/);
+  assert.ok(fs.existsSync(path.join(r.dir, 'yanuo.bad')));
+  r.install(ids);
+  assert.deepEqual(ids.map(id => [r.installed(id), fs.existsSync(path.join(r.dir, id))]), [['1.0.0', false], [undefined, true]]);
+  assert.deepEqual(r.deps(), { [pkgName('yanuo.bad')]: '1.0.0' });
+});
+
 test('预装组件：第一次装时，依赖清单里已经有同一个包的，较旧的替换为随附版本，不低于随附版本的保留；删除组件目录中同 id 的旧文件夹', () => {
   const r = rig();
   bundle(r.pre, 'yanuo.old', '1.5.0');
   bundle(r.pre, 'yanuo.new', '1.5.0');
   // 之前从市场装过这两个包
-  const modules = path.join(r.dir, 'node_modules', '@test');
-  for (const [id, version] of [['yanuo.old', '1.0.0'], ['yanuo.new', '2.0.0']] as const) {
-    fs.mkdirSync(path.join(modules, `foxpanel-component-${id.split('.')[1]}`), { recursive: true });
-    fs.writeFileSync(path.join(modules, `foxpanel-component-${id.split('.')[1]}`, 'package.json'), JSON.stringify({ name: pkgName(id), version }));
-  }
+  npmBundle(r.dir, 'yanuo.old', '1.0.0');
+  npmBundle(r.dir, 'yanuo.new', '2.0.0');
   fs.writeFileSync(path.join(r.dir, 'package.json'), JSON.stringify({ dependencies: { [pkgName('yanuo.old')]: '1.0.0', [pkgName('yanuo.new')]: '2.0.0', 'foxpanel-component-other': '1.0.0' } }));
   // 不支持 npm 包的旧版程序存放于组件目录中的副本
   fs.mkdirSync(path.join(r.dir, 'yanuo.old'), { recursive: true });
@@ -277,7 +342,12 @@ test('预装组件：随附副本的清单不合格、没有 package.json、包�
   fs.renameSync(path.join(r.pre, 'yanuo.wrongid'), path.join(r.pre, 'yanuo.renamed'));
   assert.deepEqual(r.install(['yanuo.nopkg', 'yanuo.badname', 'yanuo.mismatch', 'yanuo.renamed', 'yanuo.missing', 'yanuo.ok']), ['yanuo.ok']);
   assert.deepEqual(r.deps(), { '@test/foxpanel-component-ok': '1.0.0' });
-  assert.deepEqual(r.logs.filter(l => l.startsWith('error')).map(l => l.split(' ')[1]), ['yanuo.nopkg', 'yanuo.badname', 'yanuo.mismatch', 'yanuo.renamed', 'yanuo.missing']);
+  const skipped = 'bundled package cannot be used:';
+  assert.deepEqual(r.logs.filter(l => l.startsWith('error')).map(l => l.replace(/：.*/, '')), [
+    ...['yanuo.nopkg', 'yanuo.badname', 'yanuo.mismatch'].map(id => `error ${id} ${skipped} package.json does not match its content`),
+    `error yanuo.renamed ${skipped} 文件夹名和 id yanuo.wrongid 不一致`,
+    `error yanuo.missing ${skipped} 无法读取 component.json`,
+  ]);
   fs.rmSync(r.root, { recursive: true, force: true });
 });
 

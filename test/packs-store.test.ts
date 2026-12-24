@@ -345,6 +345,23 @@ test('预装的组合包：整个文件夹安装为一个包并记录一项，�
   assert.equal(fs.existsSync(moduleDir(r.dir, PACK)), false);
 });
 
+test('预装的组合包：装着的一份不能使用时，不论版本高低整包替换为随附的一份；已卸载的整包不装回，以 zip 安装的成员不能使用时亦然', t => {
+  const r = rig(t);
+  writePack(path.join(r.packs, 'x'), { members: IDS, main: 'test.main', pkg: PACK });
+  preinstall(r, IDS);
+  const at = writePack(moduleDir(r.dir, PACK), { version: '3.0.0', members: IDS, pkg: PACK, pack: { unknown: 1 } });
+  r.logs.length = 0;
+  assert.deepEqual(preinstall(r, IDS), []);
+  assert.deepEqual([readPackage(at)?.version, deps(r.dir), record(r.dir)], ['1.0.0', { [PACK]: '1.0.0' }, { [PACK]: '1.0.0' }]);
+  assert.deepEqual(r.logs, ['info x updated to 1.0.0 (the installed copy cannot be used: pack.json：未知字段 unknown)']);
+
+  fs.rmSync(at, { recursive: true });
+  projectAt(r.dir, text => assert.fail(text)).setDependencies({});
+  fs.mkdirSync(path.join(r.dir, 'test.tts'));
+  assert.deepEqual(preinstall(r, IDS), []);
+  assert.deepEqual([fs.existsSync(at), deps(r.dir), fs.existsSync(path.join(r.dir, 'test.tts'))], [false, {}, true]);
+});
+
 test('预装的组合包：不合格、包名不是组合包的、两处版本不一样的整包跳过并记错误日志；单个组件用了组合包的包名也跳过', t => {
   const r = rig(t);
   const bad = writePack(path.join(r.packs, 'bad'), { members: ['test.a', 'test.b'], pkg: 'foxpanel-pack-bad' });
