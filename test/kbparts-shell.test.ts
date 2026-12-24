@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FRAME_STYLE, GAP, PAD, panelWidth, SIDE } from '../components/shell-classic/src/frame.ts';
-import { activePage } from '../components/shell-classic/src/tabs.ts';
+import { activePage, readIcon } from '../components/shell-classic/src/tabs.ts';
 import { REQUIRED, TEXT } from '../components/shell-classic/src/words.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
@@ -95,6 +95,12 @@ test('侧栏页的页签：未选择时显示第一页，已选页面仍存在�
   assert.equal(activePage(ids, 'a.gone'), 'a.quick');
   assert.equal(activePage(['a.numpad'], 'a.quick'), 'a.numpad');
   assert.equal(activePage([], 'a.quick'), '');
+});
+
+test('侧栏页的页签图标：取得文件的文本；文件不存在时抛出，响应的正文不作为图标', async t => {
+  t.mock.method(globalThis, 'fetch', (url: string) => Promise.resolve(url.endsWith('/icon.svg') ? new Response('<svg/>') : new Response('not found', { status: 404 })));
+  assert.equal(await readIcon('fox://component/a.quick/icon.svg'), '<svg/>');
+  await assert.rejects(readIcon('fox://component/a.quick/gone.svg'), { message: 'fox://component/a.quick/gone.svg 404' });
 });
 
 test('日夜切换按钮：读面板的深色、调 ctx.panel.setDark，不用 kb；清单不依赖 keyboard', () => {

@@ -5,9 +5,10 @@
      当前布局声明期望宽度时，键区插槽采用该宽度，面板总宽度随之调整(候选栏、输入框、右侧面板尺寸不变) -->
 <script setup lang="ts">
 import { computed, reactive, ref, watchEffect } from 'vue';
+import { errorText } from '../../_shared/util.ts';
 import { useCtx, useWords } from '../../_shared/vue.ts';
 import { FRAME_STYLE, panelWidth } from './frame.ts';
-import { activePage } from './tabs.ts';
+import { activePage, readIcon } from './tabs.ts';
 import { TEXT, type RequiredSlot } from './words.ts';
 
 const ctx = useCtx();
@@ -35,14 +36,14 @@ watchEffect(() => {
   for (const p of pages.value) p.el.hidden = p.id !== active.value;
 });
 
-// 页签图标：读取 svg 文本并内联，使图标随文字颜色变化
+// 页签图标：读取 svg 文本并内联，使图标随文字颜色变化。读取失败时保留空的一项，页签显示名称首字，不重复读取
 const icons = reactive<Record<string, string>>({});
 watchEffect(() => {
   for (const p of pages.value) {
     const { id, icon } = p;
     if (!icon || id in icons) continue;
     icons[id] = '';
-    void fetch(icon).then(r => r.text()).then(svg => { icons[id] = svg; }).catch(() => undefined);
+    readIcon(icon).then(svg => { icons[id] = svg; }).catch((e: unknown) => ctx.log(`cannot read the tab icon of ${id}: ${errorText(e)}`, 'warn'));
   }
 });
 </script>
