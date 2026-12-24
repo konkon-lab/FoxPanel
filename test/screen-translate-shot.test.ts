@@ -12,8 +12,8 @@ import { readSettings } from '../components/screen-translate/src/settings.ts';
 import { textWeight } from '../components/_shared/language.ts';
 import { joined, PART_WEIGHT, partsOf } from '../components/screen-translate/src/split.ts';
 import { FAIL_STREAK, MAX_CHARS, MAX_SEGMENTS, SETTLE_TICKS, Shot } from '../components/screen-translate/src/shot.ts';
-import { IDLE_SHOT } from '../components/screen-translate/src/state.ts';
-import { defaultRect, settle, VIEW } from './screen-translate-helpers.ts';
+import { IDLE_SHOT, type Item } from '../components/screen-translate/src/state.ts';
+import { defaultRect, faultOf, settle, translationsOf, VIEW } from './screen-translate-helpers.ts';
 
 const RECT = defaultRect();
 const BOX = cropBox(VIEW, RECT) ?? assert.fail('取景矩形不在图像里');
@@ -78,7 +78,7 @@ function rig() {
       (await r.toReading()).resolve(lines);
       await settle();
     },
-    phases: (): string => `${r.shot.state.phase} ${r.shot.state.fault ?? '-'}`,
+    phases: (): string => `${r.shot.state.phase} ${faultOf(r.shot.state) ?? '-'}`,
     statuses: (): string[] => r.shot.state.items.map(i => (i.status === 'failed' ? `failed ${i.fault}` : i.status)),
   };
   r.shot = new Shot({
@@ -208,7 +208,7 @@ test('逐段翻译：上一段得到结果后才提交下一段；每段得到�
   assert.equal(r.phases(), 'translating -');
   r.asked[2]?.resolve('再见');
   await settle();
-  assert.deepEqual([r.phases(), r.shot.state.items.map(i => i.translated), r.drawn.length, r.published - before], ['done -', ['你好', '世界', '再见'], 4, 3]);
+  assert.deepEqual([r.phases(), translationsOf(r.shot.state), r.drawn.length, r.published - before], ['done -', ['你好', '世界', '再见'], 4, 3]);
   // 各块自上而下，位置在页面里，颜色是 '#rrggbb'
   const blocks = r.drawn[3] ?? [];
   assert.deepEqual(blocks.map(b => b.text), ['你好', '世界', '再见']);
@@ -226,8 +226,10 @@ test('无需翻译和过长的段落不提交给翻译服务；某段翻译失�
   r.asked[1]?.resolve('世界');
   await settle();
   assert.deepEqual([r.phases(), r.statuses()], ['done -', ['skipped', 'failed long', 'skipped', 'failed error', 'done']]);
-  const [, tooLong, , errored] = r.shot.state.items;
-  assert.deepEqual([[...(tooLong?.original ?? '')].length, tooLong?.detail, errored?.detail], [MAX_CHARS, `${long.trim().length} chars, at most 500 per segment`, 'x.mt did not answer in 12s']);
+  assert.deepEqual(r.shot.state.items.filter(i => i.status === 'failed'), [
+    { status: 'failed', original: long.slice(0, MAX_CHARS), fault: 'long', detail: `${long.trim().length} chars, at most 500 per segment` },
+    { status: 'failed', original: 'Hello', fault: 'error', detail: 'x.mt did not answer in 12s' },
+  ]);
   assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), ['warn: translation failed: x.mt did not answer in 12s']);
   assert.deepEqual(r.drawn.at(-1)?.map(b => b.text), ['世界']);
 });
@@ -261,7 +263,7 @@ test('长段落：分几次依次提交，译文接成一段后显示；其中�
   assert.deepEqual([r.asked.length, r.statuses()], [2, ['pending']]);
   r.asked[1]?.resolve('二。');
   await settle();
-  assert.deepEqual([r.statuses(), r.shot.state.items[0]?.translated], [['done'], '一。二。']);
+  assert.deepEqual(translationsOf(r.shot.state), ['一。二。']);
 
   const broken = rig();
   await broken.toTranslating([line(`${sentence} ${sentence}`, 0)]);
@@ -285,9 +287,11 @@ test('翻译服务未选用或未运行：需要翻译的段落均以该原因�
     const r = rig();
     r.unavailable = { kind, text };
     await r.toTranslating([line('Hello', 0), line('2024', 1), line('World', 2)]);
-    assert.deepEqual([r.phases(), r.statuses(), r.asked.length], ['done -', [`failed ${kind}`, 'skipped', `failed ${kind}`], 0]);
+    assert.deepEqual([r.phases(), r.asked.length], ['done -', 0]);
     assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), [`warn: cannot translate: ${text}`]);
-    assert.deepEqual(r.shot.state.items.map(i => i.detail), [text, null, text]);
+    assert.deepEqual(r.shot.state.items, [
+      { status: 'failed', original: 'Hello', fault: kind, detail: text }, { status: 'skipped', original: '2024' }, { status: 'failed', original: 'World', fault: kind, detail: text },
+    ]);
   }
 });
 
@@ -436,7 +440,7 @@ test('移动：译文收起且本次截图之后不再显示，识别和翻译�
   r.asked.at(-1)?.resolve('你好');
   await settle();
   r.shot.flip();
-  assert.deepEqual([r.phases(), r.shot.state.items[0]?.translated, r.shot.state.original, r.drawn], ['done -', '你好', false, []]);
+  assert.deepEqual([r.phases(), translationsOf(r.shot.state), r.shot.state.original, r.drawn], ['done -', ['你好'], false, []]);
   assert.ok(!r.trail.some(s => s.startsWith('sheet.open') || s === 'busy'));
   await r.toTranslating([line('Hello', 0)]);
   assert.equal(r.drawn.length, 1);
@@ -537,8 +541,10 @@ test('翻译服务连续 3 段出错：其余待翻译段落不再提交，以�
     await settle();
   }
   assert.deepEqual([FAIL_STREAK, r.asked.length, r.phases()], [3, 3, 'done -']);
-  assert.deepEqual(r.statuses(), ['failed error', 'failed error', 'failed error', 'skipped', 'failed error', 'failed error']);
-  assert.deepEqual(r.shot.state.items.map(i => i.detail), ['timeout 0', 'timeout 1', 'timeout 2', null, 'timeout 2', 'timeout 2']);
+  const failed = (original: string, detail: string): Item => ({ status: 'failed', original, fault: 'error', detail });
+  assert.deepEqual(r.shot.state.items, [
+    failed('One', 'timeout 0'), failed('Two', 'timeout 1'), failed('Three', 'timeout 2'), { status: 'skipped', original: '2024' }, failed('Four', 'timeout 2'), failed('Five', 'timeout 2'),
+  ]);
   assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), [
     'warn: translation failed: timeout 0', 'warn: translation failed: timeout 1', 'warn: translation failed: timeout 2',
     'warn: 3 segments in a row failed, the other 3 are not sent to the translator',
@@ -575,7 +581,7 @@ test('断开：进行中的识别和翻译正常完成；组件停用后断开�
   await settle();
   r.asked[1]?.resolve('世界');
   await settle();
-  assert.deepEqual([r.phases(), r.shot.state.items.map(i => i.translated)], ['done -', ['你好', '世界']]);
+  assert.deepEqual([r.phases(), translationsOf(r.shot.state)], ['done -', ['你好', '世界']]);
 
   const stopped = rig();
   const grab = stopped.toGrabbing();

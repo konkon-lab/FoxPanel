@@ -23,7 +23,7 @@ import { SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
-import { APP, FakeFeed, fakeClock, FakeVr, settle, TICK } from './screen-translate-helpers.ts';
+import { APP, FakeFeed, fakeClock, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
@@ -382,7 +382,7 @@ test('从取景到译文：截图、识别、逐段翻译，目标语言跟着�
   r.calls[1]?.resolve('世界');
   await settle();
   const s = r.state();
-  assert.deepEqual([s.shot.phase, s.shot.items.map(i => i.translated)], ['done', ['こんにちは', null, '世界']]);
+  assert.deepEqual([s.shot.phase, translationsOf(s.shot)], ['done', ['こんにちは', null, '世界']]);
   const sheet = r.sheets().at(-1);
   assert.deepEqual([sheet?.width, sheet?.height, sheet?.blocks.map(b => b.text)], [1280, 853, ['こんにちは', '世界']]);
   // 回执到了、运行时那里有了这一版的纹理，译文显示在取景矩形后面 1.5 米处；来源是包里的 canvas.js
@@ -393,7 +393,7 @@ test('从取景到译文：截图、识别、逐段翻译，目标语言跟着�
   // 同样的原文再截一次：用缓存里的译文，不再交给翻译服务
   await r.toTranslating([line('Hello', 0)]);
   await settle();
-  assert.deepEqual([r.calls.length, r.state().shot.items.map(i => i.translated), r.opened.length, r.feed.sizes], [2, ['こんにちは'], 1, [[1280, 853]]]);
+  assert.deepEqual([r.calls.length, translationsOf(r.state().shot), r.opened.length, r.feed.sizes], [2, ['こんにちは'], 1, [[1280, 853]]]);
   await r.finish();
 });
 
@@ -458,7 +458,7 @@ test('移动时收起译文：默认启用；关闭时、跟随视线时不收�
     await shown(r);
     r.xr.tilt(ACTION_STICK, 'left', { x: 0, y: 1 });
     r.step(2);
-    assert.deepEqual([r.visible, r.state().shot.phase, r.state().shot.items[0]?.translated], [stays, 'done', 'こんにちは']);
+    assert.deepEqual([r.visible, r.state().shot.phase, translationsOf(r.state().shot)], [stays, 'done', ['こんにちは']]);
     await r.finish();
     t.mock.reset();
     t.mock.timers.reset();
@@ -516,7 +516,7 @@ test('翻译服务：状态标明不使用提示词的不传递提示词；所�
     r.setTranslator(provider, null);
     assert.deepEqual(r.state().translator, { id: OTHER, name: { en: 'Other MT' }, prompt: null });
     await r.toTranslating([line('World', 0)]);
-    assert.deepEqual([r.calls.length, r.state().shot.items.map(i => [i.status, i.fault, i.detail])], [1, [['failed', 'stopped', `${OTHER} is not running`]]]);
+    assert.deepEqual([r.calls.length, r.state().shot.items], [1, [{ status: 'failed', original: 'World', fault: 'stopped', detail: `${OTHER} is not running` }]]);
     assert.equal(r.logs.findLast(l => l.startsWith('warn: cannot translate')), `warn: cannot translate: ${OTHER} is not running`);
   }
   await r.finish();
@@ -528,7 +528,7 @@ test('翻译服务：设置里未选用时状态中没有翻译服务，各段�
   r.setTranslator(null, null);
   assert.deepEqual(r.state().translator, { id: null, name: null, prompt: null });
   await r.toTranslating([line('Hello', 0)]);
-  assert.deepEqual([r.calls.length, r.state().shot.items.map(i => [i.status, i.fault, i.detail])], [0, [['failed', 'unselected', 'no translator is selected']]]);
+  assert.deepEqual([r.calls.length, r.state().shot.items], [0, [{ status: 'failed', original: 'Hello', fault: 'unselected', detail: 'no translator is selected' }]]);
   assert.deepEqual(r.logs.filter(l => l.startsWith('warn: cannot translate')), ['warn: cannot translate: no translator is selected']);
   await r.finish();
 });
@@ -600,7 +600,7 @@ test('译文页加载好时把现在的内容再发一次；面板上清空后�
   r.emit(OP, { op: 'wipe' });
   assert.equal(r.state().shot.phase, 'done');
   r.emit(OP, { op: 'clear' });
-  assert.deepEqual([r.state().shot, r.sheets().at(-1)?.blocks, r.visible], [{ phase: 'idle', fault: null, items: [], original: false }, [], false]);
+  assert.deepEqual([r.state().shot, r.sheets().at(-1)?.blocks, r.visible], [{ phase: 'idle', items: [], original: false }, [], false]);
   await r.finish();
 });
 
@@ -668,7 +668,7 @@ test('无法识别：该组模型未下载完整、运行库缺失时本次截�
   await settle();
   await missing.capture();
   await settle();
-  assert.deepEqual([missing.state().shot.phase, missing.state().shot.fault, missing.setups.length], ['failed', 'ocr', 0]);
+  assert.deepEqual([missing.state().shot.phase, faultOf(missing.state().shot), missing.setups.length], ['failed', 'ocr', 0]);
   assert.ok(missing.logs.includes('error: capture failed (ocr): the standard models are not downloaded'), missing.logs.join(' | '));
   await missing.finish();
 });
@@ -680,7 +680,7 @@ test('识别不了：运行库不在时状态里写着原因', async t => {
   assert.equal(r.state().engineFault, `${file} is missing`);
   await r.capture();
   await settle();
-  assert.deepEqual([r.state().shot.fault, r.setups.length], ['ocr', 0]);
+  assert.deepEqual([faultOf(r.state().shot), r.setups.length], ['ocr', 0]);
   assert.ok(r.logs.includes(`error: capture failed (ocr): ${file} is missing`));
   await r.finish();
 });
@@ -692,12 +692,12 @@ test('取图途中断开：本次截图失败(image)，之后回来的读回不�
   await r.capture();
   assert.deepEqual([r.state().shot.phase, r.xr.eyes.asks.length], ['grabbing', 2]);
   r.xr.disconnect();
-  assert.deepEqual([r.state().connected, r.state().shot.phase, r.state().shot.fault], [false, 'failed', 'image']);
+  assert.deepEqual([r.state().connected, r.state().shot.phase, faultOf(r.state().shot)], [false, 'failed', 'image']);
   r.xr.eyes.flush();
   await settle();
   r.xr.tracking = true;
   r.step(3);
-  assert.deepEqual([r.state().shot.fault, r.xr.eyes.asks.length, r.posts], ['image', 2, []]);
+  assert.deepEqual([faultOf(r.state().shot), r.xr.eyes.asks.length, r.posts], ['image', 2, []]);
   await r.finish();
 });
 
@@ -735,7 +735,7 @@ test('模型文件：删除期间的截图待删除完成后再识别，不重�
   await settle();
   assert.deepEqual([r.state().shot.phase, r.posts.map(m => m.kind)], ['reading', ['read', 'unload']]);
   r.answer({ kind: 'unloaded' });
-  await until('识别失败', () => r.state().shot.fault === 'ocr');
+  await until('识别失败', () => faultOf(r.state().shot) === 'ocr');
   assert.deepEqual([r.posts.length, fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name))], [2, false]);
   assert.ok(r.logs.includes('error: capture failed (ocr): the standard models are not downloaded'));
   await r.finish();
@@ -748,7 +748,7 @@ test('识别工作线程出错后：下一次截图改用新线程；识别超�
   r.answer({ kind: 'ready', version: '1.24.4' });
   r.down('out of memory');
   await settle();
-  assert.deepEqual([r.state().shot.fault, r.state().engineFault, r.setups.length], ['ocr', 'recognition thread stopped: out of memory', 1]);
+  assert.deepEqual([faultOf(r.state().shot), r.state().engineFault, r.setups.length], ['ocr', 'recognition thread stopped: out of memory', 1]);
   await r.toTranslating([]);
   assert.deepEqual([r.setups.length, r.pinned.length, r.state().shot.phase, r.state().engineFault], [2, 2, 'done', null]);
   assert.ok(r.logs.includes('warn: the recognition thread is replaced: recognition thread stopped: out of memory'));
@@ -756,7 +756,7 @@ test('识别工作线程出错后：下一次截图改用新线程；识别超�
   await r.toReading();
   r.wait(READ_MS);
   await settle();
-  assert.deepEqual([r.state().shot.fault, r.posts.slice(-2).map(m => m.kind)], ['ocr', ['cancel', 'close']]);
+  assert.deepEqual([faultOf(r.state().shot), r.posts.slice(-2).map(m => m.kind)], ['ocr', ['cancel', 'close']]);
   assert.ok(r.logs.includes(`error: capture failed (ocr): recognition did not finish in ${READ_MS} ms`));
   assert.ok(r.logs.includes(`warn: the recognition thread is replaced: recognition did not finish in ${READ_MS} ms`));
   r.down(null);
@@ -777,7 +777,7 @@ test('识别工作线程无法加载：运行库无法加载、加载完成之�
     r.down(null);
     await settle();
     for (let i = 0; i < 2; i++) {
-      assert.deepEqual([r.state().shot.phase, r.state().shot.fault, r.state().engineFault], ['failed', 'ocr', reason]);
+      assert.deepEqual([r.state().shot.phase, faultOf(r.state().shot), r.state().engineFault], ['failed', 'ocr', reason]);
       assert.equal(r.logs.findLast(l => l.includes('capture failed')), `error: capture failed (ocr): ${reason}`);
       await r.capture();
       await settle();

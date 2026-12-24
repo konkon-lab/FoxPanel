@@ -51,8 +51,8 @@ const CSS = `
 // 状态行文字：本次截图的进度或失败原因
 function statusOf(s: Shared | null): Text | string {
   if (!s) return T.waiting;
-  const { phase, fault, items } = s.shot;
-  if (phase === 'failed') return T[fault ?? 'image'];
+  if (s.shot.phase === 'failed') return T[s.shot.fault];
+  const { phase, items } = s.shot;
   if (!s.connected) return T.offline;
   if (phase === 'idle') return T.idle;
   if (phase === 'settling' || phase === 'grabbing') return T.grabbing;
@@ -127,16 +127,15 @@ export default {
         const counted = s?.shot.phase === 'translating' ? ` ${items.filter(i => i.status !== 'pending').length} / ${items.length}` : '';
         const shown = s?.shot.original ? ` · ${text(T.original)}` : '';
         status.textContent = `${text(line)}${counted}${shown}`;
-        const note = (item: Item): string => {
+        const note = (item: Exclude<Item, { status: 'done' }>): string => {
           if (item.status === 'skipped') return text(T.skipped);
           if (item.status === 'pending') return '…';
-          if (item.fault === 'long' || item.fault === 'unselected' || item.fault === 'stopped') return text(T[item.fault]);
           // detail 为翻译服务返回的错误信息，原样填入
-          return text(T.error).replace('{detail}', () => item.detail ?? '');
+          return text(T[item.fault]).replace('{detail}', () => item.detail);
         };
         list.replaceChildren(...items.map(item => {
           const row = div('st-item');
-          row.append(div('st-original', item.original), item.status === 'done' ? div('st-result', item.translated ?? '') : div('st-note', note(item)));
+          row.append(div('st-original', item.original), item.status === 'done' ? div('st-result', item.translated) : div('st-note', note(item)));
           return row;
         }));
       });

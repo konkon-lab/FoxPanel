@@ -321,10 +321,11 @@ test('频道：面板操作、提示词改动、译文页回执，格式不合�
 test('状态：合格的原样使用，任一项格式不合格时整份不予采用', () => {
   const state: Shared = {
     connected: true,
-    shot: { phase: 'translating', fault: null, items: [
-      { original: 'Hello', translated: '你好', status: 'done', fault: null, detail: null },
-      { original: '123', translated: null, status: 'skipped', fault: null, detail: null },
-      { original: 'World', translated: null, status: 'failed', fault: 'error', detail: 'x did not answer in 12s' },
+    shot: { phase: 'translating', items: [
+      { status: 'done', original: 'Hello', translated: '你好' },
+      { status: 'skipped', original: '123' },
+      { status: 'failed', original: 'World', fault: 'error', detail: 'x did not answer in 12s' },
+      { status: 'pending', original: 'Bye' },
     ], original: true },
     reader: 'standard',
     library: { packs: [{ pack: 'standard', total: 10, have: 4, ready: false, removable: true }], downloading: 'standard', downloadFault: { kind: 'disk', free: 1, need: 2 } },
@@ -335,10 +336,17 @@ test('状态：合格的原样使用，任一项格式不合格时整份不予�
   assert.deepEqual(readState(state), state);
   const idle: Shared = { ...state, shot: IDLE_SHOT, library: { packs: [], downloading: null, downloadFault: null }, engineFault: 'x', translator: { id: null, name: null, prompt: null } };
   assert.deepEqual(readState(idle), idle);
-  const item = state.shot.items[0];
+  const broken: Shared = { ...state, shot: { ...state.shot, phase: 'failed', fault: 'show' } };
+  assert.deepEqual(readState(broken), broken);
+  const [done, , failed] = state.shot.items;
+  const items = (...list: unknown[]): unknown => ({ ...state, shot: { ...state.shot, items: list } });
   for (const bad of [null, {}, { ...state, connected: 1 }, { ...state, reader: 'latin' }, { ...state, library: { ...state.library, downloading: 'latin' } }, { ...state, prompt: null }, { ...state, promptIsDefault: 0 },
-    { ...state, shot: { ...state.shot, phase: 'paused' } }, { ...state, shot: { ...state.shot, original: 'yes' } }, { ...state, shot: { ...state.shot, fault: 'gpu' } }, { ...state, shot: { ...state.shot, items: [{ ...item, status: 'ok' }] } },
-    { ...state, shot: { ...state.shot, items: [{ ...item, translated: 5 }] } }, { ...state, library: null }, { ...state, translator: { id: 5, name: null, prompt: null } },
+    { ...state, shot: { ...state.shot, phase: 'paused' } }, { ...state, shot: { ...state.shot, original: 'yes' } },
+    // 失败的截图必须有认识的原因；译出的段落必须有译文，失败的段落必须有认识的原因和说明
+    { ...state, shot: { ...state.shot, phase: 'failed' } }, { ...state, shot: { ...state.shot, phase: 'failed', fault: 'gpu' } },
+    items({ ...done, status: 'ok' }), items({ ...done, original: 5 }), items({ ...done, translated: null }), items(done, null),
+    items({ ...failed, fault: null }), items({ ...failed, fault: 'gpu' }), items({ ...failed, detail: null }),
+    { ...state, library: null }, { ...state, translator: { id: 5, name: null, prompt: null } },
     { ...state, translator: { id: 'x', name: null, prompt: 'yes' } }, { ...state, engineFault: 5 }]) {
     assert.equal(readState(bad), null, JSON.stringify(bad));
   }

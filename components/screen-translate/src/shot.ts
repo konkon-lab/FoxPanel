@@ -58,7 +58,7 @@ interface Segment {
 const BUSY: readonly ShotPhase[] = ['settling', 'grabbing', 'reading', 'translating'];
 const LAID: readonly ShotPhase[] = ['grabbing', 'reading', 'translating', 'done'];   // 译文的位置已由所取的图像确定
 const cut = (text: string): string => [...text].slice(0, MAX_CHARS).join('');
-const failed = (original: string, fault: ItemFault, detail: string): Item => ({ original, translated: null, status: 'failed', fault, detail });
+const failed = (original: string, fault: ItemFault, detail: string): Item => ({ status: 'failed', original, fault, detail });
 
 export class Shot {
   private readonly deps: ShotDeps;
@@ -237,20 +237,20 @@ export class Shot {
       return;
     }
     try {
-      const { segments } = this;
+      const segments = this.segments.map(({ text }) => ({ text, original: cut(text) }));
       this.deps.log(`read ${segments.length} segments, translating to ${target}`);
-      this.current = { ...this.current, phase: segments.length ? 'translating' : 'done', items: segments.map(s => ({ original: cut(s.text), translated: null, status: 'pending', fault: null, detail: null })) };
+      this.current = { ...this.current, phase: segments.length ? 'translating' : 'done', items: segments.map(({ original }) => ({ status: 'pending', original })) };
       this.draw();
       this.deps.busy(null);
       this.deps.publish();
       let streak = 0;                    // 翻译服务连续出错的段数
       let gaveUp: string | null = null;  // 停止提交翻译服务时为最后一段的错误；仍在提交时为 null
-      for (const [i, segment] of segments.entries()) {
-        const item = await this.translated(segment.text, target, gaveUp);
+      for (const [i, { text, original }] of segments.entries()) {
+        const item = await this.translated(text, original, target, gaveUp);
         if (epoch !== this.epoch) return;
         if (item.status === 'done') streak = 0;
-        else if (item.fault === 'error' && gaveUp === null && ++streak === FAIL_STREAK) {
-          gaveUp = item.detail ?? 'translation failed';
+        else if (item.status === 'failed' && item.fault === 'error' && gaveUp === null && ++streak === FAIL_STREAK) {
+          gaveUp = item.detail;
           const left = segments.length - i - 1;
           if (left) this.deps.log(`${FAIL_STREAK} segments in a row failed, the other ${left} are not sent to the translator`, 'warn');
         }
@@ -278,10 +278,10 @@ export class Shot {
     });
   }
 
-  // 段落的结果：无需翻译、过长、无法翻译的不提交翻译服务；gaveUp 非 null 时同样不提交，以该原因记为翻译失败
-  private async translated(text: string, target: string, gaveUp: string | null): Promise<Item> {
-    const original = cut(text);
-    if (skipOf(text, target)) return { original, translated: null, status: 'skipped', fault: null, detail: null };
+  // 段落的结果：text 为要翻译的原文，original 为写进状态的原文。无需翻译、过长、无法翻译的不提交翻译服务；
+  // gaveUp 非 null 时同样不提交，以该原因记为翻译失败
+  private async translated(text: string, original: string, target: string, gaveUp: string | null): Promise<Item> {
+    if (skipOf(text, target)) return { status: 'skipped', original };
     const chars = [...text].length;
     if (chars > MAX_CHARS) return failed(original, 'long', `${chars} chars, at most ${MAX_CHARS} per segment`);
     if (gaveUp !== null) return failed(original, 'error', gaveUp);
@@ -299,7 +299,7 @@ export class Shot {
         // 本次截图已作废：其余部分不再提交
         if (epoch !== this.epoch) break;
       }
-      return { original, translated: joined(done, target), status: 'done', fault: null, detail: null };
+      return { status: 'done', original, translated: joined(done, target) };
     } catch (e) {
       this.deps.log(`translation failed: ${errorText(e)}`, 'warn');
       return failed(original, 'error', errorText(e));
@@ -312,7 +312,7 @@ export class Shot {
     const blocks = this.segments.flatMap((segment, i): Block[] => {
       const item = this.current.items[i];
       if (!segment.spot || !item || (item.status !== 'pending' && item.status !== 'done')) return [];
-      const text = this.current.original && item.status === 'done' ? item.original : item.translated;
+      const text = item.status === 'pending' ? null : this.current.original ? item.original : item.translated;
       return [{ ...segment.spot, text, align: segment.align, bg: segment.bg, fg: segment.fg }];
     });
     this.deps.sheet.draw(blocks);

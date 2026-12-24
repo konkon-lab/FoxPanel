@@ -12,8 +12,14 @@ import { frameRect, type EyeView, type Rect } from '../components/screen-transla
 import type { GestureEvent } from '../components/screen-translate/src/gesture.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, Session } from '../components/screen-translate/src/session.ts';
 import { readSettings, type Framing } from '../components/screen-translate/src/settings.ts';
+import type { ShotFault, ShotState } from '../components/screen-translate/src/state.ts';
 
 export type Side = XrHand;
+
+// 本次截图失败的原因；没有失败时为 null
+export const faultOf = (shot: ShotState): ShotFault | null => (shot.phase === 'failed' ? shot.fault : null);
+// 本次截图各段的译文；没有译文的为 null
+export const translationsOf = (shot: ShotState): (string | null)[] => shot.items.map(i => (i.status === 'done' ? i.translated : null));
 
 export const near = (a: readonly number[], b: readonly number[], eps = 1e-9): void => {
   assert.equal(a.length, b.length);

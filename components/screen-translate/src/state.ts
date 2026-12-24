@@ -22,23 +22,19 @@ export const ITEM_STATUSES: readonly ItemStatus[] = ['pending', 'done', 'skipped
 export type ItemFault = 'long' | 'unselected' | 'stopped' | 'error';
 export const ITEM_FAULTS: readonly ItemFault[] = ['long', 'unselected', 'stopped', 'error'];
 
-// 识别出的一段
-export interface Item {
-  original: string;            // 原文；太长的只留开头
-  translated: string | null;   // 译文；status 不是 done 时为 null
-  status: ItemStatus;
-  fault: ItemFault | null;     // status 不是 failed 时为 null
-  detail: string | null;       // 翻译失败原因的英文说明(与日志记录一致)；无时为 null
-}
+// 识别出的一段：original 为原文，太长的只留开头；translated 为译文；detail 为翻译失败原因的英文说明(与日志记录一致)
+export type Item =
+  | { status: 'pending'; original: string }
+  | { status: 'done'; original: string; translated: string }
+  | { status: 'skipped'; original: string }
+  | { status: 'failed'; original: string; fault: ItemFault; detail: string };
 
-export interface ShotState {
-  phase: ShotPhase;
-  fault: ShotFault | null;     // phase 不是 failed 时为 null
-  items: Item[];               // 这次截图的各段，自上而下
-  original: boolean;           // 译文页上画的是原文(用扳机切换的)
-}
+export type ShotState = {
+  items: Item[];       // 这次截图的各段，自上而下
+  original: boolean;   // 译文页上画的是原文(用扳机切换的)
+} & ({ phase: Exclude<ShotPhase, 'failed'> } | { phase: 'failed'; fault: ShotFault });
 
-export const IDLE_SHOT: ShotState = { phase: 'idle', fault: null, items: [], original: false };
+export const IDLE_SHOT: ShotState = { phase: 'idle', items: [], original: false };
 
 // 所选的翻译服务：id 是它的组件 id，name 是它的名字(组件列表里没有时为 null)；未选用时都为 null。
 // prompt：是否使用提示词；未选用或它未运行时为 null
@@ -67,19 +63,23 @@ function readItem(v: unknown): Item | null {
   if (!isObject(v)) return null;
   const { original, translated, detail } = v;
   const status = among(ITEM_STATUSES, v['status']);
-  const fault = v['fault'] === null ? null : among(ITEM_FAULTS, v['fault']);
-  if (typeof original !== 'string' || !textOrNull(translated) || !textOrNull(detail) || status === undefined || fault === undefined) return null;
-  return { original, translated, status, fault, detail };
+  if (typeof original !== 'string' || status === undefined) return null;
+  if (status === 'done') return typeof translated === 'string' ? { status, original, translated } : null;
+  if (status !== 'failed') return { status, original };
+  const fault = among(ITEM_FAULTS, v['fault']);
+  return fault !== undefined && typeof detail === 'string' ? { status, original, fault, detail } : null;
 }
 
 export function readShot(v: unknown): ShotState | null {
   if (!isObject(v) || !Array.isArray(v['items'])) return null;
   const phase = among(SHOT_PHASES, v['phase']);
-  const fault = v['fault'] === null ? null : among(SHOT_FAULTS, v['fault']);
-  const items = v['items'].map(readItem);
+  const read = v['items'].map(readItem);
+  const items = read.filter(i => i !== null);
   const { original } = v;
-  if (phase === undefined || fault === undefined || items.includes(null) || typeof original !== 'boolean') return null;
-  return { phase, fault, items: items.filter(i => i !== null), original };
+  if (phase === undefined || items.length < read.length || typeof original !== 'boolean') return null;
+  if (phase !== 'failed') return { phase, items, original };
+  const fault = among(SHOT_FAULTS, v['fault']);
+  return fault === undefined ? null : { phase, fault, items, original };
 }
 
 function readTranslator(v: unknown): TranslatorInfo | null {

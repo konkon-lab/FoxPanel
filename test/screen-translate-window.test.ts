@@ -10,7 +10,7 @@ import { MODELS, OP, PROMPT } from '../components/screen-translate/src/channels.
 import { PACKS } from '../components/screen-translate/src/ocr-models.ts';
 import panel from '../components/screen-translate/src/panel.ts';
 import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
-import { IDLE_SHOT, type Item, type Shared, type ShotState } from '../components/screen-translate/src/state.ts';
+import { IDLE_SHOT, type Item, type Shared, type ShotFault, type ShotPhase } from '../components/screen-translate/src/state.ts';
 import { parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import { APP } from './screen-translate-helpers.ts';
@@ -142,8 +142,9 @@ function mountPanel(locale: Locale = 'zh-Hans') {
   return p;
 }
 
-const shot = (phase: ShotState['phase'], items: Item[] = [], fault: ShotState['fault'] = null): Shared => ({ ...STATE_OK, shot: { phase, fault, items, original: false } });
-const item = (original: string, status: Item['status'], more: Partial<Item> = {}): Item => ({ original, translated: null, status, fault: null, detail: null, ...more });
+const shot = (phase: Exclude<ShotPhase, 'failed'>, items: Item[] = []): Shared => ({ ...STATE_OK, shot: { phase, items, original: false } });
+const failed = (fault: ShotFault, items: Item[] = []): Shared => ({ ...STATE_OK, shot: { phase: 'failed', fault, items, original: false } });
+const HELLO: Item = { status: 'done', original: 'Hello', translated: '你好' };
 
 test('面板：读本组件的状态，没收到过时等组件响应；状态行显示本次截图的进度，失败时显示原因', async () => {
   const p = mountPanel();
@@ -158,18 +159,20 @@ test('面板：读本组件的状态，没收到过时等组件响应；状态�
   assert.equal(await says(shot('settling')), '正在截图');
   assert.equal(await says(shot('grabbing')), '正在截图');
   assert.equal(await says(shot('reading')), '正在识别文字');
-  assert.equal(await says(shot('translating', [item('a', 'done', { translated: '甲' }), item('1', 'skipped'), item('b', 'pending')])), '正在翻译 2 / 3');
-  assert.equal(await says(shot('done', [item('a', 'done', { translated: '甲' })])), '翻译完成');
-  const done = shot('done', [item('a', 'done', { translated: '甲' })]);
+  assert.equal(await says(shot('translating', [HELLO, { status: 'skipped', original: '1' }, { status: 'pending', original: 'b' }])), '正在翻译 2 / 3');
+  const done = shot('done', [HELLO]);
+  assert.equal(await says(done), '翻译完成');
   assert.equal(await says({ ...done, shot: { ...done.shot, original: true } }), '翻译完成 · 当前显示原文');
   assert.equal(await says(shot('done')), '未识别到文字');
   // 主进程部分重载期间(状态清空)：保留上一份
   p.push(null);
   await nextTick();
   assert.equal(p.status(), '未识别到文字');
-  assert.equal(await says(shot('failed', [], 'view')), '截图范围不在视野内');
-  assert.equal(await says(shot('failed', [], 'image')), '未取得画面，请稍后重试');
-  assert.equal(await says(shot('failed', [], 'ocr')), '文字识别失败。请确认模型已下载；已开启「显卡加速」时可关闭后重试。原因见运行日志');
+  assert.equal(await says(failed('view')), '截图范围不在视野内');
+  assert.equal(await says(failed('image')), '未取得画面，请稍后重试');
+  assert.equal(await says(failed('show', [HELLO])), '无法显示结果，请重新截图');
+  assert.deepEqual(p.rows(), [['st-original: Hello', 'st-result: 你好']]);
+  assert.equal(await says(failed('ocr')), '文字识别失败。请确认模型已下载；已开启「显卡加速」时可关闭后重试。原因见运行日志');
   // 未通过校验的状态不予采用
   assert.equal(await says({ ...STATE_OK, reader: 'latin' } as unknown as Shared), '文字识别失败。请确认模型已下载；已开启「显卡加速」时可关闭后重试。原因见运行日志');
   p.look.locale = 'en';
@@ -180,13 +183,13 @@ test('面板：读本组件的状态，没收到过时等组件响应；状态�
 test('面板：每段一条，显示原文和译文；无需翻译、待翻译、翻译失败的段落在译文位置显示说明', async () => {
   const p = mountPanel();
   p.push(shot('done', [
-    item('Hello', 'done', { translated: '你好' }),
-    item('12:30', 'skipped'),
-    item('World', 'pending'),
-    item('Long…', 'failed', { fault: 'long', detail: '600 chars, at most 500 per segment' }),
-    item('Bye', 'failed', { fault: 'unselected', detail: 'no translator is selected' }),
-    item('Hi', 'failed', { fault: 'stopped', detail: 'x.mt is not running' }),
-    item('Oops', 'failed', { fault: 'error', detail: 'x.mt did not answer in 12s' }),
+    HELLO,
+    { status: 'skipped', original: '12:30' },
+    { status: 'pending', original: 'World' },
+    { status: 'failed', original: 'Long…', fault: 'long', detail: '600 chars, at most 500 per segment' },
+    { status: 'failed', original: 'Bye', fault: 'unselected', detail: 'no translator is selected' },
+    { status: 'failed', original: 'Hi', fault: 'stopped', detail: 'x.mt is not running' },
+    { status: 'failed', original: 'Oops', fault: 'error', detail: 'x.mt did not answer in 12s' },
   ]));
   await nextTick();
   assert.deepEqual(p.rows(), [
