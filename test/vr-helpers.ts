@@ -56,8 +56,7 @@ export class Page implements PanelFeed {
   state: PanelPageState = 'ready';
   readonly events: string[] = [];     // 指点事件，如 'move 700,350 held'
   readonly inputs: PanelInput[] = [];
-  readonly paints: boolean[] = [];    // 各次 setPainting 给的值
-  painting = true;                    // 已打开的页面处于绘制状态
+  painting = true;                    // 最近一次 setPainting 给的值；已打开的页面处于绘制状态
   closed = false;
   private readonly sink: (f: PanelFrame) => void;
   private watcher: ((state: PanelPageState, detail?: string) => void) | null = null;
@@ -88,7 +87,6 @@ export class Page implements PanelFeed {
   }
 
   setPainting(on: boolean): void {
-    this.paints.push(on);
     this.painting = on;
   }
 
@@ -319,7 +317,6 @@ export class Rig {
   readonly stored: unknown[] = [];       // 存进组件数据的布局，按次序
   list: PanelInfo[];
   changed = 0;                           // 连接状态变化的通知次数
-  hz = 100;
   head: Mat34 = HEAD;
   pageSize: Record<string, [number, number]> = {};   // 面板 id → 它的页面报的纹理像素；没写的照面板目录
   prepare: (vr: FakeVr) => void = () => {};   // 每次连接时对新的 FakeVr 多做的设置
@@ -340,7 +337,7 @@ export class Rig {
     this.list = options.list ?? [KB, CLOCK];
     this.bench.backend.setup = vr => {
       this.since = this.calls.length;
-      vr.hz = this.hz;
+      vr.hz = 100;
       vr.setPose(0, this.head);
       for (const side of ['left', 'right'] as const) {
         vr.setRole(ROLE[side], DEVICE[side]);
