@@ -12,7 +12,7 @@ import { mount, SHEET_ENTRY, SHEET_KEY } from '../components/screen-translate/sr
 import { MARK_IMAGES } from '../components/screen-translate/src/marks.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
 import { IDLE_MS, READ_MS } from '../components/screen-translate/src/ocr-desk.ts';
-import { PACKS, packsOf, READERS, RTL_PACKS, type Pack } from '../components/screen-translate/src/ocr-models.ts';
+import { PACKS, packsOf, READERS, type Pack } from '../components/screen-translate/src/ocr-models.ts';
 import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
 import { MERGES } from '../components/screen-translate/src/paragraphs.ts';
 import { DEFAULT_PROMPT, PROMPT_KEY } from '../components/screen-translate/src/prompt.ts';
@@ -604,7 +604,7 @@ test('译文页加载好时把现在的内容再发一次；面板上清空后�
 });
 
 test('识别从右往左书写文字的模型组：交给工作线程的模型组标记 rtl', async t => {
-  assert.deepEqual([...RTL_PACKS], ['arabic']);
+  assert.deepEqual(PACKS.filter(pack => READERS[pack].rtl), ['arabic']);
   const r = rig(t, { pack: 'arabic', config: { merge: 'none', reader: 'arabic' } });
   await settle();
   await r.toReading();

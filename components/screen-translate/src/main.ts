@@ -20,7 +20,7 @@ import { grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
 import type { Link } from './ocr-client.ts';
 import { Desk } from './ocr-desk.ts';
-import { DICTS, MODELS_FOLDER, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
+import { DICTS, MODELS_FOLDER, packsOf, READERS, RUNTIME, type Pack } from './ocr-models.ts';
 import type { Setup } from './ocr-protocol.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_KEY, readPrompt } from './prompt.ts';
 import { sampleName, SAMPLES_FOLDER, saveSample, type Sample } from './sample.ts';
@@ -109,7 +109,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       return (options.worker ?? (setup => workerLink(path.join(dir, 'worker.js'), setup)))({
         koffi: (options.koffi ?? (() => import.meta.resolve('koffi')))(),
         dll: runtime,
-        reader: { det: fileAt(modelDir, files.det), rec: fileAt(modelDir, files.rec), dict: path.join(ctx.appDir, ...DICTS, files.dict), rtl: RTL_PACKS.includes(settings.reader) },
+        reader: { det: fileAt(modelDir, files.det), rec: fileAt(modelDir, files.rec), dict: path.join(ctx.appDir, ...DICTS, files.dict), rtl: files.rtl },
         enhance: settings.enhance,
         threads: settings.threads,
         gpu: settings.gpu,
