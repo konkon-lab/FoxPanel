@@ -3,9 +3,8 @@
 import type { WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { defineAll } from '../../_shared/window/i18n.ts';
 import { addSections } from '../../_shared/window/sections.ts';
-import { parseSogouResult, SOGOU_DONE } from './channels.ts';
-import { messages, t } from './i18n.ts';
-import { connect, sogou } from './state.ts';
+import { messages } from './i18n.ts';
+import { connect } from './state.ts';
 import LangSection from './LangSection.vue';
 
 export default {
@@ -13,12 +12,6 @@ export default {
   apply(ctx: WindowContext) {
     defineAll(ctx, ...messages);
     connect(ctx);
-    ctx.effect(() => ctx.bus.on(SOGOU_DONE, v => {
-      const r = parseSogouResult(v);
-      if (!r) return;
-      sogou.importing = false;
-      sogou.message = r.ok ? t('ime.sogouDone', { n: r.count.toLocaleString() }) : r.error;
-    }));
     // 运行日志(-100)之后、组件自己的配置之前
     addSections(ctx, { component: LangSection, order: -50 });
   },

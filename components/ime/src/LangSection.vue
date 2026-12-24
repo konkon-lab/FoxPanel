@@ -5,7 +5,7 @@ import { computed } from 'vue';
 import { NButton, NSelect } from 'naive-ui';
 import { locale, textOf } from '@konkon-lab/foxpanel-window';
 import { MODE, SOGOU } from './channels.ts';
-import { info, send, sogou } from './state.ts';
+import { importing, info, send } from './state.ts';
 import { t } from './i18n.ts';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
@@ -16,16 +16,11 @@ const lang = computed(() => info.langs.find(l => l.id === props.id) ?? null);
 const modes = computed(() => (lang.value?.modes ?? []).map(m => ({ value: m.id, label: textOf(m.label, locale.value) })));
 const modeId = computed(() => info.modes[props.id] ?? lang.value?.modes[0]?.id ?? '');
 const shown = computed(() => modes.value.length > 1 || lang.value?.pinyin === true);
-const sogouDesc = computed(() => sogou.message || (info.sogouWords ? t('ime.sogouDone', { n: info.sogouWords.toLocaleString() }) : t('ime.sogouDesc')));
+const sogouDesc = computed(() => info.sogou.error ?? (info.sogou.words ? t('ime.sogouDone', { n: info.sogou.words.toLocaleString() }) : t('ime.sogouDesc')));
 
 function setMode(mode: string): void {
   info.modes = { ...info.modes, [props.id]: mode };
   send(MODE, { id: props.id, mode });
-}
-function importSogou(): void {
-  sogou.importing = true;
-  sogou.message = '';
-  send(SOGOU);
 }
 </script>
 
@@ -35,7 +30,7 @@ function importSogou(): void {
       <n-select class="sel" :value="modeId" :options="modes" :aria-label="t('ime.mode')" @update:value="setMode" />
     </detail-row>
     <detail-row v-if="lang?.pinyin" :title="t('ime.sogou')" :desc="sogouDesc" inset>
-      <n-button :loading="sogou.importing" @click="importSogou">{{ t('ime.sogouImport') }}</n-button>
+      <n-button :loading="importing" @click="send(SOGOU)">{{ t('ime.sogouImport') }}</n-button>
     </detail-row>
   </detail-section>
 </template>

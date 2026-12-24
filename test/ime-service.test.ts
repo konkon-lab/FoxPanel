@@ -153,7 +153,6 @@ class Rig {
     this.kb = new KeyboardService({
       settings: () => this.settings,
       save: patch => { this.settings = normalizeKeyboard(patch, this.settings); },
-      sogouImported: () => undefined,
       output: (payload, live) => { this.sent.push({ payload, live }); },
       hasLive: () => this.live,
       hasTyping: () => false,

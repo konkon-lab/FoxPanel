@@ -7,7 +7,7 @@ import type {
   AppInfo, Caller, DictationCalls, DictationState, KeyboardCalls, KeyboardEngineCalls, KeyboardEngineState, KeyboardState, Manifest, OutputCalls, OutputState,
   Served, TranslationCalls, TranslationState,
 } from '@konkon-lab/foxpanel-sdk';
-import { MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
+import { MODE, parseLangsInfo, SOGOU, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
 import { parseManifest, providesOf } from '../src/shared/manifest.ts';
 import { appInfo, loadMain, type LoadedComponent } from './component-context.ts';
@@ -275,7 +275,7 @@ test('输入法组件：启动时把内置方案的补丁和日文词典表写�
   assert.equal(h.schemaList, schemaList());
   assert.deepEqual(h.servedNames, ['keyboard']);
   assert.deepEqual([h.states.length, h.last.status, h.last.packs, h.last.uiLang], [2, 'ready', [], 'zh-Hans']);
-  assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogouWords: 0 }]);
+  assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogou: { words: 0, importing: false, error: null } }]);
 });
 
 test('输入法组件：rime 无法启动时，用 rime 的语言先为部署中、再为无法使用', async t => {
@@ -346,7 +346,7 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
       { id: 'test.own', pinyin: false, modes: [{ id: 'default', label: 'test.own' }] },
     ],
     modes: {},
-    sogouWords: 0,
+    sogou: { words: 0, importing: false, error: null },
   }]);
 
   // 界面语言、发送目标、语音输入变了，语言没变：发布新状态，不重新通知主窗口
@@ -645,7 +645,7 @@ test('输入法组件：读取已保存的设置和搜狗词条数，加载时�
   await settle();
   assert.equal(h.last.lang, 'test.ja');
   assert.deepEqual([h.last.settings.autoSend, h.last.settings.showTyping], [true, true]);
-  assert.deepEqual(h.langsSent.map(x => [x.modes, x.sogouWords]), [[{ 'test.en': 'letter' }, 12]]);
+  assert.deepEqual(h.langsSent.map(x => [x.modes, x.sogou]), [[{ 'test.en': 'letter' }, { words: 12, importing: false, error: null }]]);
 
   await h.emit(MODE, { id: 'test.ja', mode: 'hiragana' });
   assert.equal(h.last.mode.id, 'hiragana');
@@ -661,8 +661,14 @@ test('输入法组件：读取已保存的设置和搜狗词条数，加载时�
   assert.equal(h.langsSent.length, told);
   assert.equal(h.last.mode.id, 'hiragana');
 
+  // 导入开始和结束时各发布一次，条数不变；进行中再次请求的不处理
+  void h.emit(SOGOU);
   await h.emit(SOGOU);
-  assert.deepEqual(h.sent.at(-1), { channel: SOGOU_DONE, data: { ok: false, error: '输入法尚未就绪' } });
+  const failed = { words: 12, importing: false, error: '输入法尚未就绪' };
+  assert.deepEqual(h.langsSent.slice(told).map(x => x.sogou), [{ words: 12, importing: true, error: null }, failed]);
+  // 结束后能再次导入，失败的原因在开始时清除
+  await h.emit(SOGOU);
+  assert.deepEqual(h.langsSent.slice(told + 2).map(x => x.sogou), [{ words: 12, importing: true, error: null }, failed]);
 });
 
 test('输入法组件：前序操作未完成时连续修改两种语言的模式，两项均被保存', async t => {

@@ -7,7 +7,6 @@
 import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineUpdate, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
-import type { SogouImport } from './channels.ts';
 import type { ImePort } from './client.ts';
 import { hasEmoji } from './emoji.ts';
 import type { EngineHost, InputEngine } from './engine.ts';
@@ -25,9 +24,11 @@ import { TextBuffer } from './text.ts';
 // Tab 键插入的文字
 const TAB = '    ';
 
+// 导入搜狗词库的结果：count 是导入的词条数，error 是给用户看的原因
+type SogouImport = { ok: true; count: number } | { ok: false; error: string };
+
 export interface KeyboardDeps extends Omit<OutboxDeps, 'text'> {
   save(patch: Partial<KeyboardSettings>): void;
-  sogouImported(count: number): void;             // 搜狗词库导入完成，count = 条数
   clearOutputs(): void;                           // 清除各发送目标显示的内容
   setOutput(id: string, on: boolean): void;       // 启用或停用一个组件；仅以 outputs() 中的 id 调用
   outputs(): KeyboardState['outputs'];            // 装着的发送目标
@@ -387,7 +388,6 @@ export class KeyboardService {
         if (this.active === this.rime) await this.rime.discard();
         const count = await importSogouDict(src, this.deps.rimePaths.staging, file => this.rime.importDict(PINYIN_SCHEMA, file));
         if (count < 0) return { ok: false, error: 'rime 导入失败' };
-        this.deps.sogouImported(count);
         this.deps.log(`imported ${count} words from sogou (${src})`);
         return { ok: true, count };
       } catch (e) {

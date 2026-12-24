@@ -14,19 +14,20 @@ function services(first: unknown = null) {
   return { value, sent, ctx: { state: { value }, bus } };
 }
 
-test('组件状态的收窄：连接之前、未收到合格的状态时为 null；收窄失败、值为 null(主进程部分重载)时保留上一份', () => {
+test('组件状态的收窄：连接之前、未收到合格的状态时为 null；收窄失败、值为 null(主进程部分重载)时 local 保留上一份，current 为 null', () => {
   const { value, ctx } = services({ n: 0 });
   const main = ownMain(read);
-  assert.equal(main.local.value, null);
+  const both = (): unknown[] => [main.local.value, main.current.value];
+  assert.deepEqual(both(), [null, null]);
   value.value = 'broken';
   main.connect(ctx);
-  assert.equal(main.local.value, null);
+  assert.deepEqual(both(), [null, null]);
   value.value = { n: 1 };
-  assert.deepEqual(main.local.value, { n: 1 });
+  assert.deepEqual(both(), [{ n: 1 }, { n: 1 }]);
   value.value = null;
-  assert.deepEqual(main.local.value, { n: 1 });
+  assert.deepEqual(both(), [{ n: 1 }, null]);
   value.value = 'broken';
-  assert.deepEqual(main.local.value, { n: 1 });
+  assert.deepEqual(both(), [{ n: 1 }, null]);
   // 其间没有读取：到来时即记录
   value.value = { n: 5 };
   value.value = null;

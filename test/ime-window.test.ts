@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, shallowRef, type Component } from 'vue';
 import { loadWindow } from './component-context.ts';
-import { byTag, fire, flush, mount, type FakeNode } from './fake-nodes.ts';
+import { byTag, fire, flush, mount, textOf, type FakeNode } from './fake-nodes.ts';
 import './window-a-stub.ts';
-import { MODE, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
+import { MODE, SOGOU, type LangsInfo } from '../components/ime/src/channels.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上
 const control = (tag: string) => defineComponent({
@@ -27,25 +27,18 @@ const INFO: LangsInfo = {
     { id: 'x.ko', pinyin: false, modes: [{ id: 'default', label: '韩文' }] },
   ],
   modes: { 'x.zh': 'simplified' },
-  sogouWords: 0,
+  sogou: { words: 0, importing: false, error: null },
 };
 
-test('输入法组件的主窗口部分：依据发布的语言信息显示；选择模式后立即更新，随后以发布的一份为准；状态为 null 或格式不对时保留上一份', async t => {
+test('输入法组件的主窗口部分：依据发布的语言信息显示；选择模式后立即更新，随后以发布的一份为准；状态为 null 或格式不对时保留上一份；导入按钮在主进程部分退出时复位', async t => {
   const value = shallowRef<unknown>(INFO);
   const sent: [string, unknown][] = [];
-  const handlers = new Map<string, (data: unknown) => void>();
   const sections: Component[] = [];
   const { default: ime } = await import('../components/ime/src/window.ts');
   await loadWindow(t, ime, {
     i18n: { define: () => undefined },
     state: { value },
-    bus: {
-      send: (channel, data) => { sent.push([channel, data]); },
-      on: (channel, fn) => {
-        handlers.set(channel, fn);
-        return () => undefined;
-      },
-    },
+    bus: { send: (channel, data) => { sent.push([channel, data]); }, on: () => () => undefined },
     window: {
       add: (_table, entry) => {
         sections.push(entry.component as Component);
@@ -73,16 +66,24 @@ test('输入法组件的主窗口部分：依据发布的语言信息显示；�
     await flush();
     assert.equal(mode(), 'traditional');
   }
-  value.value = { ...INFO, sogouWords: 12 };
+  value.value = INFO;
   await flush();
   assert.equal(mode(), 'simplified');
 
-  // 导入搜狗词库：收到结果之前按钮显示进行中
+  // 导入搜狗词库：按钮和说明依据发布的导入情况显示
+  const publish = async (sogou: Partial<LangsInfo['sogou']> | null): Promise<[unknown, string | undefined]> => {
+    value.value = sogou && { ...INFO, sogou: { ...INFO.sogou, ...sogou } };
+    await flush();
+    return [button().props['loading'], byTag(root, 'p').map(textOf).at(-1)];
+  };
   fire(button(), 'onClick');
-  await flush();
-  assert.equal(button().props['loading'], true);
   assert.deepEqual(sent.at(-1), [SOGOU, undefined]);
-  handlers.get(SOGOU_DONE)?.({ ok: false, error: '未找到搜狗用户词库' });
-  await flush();
-  assert.equal(button().props['loading'], false);
+  assert.deepEqual(await publish({ importing: true }), [true, 'ime.sogouDesc']);
+  assert.deepEqual(await publish({ error: '未找到搜狗用户词库' }), [false, '未找到搜狗用户词库']);
+  assert.deepEqual(await publish({ words: 12 }), [false, 'ime.sogouDone']);
+
+  // 导入期间主进程部分退出(状态为 null)、重新加载：按钮复位，说明保留
+  assert.deepEqual(await publish({ words: 12, importing: true }), [true, 'ime.sogouDone']);
+  assert.deepEqual(await publish(null), [false, 'ime.sogouDone']);
+  assert.deepEqual(await publish({ words: 12 }), [false, 'ime.sogouDone']);
 });

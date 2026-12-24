@@ -10,10 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppInfo, KeyboardSettings, MainContext, OutputState } from '@konkon-lab/foxpanel-sdk';
-import { isObject } from '../../_shared/util.ts';
+import { errorText, isObject } from '../../_shared/util.ts';
 import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
-import { MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
+import { MODE, SOGOU, type LangsInfo, type SogouState } from './channels.ts';
 import { ImeClient } from './client.ts';
 import { readEngineState } from './external.ts';
 import { isProviderOf, PINYIN_SCHEMA, requiredOf, type LayoutOffer } from './imepack.ts';
@@ -54,7 +54,7 @@ export default {
     // 键盘设置和搜狗词条数：存在本组件的数据里
     let settings: KeyboardSettings = normalizeKeyboard(await ctx.storage.get(SETTINGS));
     const storedWords = await ctx.storage.get(SOGOU_WORDS);
-    let sogouWords = typeof storedWords === 'number' && Number.isFinite(storedWords) ? storedWords : 0;
+    let sogou: SogouState = { words: typeof storedWords === 'number' && Number.isFinite(storedWords) ? storedWords : 0, importing: false, error: null };
     const save = (patch: Partial<KeyboardSettings>): void => {
       settings = normalizeKeyboard(patch, settings);
       void ctx.storage.set(SETTINGS, settings);
@@ -74,28 +74,32 @@ export default {
     });
     const langs = new LangList(text => log(text, 'error'));
 
-    // 发布给主窗口部分：全部语言的方案和模式、当前各语言的模式、搜狗词条数
+    // 发布给主窗口部分：全部语言的方案和模式、当前各语言的模式、搜狗词库的导入情况
     function announce(): void {
       ctx.state.set({
         langs: langs.installed.map(p => ({ id: p.id, pinyin: p.schema === PINYIN_SCHEMA, modes: p.modes.map(m => ({ id: m.id, label: m.label })) })),
         modes: settings.modes,
-        sogouWords,
+        sogou,
       } satisfies LangsInfo);
+    }
+
+    // 导入搜狗词库：开始和结束时各发布一次；进行中的不重复导入
+    async function importSogou(): Promise<void> {
+      if (sogou.importing) return;
+      sogou = { ...sogou, importing: true, error: null };
+      announce();
+      const result = await kb.importSogou().catch((e: unknown) => ({ ok: false as const, error: errorText(e) }));
+      if (result.ok) void ctx.storage.set(SOGOU_WORDS, result.count);
+      sogou = result.ok ? { words: result.count, importing: false, error: null } : { ...sogou, importing: false, error: result.error };
+      announce();
     }
     ctx.effect(() => ctx.bus.on(MODE, v => {
       if (isObject(v) && typeof v['id'] === 'string' && typeof v['mode'] === 'string') kb.setMode(v['id'], v['mode']);
     }));
-    ctx.effect(() => ctx.bus.on(SOGOU, () => {
-      void kb.importSogou().then(result => ctx.bus.send(SOGOU_DONE, result));
-    }));
+    ctx.effect(() => ctx.bus.on(SOGOU, () => void importSogou()));
     const kb = new KeyboardService({
       settings: () => settings,
       save,
-      sogouImported: count => {
-        sogouWords = count;
-        void ctx.storage.set(SOGOU_WORDS, count);
-        announce();
-      },
       output: (p, live) => { for (const id of outputsWith(state => !live || state.live)) outputs.tell(id, 'send', p); },
       hasLive: () => outputsWith(state => state.live).length > 0,
       hasTyping: () => outputsWith(state => state.typing).length > 0,

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAction } from '../components/ime/src/actions.ts';
-import { parseLangsInfo, parseSogouResult } from '../components/ime/src/channels.ts';
+import { parseLangsInfo } from '../components/ime/src/channels.ts';
 
 test('操作：格式正确的原样通过，多余字段被舍弃', () => {
   const ok = [
@@ -45,17 +45,16 @@ test('操作：settings 的补丁仅保留格式正确的项', () => {
   });
 });
 
-test('主窗口部分：语言信息和搜狗导入结果格式错误时舍弃', () => {
-  const info = { langs: [{ id: 'yanuo.lang-zh', pinyin: true, modes: [{ id: 'simplified', label: { 'zh-Hans': '简体' } }, { id: 't', label: '繁' }] }], modes: { 'yanuo.lang-zh': 't' }, sogouWords: 12 };
+test('主窗口部分：语言信息格式错误时舍弃', () => {
+  const sogou = { words: 12, importing: false, error: null };
+  const info = { langs: [{ id: 'yanuo.lang-zh', pinyin: true, modes: [{ id: 'simplified', label: { 'zh-Hans': '简体' } }, { id: 't', label: '繁' }] }], modes: { 'yanuo.lang-zh': 't' }, sogou };
   assert.deepEqual(parseLangsInfo(info), info);
+  assert.deepEqual(parseLangsInfo({ ...info, sogou: { words: 0, importing: true, error: 'x' } })?.sogou, { words: 0, importing: true, error: 'x' });
   assert.deepEqual(parseLangsInfo({ ...info, extra: 1 }), info);
   const bad: unknown[] = [
     null, 'x', {}, { ...info, langs: 'x' }, { ...info, langs: [{ id: 'a' }] }, { ...info, langs: [{ id: 'a', pinyin: false, modes: [{ id: 'm' }] }] },
-    { ...info, langs: [{ id: 'a', pinyin: false, modes: [{ id: 'm', label: { en: 1 } }] }] }, { ...info, modes: { a: 1 } }, { ...info, modes: null }, { ...info, sogouWords: '12' },
+    { ...info, langs: [{ id: 'a', pinyin: false, modes: [{ id: 'm', label: { en: 1 } }] }] }, { ...info, modes: { a: 1 } }, { ...info, modes: null },
+    ...[null, { ...sogou, words: '12' }, { ...sogou, importing: 1 }, { words: 12, importing: false }, { ...sogou, error: 1 }].map(v => ({ ...info, sogou: v })),
   ];
   for (const v of bad) assert.equal(parseLangsInfo(v), null, JSON.stringify(v));
-
-  assert.deepEqual(parseSogouResult({ ok: true, count: 3 }), { ok: true, count: 3 });
-  assert.deepEqual(parseSogouResult({ ok: false, error: 'x' }), { ok: false, error: 'x' });
-  for (const v of [null, {}, { ok: true }, { ok: false }, { ok: 'yes', count: 1 }, { ok: true, count: '3' }]) assert.equal(parseSogouResult(v), null, JSON.stringify(v));
 });
