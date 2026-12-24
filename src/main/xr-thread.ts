@@ -7,12 +7,10 @@
 import { MessageChannel, Worker } from 'node:worker_threads';
 import type { PartHost } from './components/part.ts';
 import type { KindOf, Received } from '../shared/host-protocol.ts';
-import type { XrOptions, XrSpace } from '../shared/public/xr.ts';
 import type { Log } from './logs.ts';
 import { FaultWindow } from '../shared/fault-window.ts';
 import { errorText, isObject } from '../shared/util.ts';
-import { SPACES } from '../shared/xr-codes.ts';
-import type { FromRuntime, ToRuntime, XrFragment, XrStart, XrWanted } from '../shared/xr-thread.ts';
+import { readWants, type FromRuntime, type ToRuntime, type XrFragment, type XrStart, type XrWanted, type XrWants } from '../shared/xr-thread.ts';
 
 export const APP_KEY = 'yanuo.foxpanel';   // SteamVR 里的应用键
 export const RESTART_MS = 5000;            // 线程意外退出后等这么久重起(毫秒)
@@ -64,7 +62,7 @@ interface Lease {
   pid: number;
   host: XrHost;           // 取用所在的进程
   created: string;
-  options: XrOptions;
+  options: XrWants;
 }
 
 // 和运行时之间指明一次取用的三项(见 src/shared/xr-thread.ts)合成的键
@@ -75,25 +73,6 @@ export function spawnWorker(file: string): XrLink {
   const { port1, port2 } = new MessageChannel();
   const worker = new Worker(file, { workerData: { port: port2 }, transferList: [port2] });
   return { worker, port: port1 };
-}
-
-// 组件取用时给的选项(进程消息)收窄：spaces 是 SPACES 里的空间名(去重)，frames、eyes 是布尔；有一项不合格时为 null
-export function readOptions(raw: unknown): XrOptions | null {
-  if (!isObject(raw)) return null;
-  const { spaces, frames, eyes } = raw;
-  const options: { spaces?: readonly XrSpace[]; frames?: boolean; eyes?: boolean } = {};
-  if (spaces !== undefined) {
-    if (!Array.isArray(spaces)) return null;
-    const list = SPACES.filter(s => spaces.includes(s));
-    if (list.length !== new Set(spaces).size) return null;
-    options.spaces = list;
-  }
-  for (const [key, value] of [['frames', frames], ['eyes', eyes]] as const) {
-    if (value === undefined) continue;
-    if (typeof value !== 'boolean') return null;
-    options[key] = value;
-  }
-  return options;
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string';
@@ -148,7 +127,7 @@ export class XrThread {
     const old = this.leases.get(component);
     if (old) this.dismiss(old);
     const fail = (reason: string): void => host.post({ t: 'xrFailed', component, lease, reason });
-    const options = readOptions(m['options']);
+    const options = readWants(m['options']);
     if (!options) return fail('bad options');
     const pid = host.pid;
     const created = pid === undefined ? null : this.deps.created(pid);

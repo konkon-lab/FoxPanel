@@ -11,7 +11,7 @@ import { FakeGpu } from '../src/xr/fake.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { Runtime } from '../src/xr/runtime.ts';
 import { aimPose, createSim, encodePng, fillSimEye, parseScript, simEyeColor, squareHit, type SimGpu, type SimResult } from '../src/xr/sim.ts';
-import { FakeIpc, rig, Side, simpleActions, writeActions } from './xr-runtime-helpers.ts';
+import { FakeIpc, rig, Side, simpleActions, WANTS, writeActions } from './xr-runtime-helpers.ts';
 
 const SPOT: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.5, 0, 0, 1, -1];
 
@@ -103,7 +103,7 @@ test('模拟的眼睛图像：运行时读回两只眼，内容是同一帧的�
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-sim-eyes-'));
   const runtime = new Runtime({ appKey: 'k', dataDir: dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [] },
     { backend, ipc, post: m => posts.push(m), now: () => performance.now(), timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
-  runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: { eyes: true } });
+  runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: { ...WANTS, eyes: true } });
   const linked = posts.find(p => p.t === 'linked');
   assert.ok(linked?.t === 'linked');
   const side = new Side(ipc.memoryOf(9, BigInt(linked.mapping)), 9);
@@ -150,7 +150,7 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
   ipc.processes.set(9, 1n);
   const runtime = new Runtime({ appKey: 'k', dataDir: r.dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [{ component: 'a.one', dir: `${r.dir}/a.one` }] },
     { backend, ipc, post: m => posts.push(m), now, timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
-  runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: {} });
+  runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: WANTS });
   const linked = posts.find(p => p.t === 'linked');
   assert.ok(linked?.t === 'linked');
   const side = new Side(ipc.memoryOf(9, BigInt(linked.mapping)), 9);

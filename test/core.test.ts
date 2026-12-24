@@ -151,7 +151,7 @@ test('停止：主窗口、媒体页面和组件进程先停，组件进程退�
   const r = coreRig(t);
   await r.start();
   openBoard(r);
-  say(r, { t: 'xrAcquire', component: SVC, lease: 1, options: { spaces: ['raw'] } });
+  say(r, { t: 'xrAcquire', component: SVC, lease: 1, options: { spaces: ['raw'], frames: true, eyes: false } });
   assert.equal(r.trail.at(-1), 'spawnXr');
   const start = r.toRuntime[0];
   assert.ok(start?.t === 'start');

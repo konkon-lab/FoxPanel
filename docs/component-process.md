@@ -420,7 +420,7 @@ VR 运行时(和 SteamVR 的连接、每帧循环、悬浮层)跑在主进程的
 
 | 消息 | 核心做什么 |
 |---|---|
-| `xrAcquire { lease, options }` | 组件要在发消息的进程里，否则不理。这个组件之前的取用先放掉(`release`)。选项收窄(`readOptions`：`spaces` 是认识的空间名，`frames`、`eyes` 是布尔)，不合格回 `xrFailed`(`bad options`)；按进程的 pid 打开进程、读出它的创建时间，打不开回 `xrFailed`(`cannot open the process`)。回了 `xrFailed` 的不记；合格的记下，连同 pid 和创建时间转给运行时(`acquire`)；线程还没起时这时起，运行时停下了(等手动重启)时只记下，重启时为它取用 |
+| `xrAcquire { lease, options }` | 组件要在发消息的进程里，否则不理。这个组件之前的取用先放掉(`release`)。选项核对(`src/shared/xr-thread.ts` 的 `readWants`：三项齐全，`spaces` 是认识的空间名，`frames`、`eyes` 是布尔；运行时收到 `acquire` 时用同一个函数核对，两处都不补默认值)，不合格回 `xrFailed`(`bad options`)；按进程的 pid 打开进程、读出它的创建时间，打不开回 `xrFailed`(`cannot open the process`)。回了 `xrFailed` 的不记；合格的记下，连同 pid 和创建时间转给运行时(`acquire`)；线程还没起时这时起，运行时停下了(等手动重启)时只记下，重启时为它取用 |
 | `xrRelease { lease }` | 是这个进程取用的、并且是该组件当前的取用才转给运行时(`release`)，并记下这次放掉在等运行时回话；线程没在跑时直接回 `xrReleased`。不核对组件是否仍在这个进程的组件列表里：组件移出进程、进程在停止时，卸载发来的放掉仍处理 |
 
 运行时为组件建好段和事件、复制进组件的进程后，核心把句柄值转给这个进程(`xrLink { lease, mapping, event, size }`)；正在放掉的取用的也转给它所在的进程，由组件关掉句柄。取用编号在各组件进程里各自递增，组件换了进程时前后两次可以相同，所以核心和运行时之间的 `acquire`、`release`、`linked`、`failed`、`released` 都带进程的 pid，核心按组件、编号和 pid 三项认是哪一次取用；进程已退出的取用的回话不理。运行时处理完一次放掉后回 `released`，核心转成 `xrReleased { lease }` 交给发这次放掉的进程：这次取用的事件队列之后没人写。组件再取用时被替掉的那次取用同样等回话；线程在回话之前退出时，等着的各次由核心在线程退出时回 `xrReleased`；进程在停止或已退出的不回。运行时取用失败的转成 `xrFailed { lease, reason }`，这次取用从记录里删掉；不是当前取用的不转。组件进程退出时(停止的进程卸载完组件、退出之后，意外退出时即刻)，它尚未放掉的取用均从记录里删除，核心告诉运行时这个进程退出了(`left { pid }`)，运行时放掉这些取用。在停止的进程退出之前它的取用仍然有效：组件的清理函数能发指令、等结果，卸载时发来的 `xrRelease` 仍处理。核心发给停止中的进程的消息均丢弃，它收不到 `xrDown`、`xrLink`：运行时的线程在这期间退出时，清理函数里等结果的指令到时限后按无结果返回。
@@ -444,7 +444,7 @@ VR 运行时在主进程的一个工作线程里。组件经 `ctx.xr`(见 [SDK](
 
 | 消息 | 组件调的 | 说明 |
 |---|---|---|
-| `xrAcquire { component, lease, options }` | `ctx.xr.acquire(options)` | `lease` 是本进程里的取用编号(每次加 1)；`options` 补全后发出(`spaces` 去重、按 `standing`、`raw`、`anchored` 的顺序，`frames` 默认真，`eyes` 默认假)；同一个组件已有把手时先发 `xrRelease` |
+| `xrAcquire { component, lease, options }` | `ctx.xr.acquire(options)` | `lease` 是本进程里的取用编号(每次加 1)；`options` 补上默认值后发出(默认值只在这里补：`spaces` 是 `['standing']`，`frames` 真，`eyes` 假；`spaces` 去重、按 `standing`、`raw`、`anchored` 的顺序)；同一个组件已有把手时先发 `xrRelease` |
 | `xrRelease { component, lease }` | 把手的 `release()`，组件卸载时自动 | 组件一侧等着结果的回空、停心跳，段留到 `xrReleased` |
 | `xrReleased { component, lease }` | — | 运行时已收掉组件放掉的这次取用，它的事件队列之后没人写：组件一侧读完队列里剩下的(关掉交来的图像段)，再关掉段 |
 | `xrLink { component, lease, mapping, event, size }` | — | 运行时建好段和快照事件、复制进本进程：`mapping`、`event` 是句柄值(十进制)，`size` 是段的字节数。运行时重起后为仍取用着的组件再发一次。不是组件当前取用的，组件一侧关掉句柄 |

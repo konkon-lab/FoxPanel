@@ -15,7 +15,7 @@ import {
 } from '../shared/xr-codec.ts';
 import { SPACES } from '../shared/xr-codes.ts';
 import type { Rows } from '../shared/xr-memory.ts';
-import type { XrRequest, XrToProcess } from '../shared/xr-thread.ts';
+import type { XrRequest, XrToProcess, XrWants } from '../shared/xr-thread.ts';
 import { FaultWindow } from '../shared/fault-window.ts';
 import { errorText } from '../shared/util.ts';
 
@@ -88,8 +88,8 @@ function swapRedBlue(pixels: Uint8Array): void {
   }
 }
 
-// 取用的选项收窄成完整的一份(经结构化克隆交给宿主)；空间不认识时抛出
-function normalize(options: XrOptions | undefined): Required<XrOptions> {
+// 取用的选项收窄并补上默认值，得出各项齐全的一份(经结构化克隆交给宿主)；空间不认识时抛出
+function normalize(options: XrOptions | undefined): XrWants {
   const raw: unknown = options?.spaces ?? ['standing'];
   if (!Array.isArray(raw)) throw new TypeError('xr: spaces 不是数组');
   const spaces = SPACES.filter(s => (raw as unknown[]).includes(s));
@@ -376,7 +376,7 @@ class Client implements XrHandle {
   private readonly deps: XrHostDeps;
   readonly component: string;
   lease = NO_LEASE;                    // 现在这一次取用的编号(acquire 时换新的)；两次取用之间为 NO_LEASE
-  readonly options: Required<XrOptions>;
+  readonly options: XrWants;
   private readonly frameFns = new Set<(frame: XrFrame) => void>();
   private readonly eventFns = new Set<(event: XrEvent) => void>();
   private readonly images = new Map<string, Uint8Array>();     // 上传过的图像(名字 → 编好的指令)：换段后重新上传
@@ -393,7 +393,7 @@ class Client implements XrHandle {
   released = false;
   held: { forget(): void } | null = null;
 
-  constructor(host: XrHost, deps: XrHostDeps, component: string, options: Required<XrOptions>) {
+  constructor(host: XrHost, deps: XrHostDeps, component: string, options: XrWants) {
     this.host = host;
     this.deps = deps;
     this.component = component;

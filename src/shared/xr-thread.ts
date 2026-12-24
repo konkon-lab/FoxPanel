@@ -3,12 +3,26 @@
 
 import type { LogLevel } from './public/base.ts';
 import type { XrOptions } from './public/xr.ts';
+import { isObject } from './util.ts';
+import { SPACES } from './xr-codes.ts';
+
+// 一次取用的选项，各项齐全：组件没写的由组件进程补上默认值，核心和运行时只核对
+export type XrWants = Required<XrOptions>;
+
+// 消息里的取用选项收窄：spaces 是 SPACES 里的空间名(去重，按 SPACES 的次序)，frames、eyes 是布尔；缺少一项或有一项不合格时为 null
+export function readWants(raw: unknown): XrWants | null {
+  if (!isObject(raw)) return null;
+  const { spaces, frames, eyes } = raw;
+  if (!Array.isArray(spaces) || typeof frames !== 'boolean' || typeof eyes !== 'boolean') return null;
+  const list = SPACES.filter(s => spaces.includes(s));
+  return list.length === new Set(spaces).size ? { spaces: list, frames, eyes } : null;
+}
 
 // ---------- 组件进程 ↔ 核心 ----------
 
 // 组件进程 → 核心。component = 发这条消息的组件；lease = 取用编号(组件进程里按取用递增)，同一个组件的各次取用按它区分
 export type XrRequest =
-  | { t: 'xrAcquire'; component: string; lease: number; options: XrOptions }
+  | { t: 'xrAcquire'; component: string; lease: number; options: XrWants }
   | { t: 'xrRelease'; component: string; lease: number };
 
 // 核心 → 组件进程，lease 是所属的那次取用。取用在组件放掉之前一直算数，运行时停了又起来时核心为它重新取用。
@@ -49,7 +63,7 @@ export interface XrStart {
 export type ToRuntime =
   | { t: 'start'; start: XrStart }
   // created 是进程 pid 的创建时间(FILETIME，十进制)
-  | { t: 'acquire'; component: string; lease: number; pid: number; created: string; options: XrOptions }
+  | { t: 'acquire'; component: string; lease: number; pid: number; created: string; options: XrWants }
   | { t: 'release'; component: string; lease: number; pid: number }
   // 组件进程退出了：这个进程里尚未放掉的取用均不再有效
   | { t: 'left'; pid: number }

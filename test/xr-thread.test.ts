@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import {
-  CRASH_MAX, CRASH_WINDOW_MS, readFromRuntime, readOptions, RESTART_MS, STOP_MS, XrThread,
+  CRASH_MAX, CRASH_WINDOW_MS, readFromRuntime, RESTART_MS, STOP_MS, XrThread,
   type XrHost, type XrLink, type XrPort, type XrWorker,
 } from '../src/main/xr-thread.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
-import type { ToRuntime, XrWanted } from '../src/shared/xr-thread.ts';
+import { readWants, type ToRuntime, type XrWanted, type XrWants } from '../src/shared/xr-thread.ts';
+
+const WANTS: XrWants = { spaces: ['standing'], frames: true, eyes: false };
 
 // 假的工作线程：退出由测试调 exit 触发，terminate 记次数
 class FakeWorker extends EventEmitter implements XrWorker {
@@ -103,13 +105,14 @@ function rig(): Rig {
   return { xr, links, timers, logs, wanted, released, state, last, fire };
 }
 
-test('选项的收窄：空间去重并按固定次序，不认识的空间、不是布尔的开关不合格', () => {
-  assert.deepEqual(readOptions({}), {});
-  assert.deepEqual(readOptions({ spaces: ['raw', 'standing', 'raw'], frames: false, eyes: true }), { spaces: ['standing', 'raw'], frames: false, eyes: true });
-  assert.equal(readOptions({ spaces: ['world'] }), null);
-  assert.equal(readOptions({ spaces: 'raw' }), null);
-  assert.equal(readOptions({ eyes: 1 }), null);
-  assert.equal(readOptions(null), null);
+test('取用选项的收窄：空间去重并按固定次序；缺少一项、不认识的空间、不是布尔的开关不合格，不补默认值', () => {
+  assert.deepEqual(readWants({ spaces: ['raw', 'standing', 'raw'], frames: false, eyes: true, other: 1 }), { spaces: ['standing', 'raw'], frames: false, eyes: true });
+  assert.deepEqual(readWants({ ...WANTS, spaces: [] }), { ...WANTS, spaces: [] });
+  for (const key of ['spaces', 'frames', 'eyes'] as const) assert.equal(readWants({ ...WANTS, [key]: undefined }), null, key);
+  assert.equal(readWants({ ...WANTS, spaces: ['raw', 'world'] }), null);
+  assert.equal(readWants({ ...WANTS, spaces: 'raw' }), null);
+  assert.equal(readWants({ ...WANTS, eyes: 1 }), null);
+  assert.equal(readWants(null), null);
 });
 
 test('线程消息的收窄：各种消息逐字段检查，wanted 里格式不对的项跳过', () => {
@@ -135,14 +138,14 @@ test('第一个组件取用时起线程：先发 start(带动作声明的名单)
   r.xr.fragments([{ component: 'a.x', dir: 'D:/c/a.x' }]);
   assert.equal(r.links.length, 0);
   const host = new FakeHost(41, ['a.x', 'a.y']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: { spaces: ['raw'] } }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: { ...WANTS, spaces: ['raw'] } }, host);
   const { port } = r.last();
   assert.deepEqual(port.sent, [
     { t: 'start', start: { appKey: 'app.key', dataDir: 'D:/data', exe: 'D:/app/a.exe', args: '', dll: 'D:/app/openvr_api.dll', sim: null, fragments: [{ component: 'a.x', dir: 'D:/c/a.x' }] } },
-    { t: 'acquire', component: 'a.x', lease: 1, pid: 41, created: '133000000000000000', options: { spaces: ['raw'] } },
+    { t: 'acquire', component: 'a.x', lease: 1, pid: 41, created: '133000000000000000', options: { ...WANTS, spaces: ['raw'] } },
   ]);
   port.sent.splice(0);
-  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: WANTS }, host);
   assert.equal(r.links.length, 1);
   assert.deepEqual(port.take(), ['acquire']);
   // 名单没变不发，变了发整份
@@ -151,18 +154,20 @@ test('第一个组件取用时起线程：先发 start(带动作声明的名单)
   assert.deepEqual(port.sent, [{ t: 'fragments', fragments: [] }]);
 });
 
-test('取用的核对：组件不在发消息的进程里时不理，选项不合格、进程打不开时回 xrFailed', () => {
+test('取用的核对：组件不在发消息的进程里时不理，选项不合格或缺项、进程打不开时回 xrFailed', () => {
   const r = rig();
   const host = new FakeHost(41, ['a.x']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.other', lease: 1, options: {} }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: -1, options: {} }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: { spaces: ['nowhere'] } }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.other', lease: 1, options: WANTS }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: -1, options: WANTS }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: { ...WANTS, spaces: ['nowhere'] } }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 3, options: { spaces: ['raw'] } }, host);
   r.state.created = null;
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 3, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 4, options: WANTS }, host);
   assert.equal(r.links.length, 0);
   assert.deepEqual(host.sent, [
     { t: 'xrFailed', component: 'a.x', lease: 2, reason: 'bad options' },
-    { t: 'xrFailed', component: 'a.x', lease: 3, reason: 'cannot open the process' },
+    { t: 'xrFailed', component: 'a.x', lease: 3, reason: 'bad options' },
+    { t: 'xrFailed', component: 'a.x', lease: 4, reason: 'cannot open the process' },
   ]);
 });
 
@@ -171,9 +176,9 @@ test('放掉和进程退出：只有取用它的进程、当前的取用能放�
   const a = new FakeHost(41, ['a.x', 'a.y']);
   const b = new FakeHost(42, ['a.z']);
   const other = new FakeHost(43, ['a.z']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, a);
-  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, a);
-  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 1, options: {} }, b);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, a);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: WANTS }, a);
+  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 1, options: WANTS }, b);
   const { worker, port } = r.last();
   port.sent.splice(0);
   r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 1 }, other);
@@ -182,7 +187,7 @@ test('放掉和进程退出：只有取用它的进程、当前的取用能放�
   // 组件卸载中、进程在停止：组件已不在进程的组件列表里，它的放掉仍转给运行时；这时的取用不理
   b.ids.delete('a.z');
   r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 1 }, b);
-  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 2, options: {} }, b);
+  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 2, options: WANTS }, b);
   // 别的进程发来的放掉不改变迟到的段交给谁：仍交给取用它的进程
   r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 1 }, other);
   port.reply({ t: 'linked', component: 'a.z', lease: 1, pid: 42, mapping: '12', event: '16', size: 4096 });
@@ -200,8 +205,8 @@ test('放掉和进程退出：只有取用它的进程、当前的取用能放�
 test('线程的回话：段复制好了转给取用它的进程，失败的取用不再算；要的页面、回执、日志交给对应的部分', () => {
   const r = rig();
   const host = new FakeHost(41, ['a.x', 'a.y']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: WANTS }, host);
   const { port } = r.last();
   port.reply({ t: 'linked', component: 'a.x', lease: 1, pid: 41, mapping: '12', event: '16', size: 4096 });
   port.reply({ t: 'linked', component: 'a.none', lease: 1, pid: 41, mapping: '12', event: '16', size: 4096 });
@@ -225,12 +230,12 @@ test('线程的回话：段复制好了转给取用它的进程，失败的取�
 test('取用编号：再取用时先放掉原来的；已放掉的取用的段照样交回那个进程(由组件关掉句柄)', () => {
   const r = rig();
   const host = new FakeHost(41, ['a.x']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, host);
   const { port } = r.last();
   port.sent.splice(0);
   r.xr.message({ t: 'xrRelease', component: 'a.x', lease: 1 }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: {} }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 3, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: WANTS }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 3, options: WANTS }, host);
   assert.deepEqual(port.sent.map(m => (m.t === 'acquire' || m.t === 'release' ? `${m.t} ${m.lease}` : m.t)), ['release 1', 'acquire 2', 'release 2', 'acquire 3']);
   port.reply({ t: 'linked', component: 'a.x', lease: 1, pid: 41, mapping: '12', event: '16', size: 4096 });
   port.reply({ t: 'failed', component: 'a.x', lease: 2, pid: 41, reason: 'late' });
@@ -252,12 +257,12 @@ test('组件换了进程、前后两次取用的编号相同：运行时迟到�
   const setup = (): { r: Rig; before: FakeHost; after: FakeHost } => {
     const r = rig();
     const before = new FakeHost(41, ['a.x']);
-    r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, before);
+    r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, before);
     return { r, before, after: new FakeHost(42, ['a.x']) };
   };
   // 前一个进程卸载期间，后一个进程取用并随即释放：两次取用均在等待释放的回话
   const both = setup();
-  both.r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, both.after);
+  both.r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, both.after);
   both.r.xr.message({ t: 'xrRelease', component: 'a.x', lease: 1 }, both.after);
   const { port } = both.r.last();
   assert.deepEqual(port.sent.flatMap(m => (m.t === 'acquire' || m.t === 'release' ? [`${m.t} ${m.pid}`] : [])), ['acquire 41', 'release 41', 'acquire 42', 'release 42']);
@@ -269,7 +274,7 @@ test('组件换了进程、前后两次取用的编号相同：运行时迟到�
   // 前一个进程退出后，后一个进程取用
   const restarted = setup();
   restarted.r.xr.hostExited(restarted.before);
-  restarted.r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, restarted.after);
+  restarted.r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, restarted.after);
   const link = restarted.r.last();
   link.port.reply(linked(41));
   link.port.reply({ t: 'failed', component: 'a.x', lease: 1, pid: 41, reason: 'cannot open process 41' });
@@ -280,7 +285,7 @@ test('组件换了进程、前后两次取用的编号相同：运行时迟到�
 test('线程意外退出：立刻释放没回执的帧、告诉取用着的组件(xrDown)，隔 5 秒重起并为它们重新取用；旧线程的回话不算', () => {
   const r = rig();
   const host = new FakeHost(41, ['a.x']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 4, options: { eyes: true } }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 4, options: { ...WANTS, eyes: true } }, host);
   const first = r.last();
   first.worker.exit(1);
   assert.deepEqual([r.state.lost, first.port.closed], [1, true]);
@@ -292,7 +297,7 @@ test('线程意外退出：立刻释放没回执的帧、告诉取用着的组�
   const second = r.last();
   assert.notEqual(second, first);
   assert.deepEqual(second.port.sent.map(m => m.t), ['start', 'acquire']);
-  assert.deepEqual(second.port.sent[1], { t: 'acquire', component: 'a.x', lease: 4, pid: 41, created: '133000000000000000', options: { eyes: true } });
+  assert.deepEqual(second.port.sent[1], { t: 'acquire', component: 'a.x', lease: 4, pid: 41, created: '133000000000000000', options: { ...WANTS, eyes: true } });
   first.port.reply({ t: 'linked', component: 'a.x', lease: 4, pid: 41, mapping: '1', event: '2', size: 1 });
   first.worker.exit(1);
   assert.deepEqual([host.sent.length, r.state.lost], [1, 1]);
@@ -302,9 +307,9 @@ test('放掉的回话：运行时回 released 时转给发放掉的进程，各�
   const r = rig();
   const host = new FakeHost(41, ['a.x', 'a.y']);
   const gone = new FakeHost(42, ['a.z']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 3, options: {} }, gone);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: WANTS }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 3, options: WANTS }, gone);
   const { port, worker } = r.last();
   r.xr.message({ t: 'xrRelease', component: 'a.x', lease: 1 }, host);
   port.reply({ t: 'released', component: 'a.x', lease: 1, pid: 41 });
@@ -312,7 +317,7 @@ test('放掉的回话：运行时回 released 时转给发放掉的进程，各�
   port.reply({ t: 'released', component: 'a.x', lease: 8, pid: 41 });
   assert.deepEqual(host.sent, [{ t: 'xrReleased', component: 'a.x', lease: 1 }]);
   // a.y 再取用：原来的取用等回话；a.z 放掉后进程退出
-  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 5, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 5, options: WANTS }, host);
   r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 3 }, gone);
   r.xr.hostExited(gone);
   host.sent.splice(0);
@@ -321,14 +326,14 @@ test('放掉的回话：运行时回 released 时转给发放掉的进程，各�
   assert.deepEqual(gone.sent, []);
   // 线程没在跑(等着重起)时再取用：原来的取用没有运行时在写，直接回
   host.sent.splice(0);
-  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 6, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 6, options: WANTS }, host);
   assert.deepEqual(host.sent, [{ t: 'xrReleased', component: 'a.y', lease: 5 }]);
 });
 
 test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发一次 xrDown)，停下期间的取用也记下、不起线程；手动重启时为它们重新取用', () => {
   const r = rig();
   const host = new FakeHost(41, ['a.x', 'a.y']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, host);
   for (let i = 0; i < CRASH_MAX; i++) {
     r.last().worker.exit(1);
     r.state.now += 1000;
@@ -338,7 +343,7 @@ test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发�
   assert.deepEqual([r.xr.halted, r.state.changed], [true, 1]);
   assert.deepEqual(host.sent, Array.from({ length: CRASH_MAX }, () => ({ t: 'xrDown', component: 'a.x', lease: 1 })));
   r.fire(RESTART_MS);
-  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: WANTS }, host);
   assert.equal(r.links.length, CRASH_MAX);
   assert.equal(host.sent.length, CRASH_MAX, '停下期间的取用不回 xrFailed');
   r.xr.restart();
@@ -349,7 +354,7 @@ test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发�
   assert.deepEqual(host.sent.at(-1), { t: 'xrLink', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096 });
   // 停下期间组件全放掉了：重启时不起线程，等下一次取用
   const q = rig();
-  q.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
+  q.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, host);
   for (let i = 0; i < CRASH_MAX; i++) {
     q.last().worker.exit(1);
     q.state.now += 1000;
@@ -359,14 +364,14 @@ test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发�
   assert.deepEqual(host.sent.at(-1), { t: 'xrReleased', component: 'a.x', lease: 1 }, '线程没在跑时放掉，直接回话');
   q.xr.restart();
   assert.equal(q.links.length, CRASH_MAX);
-  q.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: {} }, host);
+  q.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: WANTS }, host);
   assert.equal(q.links.length, CRASH_MAX + 1);
 });
 
 test('间隔超过一分钟的退出不累计；起不了线程时按退出算', () => {
   const r = rig();
   const host = new FakeHost(41, ['a.x']);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, host);
   for (let i = 0; i < CRASH_MAX + 1; i++) {
     r.last().worker.exit(1);
     r.state.now += CRASH_WINDOW_MS / 2;
@@ -383,7 +388,7 @@ test('间隔超过一分钟的退出不累计；起不了线程时按退出算',
 
 test('退出程序：发 stop 等线程退出，不再重起；超过时限就终止线程', async () => {
   const r = rig();
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, new FakeHost(41, ['a.x']));
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: WANTS }, new FakeHost(41, ['a.x']));
   const { worker, port } = r.last();
   const stopped = r.xr.stop();
   assert.deepEqual(port.sent.at(-1), { t: 'stop' });

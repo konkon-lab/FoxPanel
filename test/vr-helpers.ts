@@ -27,7 +27,7 @@ import { EYE_LIMITS } from '../src/xr/eyes.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { PROBE_MS, Runtime } from '../src/xr/runtime.ts';
 import { aimPose } from '../src/xr/sim.ts';
-import { FakeIpc, Side as Channel } from './xr-runtime-helpers.ts';
+import { FakeIpc, Side as Channel, WANTS } from './xr-runtime-helpers.ts';
 
 export type Side = 'left' | 'right';
 export { FAKE_MODEL };
@@ -300,7 +300,7 @@ export class Bench {
       const lease = ++this.lease;
       this.acquired.push(options);
       this.ipc.processes.set(1000, 77n);
-      this.runtime.receive({ t: 'acquire', component: COMPONENT, lease, pid: 1000, created: '77', options });
+      this.runtime.receive({ t: 'acquire', component: COMPONENT, lease, pid: 1000, created: '77', options: { ...WANTS, ...options } });
       const linked = this.posts.findLast(p => p.t === 'linked' && p.lease === lease);
       assert.ok(linked?.t === 'linked', '运行时没有交来段');
       const mem = this.ipc.memoryOf(1000, BigInt(linked.mapping));

@@ -4,11 +4,10 @@
 
 import type { Ipc, Peer, Segment } from './backend.ts';
 import type { Log } from './log.ts';
-import type { XrFrame, XrOptions, XrSpace } from '../shared/public/xr.ts';
+import type { XrFrame } from '../shared/public/xr.ts';
 import { COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, heartbeatOf, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader, type Layout } from '../shared/xr-channel.ts';
 import { BadMessage, decodeCommand, decodeDesired, encodeFrame, encodeIncoming, IMAGES_MAX, type XrCommand, type XrDesired, type XrIncoming } from '../shared/xr-codec.ts';
-import { SPACES } from '../shared/xr-codes.ts';
-import { isObject } from '../shared/util.ts';
+import type { XrWants } from '../shared/xr-thread.ts';
 
 export const HEARTBEAT_MS = 5000;     // 心跳这么久没变就判组件死了
 
@@ -20,21 +19,6 @@ export interface Image {
   version: number;
 }
 
-// 取用的选项补上默认值；eyes = 许它读回眼睛图像
-export interface Wants {
-  spaces: readonly XrSpace[];
-  frames: boolean;
-  eyes: boolean;
-}
-
-// 组件给的取用选项(经主线程转来，按外部输入收窄)补上默认值
-export function wantsOf(options: unknown): Wants {
-  const o = isObject(options) ? options : {};
-  const list = o['spaces'];
-  const spaces = Array.isArray(list) ? SPACES.filter(s => list.includes(s)) : ['standing' as const];
-  return { spaces, frames: o['frames'] !== false, eyes: o['eyes'] === true };
-}
-
 const EMPTY: XrDesired = { layers: [], sets: [] };
 let imageVersion = 0;
 
@@ -42,7 +26,7 @@ export class Client {
   readonly component: string;
   readonly lease: number;                 // 取用编号
   readonly pid: number;
-  readonly wants: Wants;
+  readonly wants: XrWants;                // 取用的选项；eyes 为真时许它读回眼睛图像
   readonly linked: { mapping: string; event: string; size: number };
   readonly images = new Map<string, Image>();
   desired: XrDesired = EMPTY;
@@ -65,7 +49,7 @@ export class Client {
   private beatAt: number;
   private closed = false;
 
-  private constructor(component: string, lease: number, pid: number, wants: Wants, ipc: Ipc, peer: Peer, segment: Segment, event: bigint, linked: Client['linked'], now: number) {
+  private constructor(component: string, lease: number, pid: number, wants: XrWants, ipc: Ipc, peer: Peer, segment: Segment, event: bigint, linked: Client['linked'], now: number) {
     this.component = component;
     this.lease = lease;
     this.pid = pid;
@@ -86,8 +70,7 @@ export class Client {
   }
 
   // 为组件的第 lease 次取用建段和事件并复制进它的进程；created 是主线程给的进程创建时间(十进制)。不成时抛出原因，已建的都放掉
-  static open(ipc: Ipc, component: string, lease: number, pid: number, created: string, options: XrOptions, now: number): Client {
-    const wants = wantsOf(options);
+  static open(ipc: Ipc, component: string, lease: number, pid: number, created: string, wants: XrWants, now: number): Client {
     const peer = ipc.peer(pid);
     if (!peer) throw new Error(`cannot open process ${pid}`);
     const undo: (() => void)[] = [() => ipc.close(peer.handle)];

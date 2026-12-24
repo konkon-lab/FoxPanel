@@ -8,7 +8,7 @@ import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_UNIVERSE_CHANGED, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { CHECK_MS, LINGER_MS, PROBE_MS, SYNC_FAILS, SYNC_RETRY_MS, toRuntimeOf } from '../src/xr/runtime.ts';
 import { forgetSpace } from '../src/xr/spaces.ts';
-import { APP_KEY, rig, simpleActions, writeActions } from './xr-runtime-helpers.ts';
+import { APP_KEY, rig, simpleActions, WANTS, writeActions } from './xr-runtime-helpers.ts';
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];
 const LEFT: Mat34 = [1, 0, 0, -0.2, 0, 1, 0, 1, 0, 0, 1, -0.3];
@@ -49,10 +49,10 @@ test('取用：建段、复制进组件的进程并告诉主线程；有人取�
 test('取用：进程的创建时间对不上、打不开、复制不进去时回 failed，不连接', () => {
   const r = rig();
   r.ipc.processes.set(7, 1n);
-  r.runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 7, created: '2', options: {} });
-  r.runtime.receive({ t: 'acquire', component: 'a.two', lease: 2, pid: 8, created: '2', options: {} });
+  r.runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 7, created: '2', options: WANTS });
+  r.runtime.receive({ t: 'acquire', component: 'a.two', lease: 2, pid: 8, created: '2', options: WANTS });
   r.ipc.refuse = true;
-  r.runtime.receive({ t: 'acquire', component: 'a.three', lease: 3, pid: 7, created: '1', options: {} });
+  r.runtime.receive({ t: 'acquire', component: 'a.three', lease: 3, pid: 7, created: '1', options: WANTS });
   assert.deepEqual(r.posts.filter(p => p.t === 'failed').map(p => p.t === 'failed' && `${p.component} ${p.lease}`), ['a.one 1', 'a.two 2', 'a.three 3']);
   assert.equal(r.runtime.live, false);
   assert.equal(r.backend.vrs.length, 0);
@@ -63,7 +63,7 @@ test('取用：进程的创建时间对不上、打不开、复制不进去时�
   // 段复制进去了、事件没复制进去：关掉已复制进对方进程的段
   r.ipc.refuse = false;
   r.ipc.refuseAfter = 1;
-  r.runtime.receive({ t: 'acquire', component: 'a.four', lease: 4, pid: 7, created: '1', options: {} });
+  r.runtime.receive({ t: 'acquire', component: 'a.four', lease: 4, pid: 7, created: '1', options: WANTS });
   assert.equal(r.ipc.closedIn.length, 1);
   assert.deepEqual([r.ipc.open(), r.ipc.open(7)], [[], []]);
   assert.equal(r.posts.filter(p => p.t === 'failed').length, 4);
@@ -638,10 +638,12 @@ test('收尾：收到 stop 时断开、放掉全部组件的段，手里的帧�
 });
 
 test('主线程的消息收窄：缺字段、类型不对的为 null', () => {
-  assert.deepEqual(toRuntimeOf({ t: 'acquire', component: 'a.b', lease: 2, pid: 3, created: '9', options: { eyes: true, spaces: ['raw', 'nope'] } }),
-    { t: 'acquire', component: 'a.b', lease: 2, pid: 3, created: '9', options: { spaces: ['raw'], frames: true, eyes: true } });
-  assert.equal(toRuntimeOf({ t: 'acquire', component: 'a.b', lease: 2, pid: -1, created: '9' }), null);
-  assert.equal(toRuntimeOf({ t: 'acquire', component: 'a.b', pid: 3, created: '9' }), null);
+  const acquire = { t: 'acquire', component: 'a.b', lease: 2, pid: 3, created: '9', options: { ...WANTS, spaces: ['raw'] } };
+  assert.deepEqual(toRuntimeOf(acquire), acquire);
+  assert.equal(toRuntimeOf({ ...acquire, pid: -1 }), null);
+  assert.equal(toRuntimeOf({ ...acquire, lease: undefined }), null);
+  assert.equal(toRuntimeOf({ ...acquire, options: { ...WANTS, spaces: ['raw', 'nope'] } }), null, '不认识的空间');
+  assert.equal(toRuntimeOf({ ...acquire, options: { spaces: ['raw'], eyes: true } }), null, '选项缺少一项');
   assert.deepEqual(toRuntimeOf({ t: 'release', component: 'a.b', lease: 2, pid: 3 }), { t: 'release', component: 'a.b', lease: 2, pid: 3 });
   assert.equal(toRuntimeOf({ t: 'release', component: 'a.b', pid: 3 }), null);
   assert.equal(toRuntimeOf({ t: 'release', component: 'a.b', lease: 2 }), null);

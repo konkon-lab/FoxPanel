@@ -6,13 +6,14 @@ import path from 'node:path';
 import type { XrFrame } from '@konkon-lab/foxpanel-sdk';
 import { beat, BufferMemory, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, Ring, Slot, SNAPSHOT_MAX, type Layout } from '../src/shared/xr-channel.ts';
 import { decodeFrame, decodeIncoming, encodeCommand, encodeDesired, type XrCommand, type XrDesired, type XrIncoming } from '../src/shared/xr-codec.ts';
-import type { FromRuntime, XrFragment, XrStart } from '../src/shared/xr-thread.ts';
+import type { FromRuntime, XrFragment, XrStart, XrWants } from '../src/shared/xr-thread.ts';
 import type { Block, Ipc, Peer, Section, Segment } from '../src/xr/backend.ts';
 import { EYE_LIMITS, type EyeLimits } from '../src/xr/eyes.ts';
 import { FakeBackend, FakeHeap } from '../src/xr/fake.ts';
 import { Runtime } from '../src/xr/runtime.ts';
 
 export const APP_KEY = 'test.app';
+export const WANTS: XrWants = { spaces: ['standing'], frames: true, eyes: false };   // 组件没写取用选项时，组件进程发出的选项
 
 // 一个组件包的动作声明
 export function writeActions(root: string, name: string, actions: unknown, bindings: Record<string, unknown> = {}): XrFragment {
@@ -258,8 +259,8 @@ export interface Rig {
   posts: FromRuntime[];
   dir: string;
   clock: { t: number };
-  // 组件取用并拿到它那一侧；pid 默认 1000 + 序号，取用编号是序号
-  acquire(component: string, options?: Record<string, unknown>, pid?: number): Side;
+  // 组件取用并取得它那一侧；options 里没写的项取自 WANTS，pid 默认 1000 + 序号，取用编号是序号
+  acquire(component: string, options?: Partial<XrWants>, pid?: number): Side;
   // 组件放掉它当前的取用
   release(component: string): void;
   // 推进时间(毫秒)并跑一帧
@@ -288,7 +289,7 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
       pid ??= 1000 + lease;
       leases.set(component, { lease, pid });
       ipc.processes.set(pid, 77n);
-      runtime.receive({ t: 'acquire', component, lease, pid, created: '77', options });
+      runtime.receive({ t: 'acquire', component, lease, pid, created: '77', options: { ...WANTS, ...options } });
       const linked = posts.findLast(p => p.t === 'linked' && p.component === component && p.lease === lease);
       if (linked?.t !== 'linked') throw new Error(`${component} 没有 linked`);
       return new Side(ipc.memoryOf(pid, BigInt(linked.mapping)), pid);

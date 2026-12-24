@@ -4,15 +4,15 @@
 // 帧循环里出错(SteamVR 的调用失败、显卡设备丢失)时断开，按探测间隔重连。
 
 import path from 'node:path';
-import type { XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, XrOptions, XrPose, XrRoom, XrSpace } from '../shared/public/xr.ts';
+import type { XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, XrPose, XrRoom, XrSpace } from '../shared/public/xr.ts';
 import { HANDS } from '../shared/xr-codes.ts';
 import type { XrCommand, XrResult } from '../shared/xr-codec.ts';
-import type { FromRuntime, ToRuntime, XrFragment, XrStart, XrWanted } from '../shared/xr-thread.ts';
+import { readWants, type FromRuntime, type ToRuntime, type XrFragment, type XrStart, type XrWanted, type XrWants } from '../shared/xr-thread.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import { mergeActions, readFragment, writeMerged, type Fragment, type Merged } from './actions.ts';
 import { register, writeAppManifest, type AppSpec } from './app.ts';
 import type { Backend, Gpu, Handle, Ipc, Quad, Vr } from './backend.ts';
-import { Client, HEARTBEAT_MS, wantsOf } from './clients.ts';
+import { Client, HEARTBEAT_MS } from './clients.ts';
 import { EyeReads, type EyeLimits } from './eyes.ts';
 import { LayerSet, pageId, PageFeed } from './layers.ts';
 import type { Log, WarnOnce } from './log.ts';
@@ -129,9 +129,11 @@ export function toRuntimeOf(raw: unknown): ToRuntime | null {
       const start = startOf(raw['start']);
       return start && { t: 'start', start };
     }
-    case 'acquire':
-      return isText(raw['component']) && isCount(raw['lease']) && isCount(raw['pid']) && isText(raw['created'])
-        ? { t: 'acquire', component: raw['component'], lease: raw['lease'], pid: raw['pid'], created: raw['created'], options: wantsOf(raw['options']) } : null;
+    case 'acquire': {
+      const options = readWants(raw['options']);
+      return isText(raw['component']) && isCount(raw['lease']) && isCount(raw['pid']) && isText(raw['created']) && options
+        ? { t: 'acquire', component: raw['component'], lease: raw['lease'], pid: raw['pid'], created: raw['created'], options } : null;
+    }
     case 'release':
       return isText(raw['component']) && isCount(raw['lease']) && isCount(raw['pid']) ? { t: 'release', component: raw['component'], lease: raw['lease'], pid: raw['pid'] } : null;
     case 'left':
@@ -225,7 +227,7 @@ export class Runtime {
   }
 
   // 组件的第 lease 次取用：替掉它之前的取用
-  private acquire(component: string, lease: number, pid: number, created: string, options: XrOptions): void {
+  private acquire(component: string, lease: number, pid: number, created: string, options: XrWants): void {
     if (this.clients.has(component)) this.drop(component, null);
     let client: Client;
     try {

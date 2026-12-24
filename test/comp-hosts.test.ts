@@ -15,11 +15,12 @@ import { micHostPart } from '../src/main/virtual-mic/port.ts';
 import type { AppRequest, FromProcess, PanelRequest, Received, RelayRequest, ToProcess } from '../src/shared/host-protocol.ts';
 import type { Log } from '../src/main/logs.ts';
 import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/main.ts';
-import type { XrRequest } from '../src/shared/xr-thread.ts';
+import type { XrRequest, XrWants } from '../src/shared/xr-thread.ts';
 
 // 一个主进程组件；own 为真时独占一个进程，指定 group 时运行于同名进程
 const comp = (id: string, own = false, group = own ? id : ''): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, group });
 const say = (p: FakeProcess | undefined, m: FromProcess): void => void p?.emit('message', m);
+const XR_WANTS: XrWants = { spaces: ['standing'], frames: true, eyes: false };   // 组件取用 VR 运行时时进程发来的选项
 const kinds = (p: FakeProcess | undefined): unknown[] => (p?.sent ?? []).map(m => (m as { t: string }).t);
 
 // 进程启动时收到的各种消息，依次为各项状态和 load；其中的 load，和此后收到的消息
@@ -523,10 +524,10 @@ test('VR 运行时：取用和放掉原样转交宿主并附带发送方进程�
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
   assert.deepEqual(electron.forked.map(p => p.env?.['UV_THREADPOOL_SIZE']), ['8', '8']);
-  const asked: XrRequest[] = [{ t: 'xrAcquire', component: 'a.own', lease: 1, options: { spaces: ['raw'] } }, { t: 'xrRelease', component: 'a.own', lease: 1 }];
+  const asked: XrRequest[] = [{ t: 'xrAcquire', component: 'a.own', lease: 1, options: { ...XR_WANTS, spaces: ['raw'] } }, { t: 'xrRelease', component: 'a.own', lease: 1 }];
   for (const m of asked) say(own, m);
-  say(shared, { t: 'xrAcquire', component: 'a.x', lease: 1, options: {} });
-  assert.deepEqual(r.xr.map(([m]) => m), [...asked, { t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }]);
+  say(shared, { t: 'xrAcquire', component: 'a.x', lease: 1, options: XR_WANTS });
+  assert.deepEqual(r.xr.map(([m]) => m), [...asked, { t: 'xrAcquire', component: 'a.x', lease: 1, options: XR_WANTS }]);
   const [ownHost, sharedHost] = [r.xr[0]?.[1], r.xr[2]?.[1]];
   assert.ok(ownHost && sharedHost && ownHost !== sharedHost && r.xr[1]?.[1] === ownHost);
   assert.deepEqual([r.relay.length, r.requests.length, r.panels.length], [0, 0, 0]);
@@ -537,13 +538,13 @@ test('VR 运行时的取用保留到进程退出：停止进程时不通知已�
   const r = rig(t);
   r.hosts.load([comp('a.own', true), comp('a.slow', true)]);
   const [own, slow] = electron.forked;
-  say(own, { t: 'xrAcquire', component: 'a.own', lease: 1, options: {} });
+  say(own, { t: 'xrAcquire', component: 'a.own', lease: 1, options: XR_WANTS });
   const ownHost = r.xr[0]?.[1];
   r.xr.length = 0;
   // 两个独立进程的组件停用：进程开始停止，远程服务和面板页面即刻失效，取用保留
   r.hosts.load([]);
   assert.deepEqual([kinds(own).at(-1), kinds(slow).at(-1), r.gone.length, r.exited.length], ['stop', 'stop', 2, 0]);
-  say(own, { t: 'xrAcquire', component: 'a.own', lease: 2, options: {} });
+  say(own, { t: 'xrAcquire', component: 'a.own', lease: 2, options: XR_WANTS });
   say(own, { t: 'xrRelease', component: 'a.own', lease: 1 });
   assert.deepEqual(r.xr, [[{ t: 'xrRelease', component: 'a.own', lease: 1 }, ownHost]]);
   say(own, { t: 'stopped' });
