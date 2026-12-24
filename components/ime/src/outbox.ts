@@ -30,6 +30,7 @@ export class Outbox {
   private pinTimer: NodeJS.Timeout | undefined;
   private untranslated: string | null = null; // 实时内容中翻译失败的文字：重发时使用原文；输入框的文字变化或手动发送后为 null
   private lastAutoSent: string | null = null; // 上次自动送出的文字：内容相同时不重复送出；输入框清空后为 null
+  private readonly publishing = new Map<string, { auto: boolean }>();   // 等待翻译的实时内容：文字 → 其中是否含自动送出
 
   constructor(deps: OutboxDeps) {
     this.deps = deps;
@@ -106,18 +107,24 @@ export class Outbox {
     }
   }
 
-  // 实时内容：auto = 自动送出(带提示音，同一句只送一次)，否则是 PIN；翻译返回时若输入框内容已变化则不发送。
+  // 实时内容：auto = 自动送出(带提示音)，否则是 PIN；翻译返回时若输入框内容已变化则不发送。
+  // 同一段文字正在等待翻译时并入等待中的那一次，翻译和发送均只有一次，其中含自动送出时带提示音。
   // 翻译失败时使用原文，之后重发同一段文字时直接使用原文
   private async publish(raw: string, auto: boolean): Promise<void> {
+    const waiting = this.publishing.get(raw);
+    if (waiting) {
+      waiting.auto ||= auto;
+      return;
+    }
+    const mine = { auto };
+    this.publishing.set(raw, mine);
     const text = raw.trim();
     const spoken = raw === this.untranslated ? null : await this.translated(text);
+    this.publishing.delete(raw);
     if (this.deps.text() !== raw) return;
     if (spoken === null) this.untranslated = raw;
-    if (auto) {
-      if (raw === this.lastAutoSent) return;
-      this.lastAutoSent = raw;
-    }
-    this.deps.output({ text, spoken: spoken ?? text, notify: auto }, true);
+    if (mine.auto) this.lastAutoSent = raw;
+    this.deps.output({ text, spoken: spoken ?? text, notify: mine.auto }, true);
   }
 
   // PIN：启用时立即显示一次，之后定时重发；输入框为空或无接收实时内容的发送目标时不发送

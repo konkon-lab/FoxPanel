@@ -145,8 +145,8 @@ test('自动送出：翻译返回时未发出的不计为已送出；同一句�
   // 翻译还没回来时做了文字没变的编辑，又等到了时间
   r.box.textChanged();
   t.mock.timers.tick(1500);
-  assert.equal(waiting.length, 2);
-  for (const done of waiting) done('A');
+  assert.equal(waiting.length, 1);
+  waiting.shift()?.('A');
   await flush();
   assert.deepEqual(r.sent, [{ payload: { text: 'a', spoken: 'A', notify: true }, live: true }]);
 });
@@ -297,6 +297,39 @@ test('PIN 和自动送出：同一段文字翻译失败后只试一次；文字�
   await flush();
   assert.equal(r.sent.at(-1)?.payload.spoken, '<a>');
   assert.deepEqual(await pass(2000), [['a'], ['<a>']]);
+  r.box.stop();
+});
+
+test('PIN 和自动送出：同一段文字等待翻译期间只请求一次，返回后只发送一次，含自动送出时带提示音；失败时只记一次', async t => {
+  const r = rig(t, { autoSend: true });
+  const waiting: { text: string; done: (spoken: string) => void; fail: (e: Error) => void }[] = [];
+  r.env.translate = text => new Promise((done, fail) => { waiting.push({ text, done, fail }); });
+  const pin = (pinMessage: boolean): void => {
+    r.env.settings = { ...r.env.settings, pinMessage };
+    r.box.settingsChanged({ pinMessage });
+  };
+  // 自动送出等待翻译时打开 PIN，其间 PIN 到时三次
+  setText(r, 'a');
+  t.mock.timers.tick(1500);
+  pin(true);
+  t.mock.timers.tick(6000);
+  assert.deepEqual(waiting.map(w => w.text), ['a']);
+  waiting.shift()?.done('A');
+  await flush();
+  assert.deepEqual(r.sent, [{ payload: { text: 'a', spoken: 'A', notify: true }, live: true }]);
+
+  // PIN 等待翻译时自动送出到时；其间换成另一段再换回来，仍并入等待中的一次
+  pin(false);
+  setText(r, 'b');
+  pin(true);
+  setText(r, 'bc');
+  setText(r, 'b');
+  t.mock.timers.tick(1500);
+  assert.deepEqual(waiting.map(w => w.text), ['b']);
+  waiting.shift()?.fail(new Error('timeout'));
+  await flush();
+  assert.deepEqual(r.sent.slice(1), [{ payload: { text: 'b', spoken: 'b', notify: true }, live: true }]);
+  assert.deepEqual(r.logs, ['translate failed: timeout']);
   r.box.stop();
 });
 
