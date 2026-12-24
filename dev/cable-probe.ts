@@ -2,19 +2,17 @@
 // 声音仅进入虚拟线，不经扬声器。用法：node dev/cable-probe.ts
 
 import { mixFormat, openRender, type RenderStream } from '../src/main/virtual-mic/audio-client.ts';
-import { describeEndpoint, plainInterfaceName, scanEndpoints } from '../src/main/virtual-mic/endpoints.ts';
+import { isCable, isCablePlayback } from '../src/main/virtual-mic/cable.ts';
+import { describeEndpoint, scanEndpoints } from '../src/main/virtual-mic/endpoints.ts';
 import { SAMPLE_RATE } from '../src/main/virtual-mic/layout.ts';
-
-const INTERFACE = 'VB-Audio Virtual Cable';   // 驱动写入的设备接口名称
-const SPEAKERS = 1;                           // 外形：扬声器(两个播放端点中的普通端点)
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 const opened = scanEndpoints('render', device => {
   const endpoint = describeEndpoint('render', device);
-  if (endpoint.state !== 'active' || endpoint.interfaceName === null || plainInterfaceName(endpoint.interfaceName) !== INTERFACE) return null;
+  if (endpoint.state !== 'active' || !isCable(endpoint)) return null;
   console.log(JSON.stringify({ endpoint: endpoint.name, formFactor: endpoint.formFactor, mix: mixFormat(device) }));
-  return endpoint.formFactor === SPEAKERS ? openRender(device) : null;
+  return isCablePlayback(endpoint) ? openRender(device) : null;
 });
 const stream: RenderStream | undefined = opened[0];
 if (!stream) throw new Error('没有找到在用的 VB-CABLE 播放端点');
