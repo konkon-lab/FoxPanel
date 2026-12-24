@@ -45,7 +45,7 @@ beforeEach(() => {
 });
 
 const itemOf = (name: string, more: Partial<MarketItem> = {}): MarketItem => ({
-  name: `foxpanel-component-${name}`, version: '2.0.0', reason: null, description: '', date: '', publisher: 'alice', downloads: 0, repository: '',
+  name: `foxpanel-component-${name}`, version: '2.0.0', reason: null, description: '', date: '', publisher: 'alice', downloads: 0,
   content: { kind: 'component', component: { id: `x.${name}`, form: 'service', name, code: false } }, ...more,
 });
 // 装着而不能使用的包，从 npm 装的；npm 为 null 时不是
@@ -295,7 +295,7 @@ test('安装确认框：列出仓库的各版本，不适用的附原因、不�
   market.items = [item];
   const asked: unknown[] = [];
   const answers: ((pkg: MarketPackage) => void)[] = [];
-  const pkgAt = (version: string, license: string): MarketPackage => ({ name: item.name, version, versions, license, readme: '', content: item.content, blocked: null });
+  const pkgAt = (version: string, license: string): MarketPackage => ({ name: item.name, version, versions, license, content: item.content, blocked: null });
   market.info = (name, version) => {
     asked.push([name, version]);
     return new Promise(r => { answers.push(r); });

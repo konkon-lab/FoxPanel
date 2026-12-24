@@ -61,7 +61,6 @@ interface Doc {
   best: string | null;                           // 默认的版本：latest 标签的，它不适用时是最新的适用版本，都不适用时仍是 latest 的；没有版本时为 null
   date(version: string): string;                 // 一个版本的发布时间；没有时为空字符串
   fresh(version: string): MarketBlock | null;    // 一个版本发布不满一天、不能安装；满一天时为 null
-  readme: string;
 }
 
 export class Market {
@@ -86,8 +85,7 @@ export class Market {
       if (!p || !isPackageName(p['name'])) return [];
       const downloads = isObject(o) && isObject(o['downloads']) && typeof o['downloads']['monthly'] === 'number' ? o['downloads']['monthly'] : 0;
       const publisher = isObject(p['publisher']) ? str(p['publisher']['username']) : '';
-      const links = isObject(p['links']) ? p['links'] : {};
-      return [{ name: str(p['name']), version: str(p['version']), description: str(p['description']), date: str(p['date']), publisher, downloads, repository: str(links['repository']) }];
+      return [{ name: str(p['name']), version: str(p['version']), description: str(p['description']), date: str(p['date']), publisher, downloads }];
     });
     const items: MarketItem[] = [];
     for (let i = 0; i < found.length; i += PARALLEL) {
@@ -131,10 +129,10 @@ export class Market {
     const latest = isObject(tags) ? tags['latest'] : undefined;
     const first = versions.find(v => v.version === latest) ?? versions[0];
     const best = first?.reason ? versions.find(v => !v.reason) ?? first : first;
-    return { release, versions, best: best?.version ?? null, date, fresh, readme: str(doc['readme']) };
+    return { release, versions, best: best?.version ?? null, date, fresh };
   }
 
-  // 一个包的信息：能装的各版本，和指定版本(没有指定时是默认的版本，见 Doc.best)的内容、许可证、README、不能安装的原因
+  // 一个包的信息：能装的各版本，和指定版本(没有指定时是默认的版本，见 Doc.best)的内容、许可证、不能安装的原因
   async info(name: string, version?: string): Promise<MarketPackage> {
     if (!isPackageName(name)) throw new Error(`不是组件包：${name}`);
     const doc = await this.read(this.registry(), name);
@@ -142,7 +140,7 @@ export class Market {
     const release = pick === null ? null : doc.release(pick);
     if (pick === null || !release) throw new Error(version ? `${name} 不存在版本 ${version}` : `${name} 没有可用的版本`);
     const { reason, content, license } = release;
-    const base = { name, version: pick, versions: doc.versions, license, readme: doc.readme };
+    const base = { name, version: pick, versions: doc.versions, license };
     if (reason) return { ...base, content, blocked: { kind: 'unusable', reason } };
     return { ...base, content, blocked: doc.fresh(pick) };
   }

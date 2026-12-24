@@ -58,7 +58,6 @@ export interface MarketItem {
   date: string;               // version 的发布时间
   publisher: string;
   downloads: number;          // 最近一个月的下载量
-  repository: string;
   content: MarketContent;     // version 的内容
 }
 
@@ -81,7 +80,6 @@ export type MarketPackage = {
   version: string;            // 当前查看的版本；没有指定时优先取适用于当前程序的
   versions: MarketVersion[];  // 发布满一天、没有弃用的各版本，新的在前
   license: string;
-  readme: string;
 } & (
   // 不能安装 version 的原因，能安装时为 null；version 的内容，没有合格的 foxpanel 字段时为 null
   | { blocked: null; content: MarketContent }

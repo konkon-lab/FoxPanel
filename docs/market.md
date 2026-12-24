@@ -230,7 +230,6 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 | `description` | 包的简介 |
 | `publisher` | 发布者的 npm 用户名 |
 | `downloads` | 最近一个月的下载量 |
-| `repository` | 存储库地址 |
 | `content` | 这个版本的内容(`MarketContent`，见下) |
 
 包的内容取自 `foxpanel` 字段，分两种，按 `kind` 区分：
@@ -250,7 +249,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 | `version` | 这次看的版本：指定的；没指定时是 `latest` 标签的版本，它不在 `versions` 里时是 `versions` 的第一个。这个版本不能用于当前程序时，改取 `versions` 里最新的适用版本；没有适用的版本时保持不变 |
 | `blocked` | 不能安装 `version` 的原因(`MarketBlock`，见下)，能安装时为 `null` |
 | `content` | 这个版本的内容(`MarketContent`)，没有合格的 `foxpanel` 字段时为 `null`；`blocked` 为 `null` 时总有值 |
-| `license` `readme` | 许可证、README |
+| `license` | 许可证 |
 
 不能安装的原因按 `kind` 区分，几种都符合时取排在前面的：
 

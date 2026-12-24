@@ -14,10 +14,10 @@ const summary = (id: string): MarketSummary => ({ id, form: 'service', name: id,
 const ONE: MarketContent = { kind: 'component', component: summary('v.tts') };
 const PACK: MarketContent = { kind: 'pack', pack: { name: '某家语音', main: 'v.main', components: [summary('v.main'), summary('v.tts')] } };
 const itemOf = (content: MarketContent): MarketItem => ({
-  name: 'foxpanel-x', version: '1.0.0', reason: null, description: '', date: '', publisher: '', downloads: 0, repository: '', content,
+  name: 'foxpanel-x', version: '1.0.0', reason: null, description: '', date: '', publisher: '', downloads: 0, content,
 });
 const pkgOf = (content: MarketContent | null, blocked: MarketBlock): MarketPackage & { blocked: MarketBlock } => ({
-  name: 'foxpanel-x', version: '1.0.0', versions: [], license: 'MIT', readme: '', content, blocked,
+  name: 'foxpanel-x', version: '1.0.0', versions: [], license: 'MIT', content, blocked,
 });
 // write 写出的简体中文文字；各语言的文字均有文案且互不相同
 function everyLanguage(t: TestContext, write: () => string): string {
@@ -61,7 +61,7 @@ test('不能用于当前程序：原因之后写明更新程序或等待作者�
 
 test('选择较早的适用版本：写明最新的版本和它不适用的原因；最新的版本适用、所选版本不适用或不在列表里时没有说明', t => {
   const newest: MarketVersion = { version: '4.0.0', reason: { kind: 'appOld', needs: '0.7.0' } };
-  const pkgAt = (version: string, versions: MarketVersion[]): MarketPackage => ({ name: 'foxpanel-x', version, versions, license: '', readme: '', content: ONE, blocked: null });
+  const pkgAt = (version: string, versions: MarketVersion[]): MarketPackage => ({ name: 'foxpanel-x', version, versions, license: '', content: ONE, blocked: null });
   const list = [newest, { version: '3.4.0', reason: null }, { version: '3.0.0', reason: null }, { version: '2.0.0', reason: { kind: 'missing' as const } }];
   assert.equal(everyLanguage(t, () => earlierText(pkgAt('3.4.0', list)) ?? ''), '最新的 4.0.0 至少需要程序 0.7.0，当前为 0.5.0。已选择适用的 3.4.0。');
   assert.match(earlierText(pkgAt('3.0.0', list)) ?? '', /已选择适用的 3\.0\.0。$/);

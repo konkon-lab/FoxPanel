@@ -8,7 +8,7 @@ const { BROKEN_KEY } = await import('../components/_shared/window/unusable.ts');
 
 const summary = (id: string, form: ComponentForm, code: boolean, name = id): MarketSummary => ({ id, form, name, code });
 const listing = (name: string, content: MarketContent): MarketItem => ({
-  name, version: '1.2.0', reason: null, description: 'npm 上的简介', date: '2026-12-01', publisher: 'someone', downloads: 10, repository: '', content,
+  name, version: '1.2.0', reason: null, description: 'npm 上的简介', date: '2026-12-01', publisher: 'someone', downloads: 10, content,
 });
 const item = (name: string, component: MarketSummary): MarketItem => listing(name, { kind: 'component', component });
 const packItem = (name: string, pack: MarketPack): MarketItem => listing(name, { kind: 'pack', pack });
