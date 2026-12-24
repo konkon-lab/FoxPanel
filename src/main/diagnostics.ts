@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import type { LeaveReason, PartHost } from './components/part.ts';
+import type { Log } from './logs.ts';
+import { readDataFile, replaceFile } from '../shared/data-file.ts';
 import type { Received } from '../shared/host-protocol.ts';
 import { isComponentId } from '../shared/manifest.ts';
 import type { Diagnostic } from '../shared/public/main.ts';
@@ -87,34 +88,26 @@ export class Diagnostics {
   private entries: Entry[] = [];
   private seq = 0;                                         // 最近一条记录的序号
   private closed = false;
-  private readonly warn: () => void;
+  private readonly log: Log;
   private readonly now: () => number;
-  private warned = false;
+  private warned = false;   // 已记过一次无法写入
   private errors = 0;
   private windowEnd = 0;
 
-  // warn 在第一次无法写入记录时调用，now 是当前时间(毫秒)
-  constructor(file: string, appVersion: string, warn: () => void, now: () => number) {
+  // now 是当前时间(毫秒)
+  constructor(file: string, appVersion: string, log: Log, now: () => number) {
     this.file = file;
     this.current = { run: this.run, version: appVersion };
-    this.warn = warn;
+    this.log = log;
     this.now = now;
-    let previous: unknown;
-    try {
-      const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (isObject(data)) {
-        previous = data['running'];
-        if (Array.isArray(data['events'])) {
-          this.entries = data['events'].slice(-KEEP).map(readEntry).filter((e): e is Entry => e !== null);
-        }
-        this.seq = Math.max(isSeq(data['seq']) ? data['seq'] : 0, ...this.entries.map(e => e.seq));
-        if (isObject(data['cursors'])) {
-          for (const [id, last] of Object.entries(data['cursors'])) {
-            if (isComponentId(id) && isSeq(last) && last <= this.seq) this.cursors.set(id, last);
-          }
-        }
+    const { running: previous, seq, events, cursors } = readDataFile(file, log).data;
+    if (Array.isArray(events)) this.entries = events.slice(-KEEP).map(readEntry).filter((e): e is Entry => e !== null);
+    this.seq = Math.max(isSeq(seq) ? seq : 0, ...this.entries.map(e => e.seq));
+    if (isObject(cursors)) {
+      for (const [id, last] of Object.entries(cursors)) {
+        if (isComponentId(id) && isSeq(last) && last <= this.seq) this.cursors.set(id, last);
       }
-    } catch { /* 首次运行或记录损坏 */ }
+    }
     this.prune();
     // 异常中断也可能由断电或强制结束引起，时间为发现时间。
     if (validRun(previous)) this.add({ process: 'main', type: 'interrupted', reason: 'unclean-exit' }, previous);
@@ -128,14 +121,12 @@ export class Diagnostics {
   }
 
   private save(): void {
-    const tmp = this.file + '.tmp';
     try {
-      fs.writeFileSync(tmp, JSON.stringify({
+      replaceFile(this.file, JSON.stringify({
         running: this.closed ? null : this.current, seq: this.seq, events: this.entries.map(e => ({ seq: e.seq, ...e.event })), cursors: Object.fromEntries(this.cursors),
       }));
-      fs.renameSync(tmp, this.file);
     } catch {
-      if (!this.warned) this.warn();
+      if (!this.warned) this.log('cannot save diagnostics', 'warn');
       this.warned = true;
     }
   }

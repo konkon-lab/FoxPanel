@@ -114,7 +114,7 @@ function createPlatform(): Platform {
 
 // 打开诊断记录：交给核心，崩溃和退出也写入它
 function openDiagnostics({ log }: Core): Diagnostics {
-  return diagnostics = new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'), systemClock.now);
+  return diagnostics = new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), log, systemClock.now);
 }
 
 // 记录正常退出并关闭诊断；已关闭时不做

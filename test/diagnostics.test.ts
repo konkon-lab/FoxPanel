@@ -18,7 +18,9 @@ function rig(t: TestContext) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'diagnostics.json');
   const clock = { now: Date.now() };   // 从当前时间起：上报的组件按系统时间舍弃过期的记录
-  const open = (v = '1.0.0-beta.2'): Diagnostics => new Diagnostics(file, v, () => assert.fail('写入失败'), () => clock.now);
+  const logged: string[] = [];
+  const open = (v = '1.0.0-beta.2'): Diagnostics => new Diagnostics(file, v, text => { logged.push(text); }, () => clock.now);
+  t.after(() => assert.deepEqual(logged, []));
   const book = open();
   const source: DiagnosticsService = {
     run: book.run,
@@ -28,7 +30,7 @@ function rig(t: TestContext) {
     },
     reset: () => book.reset(ID),
   };
-  return { file, open, book, source, clock };
+  return { file, open, book, source, clock, logged };
 }
 
 test('异常摘要只保留异常类别和入口行列号，过滤目录、消息、用户数据和附加字段', t => {
@@ -137,8 +139,8 @@ test('组件不再运行时停止其订阅、保留进度，重新加载时不�
   assert.deepEqual(seen, ['TypeError', 'RangeError']);
 });
 
-test('异常中断属于上次运行，正常关闭不多记一次；损坏的文件可以恢复', t => {
-  const { open, book, file } = rig(t);
+test('异常中断属于上次运行，正常关闭不多记一次；损坏的文件另存一份后从空记录开始', t => {
+  const { open, book, file, logged } = rig(t);
   const seen: Diagnostic[] = [];
   book.watch(ID, 1, e => seen.push(e));
   const after = open('2.0.0');
@@ -152,6 +154,16 @@ test('异常中断属于上次运行，正常关闭不多记一次；损坏的�
   fs.writeFileSync(file, '{');
   open().close();
   assert.doesNotThrow(() => JSON.parse(fs.readFileSync(file, 'utf8')));
+  assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), '{');
+  assert.match(logged.splice(0).join('\n'), /^cannot read .*diagnostics\.json .*$/);
+});
+
+test('诊断记录无法写入时只记一行日志', t => {
+  const { book, file, logged } = rig(t);
+  fs.rmSync(path.dirname(file), { recursive: true });
+  book.add(error);
+  book.add(error);
+  assert.deepEqual(logged.splice(0), ['cannot save diagnostics']);
 });
 
 test('诊断最多保留 128 条，超过七天的记录不再交付', t => {

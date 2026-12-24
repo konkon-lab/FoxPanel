@@ -4,8 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { StorageOp } from '../../shared/public/services.ts';
+import { badCopy, readDataFile, replaceFile } from '../../shared/data-file.ts';
 import { isComponentId } from '../../shared/manifest.ts';
 import { isObject } from '../../shared/util.ts';
+import type { Log } from '../logs.ts';
 
 const DATA_MAX = 1024 * 1024;   // 一个组件的数据存成 JSON 后的最大长度(字符，UTF-16 码元)
 
@@ -21,10 +23,12 @@ function parseOp(raw: unknown): StorageOp {
 
 export class ComponentStorage {
   private readonly dir: string;
+  private readonly log: Log;
   private readonly cache = new Map<string, Record<string, unknown>>();
 
-  constructor(dir: string) {
+  constructor(dir: string, log: Log) {
     this.dir = dir;
+    this.log = log;
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -36,11 +40,7 @@ export class ComponentStorage {
   private load(id: string): Record<string, unknown> {
     const hit = this.cache.get(id);
     if (hit) return hit;
-    let data: Record<string, unknown> = {};
-    try {
-      const raw: unknown = JSON.parse(fs.readFileSync(this.file(id), 'utf8'));
-      if (isObject(raw)) data = raw;
-    } catch { /* 文件尚不存在 */ }
+    const { data } = readDataFile(this.file(id), (text, level) => this.log(text, level, id));
     this.cache.set(id, data);
     return data;
   }
@@ -56,13 +56,16 @@ export class ComponentStorage {
     else delete next[c.key];
     const text = JSON.stringify(next);
     if (text.length > DATA_MAX) throw new Error('数据超过 1 MB');
-    fs.writeFileSync(file, text);
+    replaceFile(file, text);
     this.cache.set(id, next);
     return null;
   }
 
+  // 卸载组件：删除它的数据，连同无法读取时另存的一份
   removeAll(id: string): void {
+    const file = this.file(id);
     this.cache.delete(id);
-    fs.rmSync(this.file(id), { force: true });
+    fs.rmSync(file, { force: true });
+    fs.rmSync(badCopy(file), { force: true });
   }
 }

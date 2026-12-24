@@ -1,7 +1,7 @@
 // 用量账本文件(数据文件夹的 usage.json)：组件记的每一笔按天汇总，变化后延迟写盘并通知；写盘时只留最近 KEEP_DAYS 个有记录的日子。
 
-import fs from 'node:fs';
-import type { UsageBook } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext, UsageBook } from '@konkon-lab/foxpanel-sdk';
+import { readDataFile, replaceFile } from '../../_shared/data-file.ts';
 import { dayOf, isObject } from '../../_shared/util.ts';
 import { finiteNumbers, isFiniteNumber, mergeTotal, parseBook } from './book.ts';
 
@@ -12,15 +12,13 @@ const ITEM_MAX = 64;     // item 名最长字数
 export class UsageMeter {
   private readonly file: string;
   private readonly changed: (book: UsageBook) => void;
-  private data: UsageBook = {};
+  private readonly data: UsageBook;
   private saveTimer: NodeJS.Timeout | undefined;
 
-  constructor(file: string, changed: (book: UsageBook) => void) {
+  constructor(file: string, log: MainContext['log'], changed: (book: UsageBook) => void) {
     this.file = file;
     this.changed = changed;
-    try {
-      this.data = parseBook(JSON.parse(fs.readFileSync(file, 'utf8')));
-    } catch { /* 文件不存在或无法解析时使用空账本 */ }
+    this.data = parseBook(readDataFile(file, log).data);
   }
 
   get book(): UsageBook {
@@ -60,7 +58,7 @@ export class UsageMeter {
     const days = Object.keys(this.data).sort();
     for (const d of days.slice(0, Math.max(0, days.length - KEEP_DAYS))) delete this.data[d];
     try {
-      fs.writeFileSync(this.file, JSON.stringify(this.data));
+      replaceFile(this.file, JSON.stringify(this.data));
     } catch {
       // 写入失败时下次重试
     }

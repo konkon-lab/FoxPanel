@@ -12,7 +12,7 @@ export default {
   name: 'yanuo.usage',
   apply(ctx: MainContext) {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const meter = new UsageMeter(path.join(ctx.dataDir, 'usage.json'), () => {
+    const meter = new UsageMeter(path.join(ctx.dataDir, 'usage.json'), (text, level) => ctx.log(text, level), () => {
       timer ??= setTimeout(() => {
         timer = undefined;
         ctx.bus.send(BOOK, meter.book);

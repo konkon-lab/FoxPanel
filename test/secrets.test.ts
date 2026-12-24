@@ -11,16 +11,18 @@ const cipher: Cipher = {
   decrypt: s => Promise.resolve([...Buffer.from(s, 'base64').toString()].reverse().join('')),
 };
 
+const open = (file: string): SecretStore => new SecretStore(file, cipher, text => assert.fail(text));
+
 test('secret：只存加密后的值，能解回来；清除、卸载组件时删掉，重新读文件后还在', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));
   const file = path.join(dir, 'secrets.json');
-  const store = new SecretStore(file, cipher);
+  const store = open(file);
   await store.set('a.tts', 'apiKey', 'sk-123');
   await store.set('a.tts', 'other', 'x');
   await store.set('b.asr', 'apiKey', 'sk-456');
   assert.ok(!fs.readFileSync(file, 'utf8').includes('sk-123'));
   assert.equal(await store.get('a.tts', 'apiKey'), 'sk-123');
-  assert.ok(new SecretStore(file, cipher).has('b.asr', 'apiKey'));
+  assert.ok(open(file).has('b.asr', 'apiKey'));
   await store.set('a.tts', 'other', '');
   assert.ok(!store.has('a.tts', 'other'));
   store.removeAll('a.tts');
@@ -35,11 +37,11 @@ test('secret 预览：显示前 4 位和后 2 位，过短时全部遮盖；仅�
   assert.equal(maskSecret('abc123'), '••••••');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));
   const file = path.join(dir, 'secrets.json');
-  const store = new SecretStore(file, cipher);
+  const store = open(file);
   await store.set('a.tts', 'apiKey', 'sk-abcdefgh12');
   assert.equal(store.hint('a.tts', 'apiKey'), 'sk-a••••••12');
   assert.ok(!fs.readFileSync(file, 'utf8').includes('sk-a'));
-  const again = new SecretStore(file, cipher);
+  const again = open(file);
   assert.equal(again.hint('a.tts', 'apiKey'), '');
   await again.warm();
   assert.equal(again.hint('a.tts', 'apiKey'), 'sk-a••••••12');

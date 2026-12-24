@@ -8,12 +8,16 @@ import { UsageMeter } from '../components/usage/src/meter.ts';
 import { money } from '../components/usage/src/money.ts';
 import { tickStep } from '../components/usage/src/ticks.ts';
 
+// 打开一个账本文件；logged 收日志，没有给时不应记日志
+const open = (file: string, changed: () => void = () => undefined, logged?: string[]): UsageMeter =>
+  new UsageMeter(file, text => (logged ? void logged.push(text) : assert.fail(text)), changed);
+
 test('用量：按天、组件、项累计，次数自增；任一记录价格未知时该项不计费用；坏数据忽略', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-usage-'));
   try {
     const file = path.join(dir, 'usage.json');
     let changes = 0;
-    const m = new UsageMeter(file, () => changes++);
+    const m = open(file, () => { changes++; });
     const d1 = new Date(2026, 9, 27, 12);
     const d2 = new Date(2026, 9, 28, 12);
     m.add('a.tts', { item: 'v3-flash', amount: { chars: 10 }, cost: 0.001 }, d1);
@@ -33,7 +37,7 @@ test('用量：按天、组件、项累计，次数自增；任一记录价格�
     assert.deepEqual(summarize(m.book, days, 'a.mt').items['qwen']?.amount, { input: 100, output: 50 });
     assert.deepEqual(dayCosts(m.book, '2026-10-28'), { 'a.tts': 0.002, 'a.mt': 0.0003 });
     m.flush();
-    assert.equal(new UsageMeter(file, () => undefined).book['2026-10-28']?.['a.tts']?.['v3-flash']?.calls, 1);
+    assert.equal(open(file).book['2026-10-28']?.['a.tts']?.['v3-flash']?.calls, 1);
     m.removeAll('a.tts');
     assert.equal(summarize(m.book, days, 'a.tts').cost, 0);
     assert.ok(m.book['2026-10-28']?.['a.mt']);
@@ -51,7 +55,7 @@ test('用量文件：格式对的原样读回；读取时舍弃结构不正确�
       '2026-10-28': {},
     };
     fs.writeFileSync(file, JSON.stringify(good));
-    const kept = new UsageMeter(file, () => undefined);
+    const kept = open(file);
     assert.deepEqual(kept.book, good);
     kept.flush();
     assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(good));
@@ -69,16 +73,21 @@ test('用量文件：格式对的原样读回；读取时舍弃结构不正确�
         'a.mt': [1, 2],
       },
     }));
-    const m = new UsageMeter(file, () => undefined);
+    const m = open(file);
     assert.deepEqual(m.book, { '2026-10-28': { 'a.tts': { ok: { amount: { chars: 10 }, calls: 1, cost: 0.5 } } } });
     m.add('a.mt', { item: 'qwen', amount: { input: 1 } }, new Date(2026, 9, 28, 12));
     m.flush();
     assert.deepEqual(summarize(m.book, ['2026-10-27', '2026-10-28'], 'a.tts'), { items: { ok: { amount: { chars: 10 }, calls: 1, cost: 0.5 } }, cost: 0.5 });
     assert.deepEqual(dayCosts(m.book, '2026-10-28'), { 'a.tts': 0.5, 'a.mt': 0 });
 
+    // 无法读取的账本：从空账本记起并记一行警告，写盘后原文件的副本仍在
     for (const bad of ['[1,2]', '"text"', 'null', '{坏的']) {
       fs.writeFileSync(file, bad);
-      assert.deepEqual(new UsageMeter(file, () => undefined).book, {});
+      const logged: string[] = [];
+      const fresh = open(file, undefined, logged);
+      assert.deepEqual([fresh.book, logged.length], [{}, 1]);
+      fresh.flush();
+      assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readFileSync(`${file}.bad`, 'utf8')], ['{}', bad]);
     }
     assert.deepEqual(parseBook(undefined), {});
   } finally {
@@ -90,12 +99,12 @@ test('用量文件：写盘时只留最近 400 个有记录的日子，隔多久
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-usage-'));
   try {
     const file = path.join(dir, 'usage.json');
-    const m = new UsageMeter(file, () => undefined);
+    const m = open(file);
     // 每 7 天记一笔，共 402 个日子(跨七年多)
     for (let i = 0; i < 402; i++) m.add('a.tts', { item: 'm', amount: { chars: 1 } }, new Date(2019, 0, 1 + i * 7, 12));
     const days = Object.keys(m.book).sort();
     m.flush();
-    assert.deepEqual(Object.keys(new UsageMeter(file, () => undefined).book).sort(), days.slice(2));
+    assert.deepEqual(Object.keys(open(file).book).sort(), days.slice(2));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

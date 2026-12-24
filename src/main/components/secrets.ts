@@ -1,8 +1,8 @@
 // 组件的 secret 设置：用系统凭据(safeStorage，Windows 上是 DPAPI)加密成 base64，存 userData/secrets.json，
 // 键为「组件id/设置key」。主窗口仅获得中间部分被遮蔽的预览(前 4 位和后 2 位，只在内存里)，明文只在主进程解密后交给主进程组件。
 
-import fs from 'node:fs';
-import { isObject } from '../../shared/util.ts';
+import { readDataFile, replaceFile } from '../../shared/data-file.ts';
+import type { Log } from '../logs.ts';
 
 export interface Cipher {
   encrypt(text: string): Promise<string>;   // → base64
@@ -23,16 +23,11 @@ export class SecretStore {
   private data: Record<string, string>;                 // keyOf → 加密后的 base64
   private readonly hints = new Map<string, string>();   // 预览，只在内存
 
-  constructor(file: string, cipher: Cipher) {
+  constructor(file: string, cipher: Cipher, log: Log) {
     this.file = file;
     this.cipher = cipher;
     this.data = {};
-    try {
-      const raw: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (isObject(raw)) {
-        for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') this.data[k] = v;
-      }
-    } catch { /* 文件尚不存在 */ }
+    for (const [k, v] of Object.entries(readDataFile(file, log).data)) if (typeof v === 'string') this.data[k] = v;
   }
 
   // 启动时解密一遍，算出各 secret 的预览
@@ -93,6 +88,6 @@ export class SecretStore {
   }
 
   private save(): void {
-    fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2));
+    replaceFile(this.file, JSON.stringify(this.data, null, 2));
   }
 }

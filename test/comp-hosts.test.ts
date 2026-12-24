@@ -83,7 +83,7 @@ function rig(t: TestContext): Rig {
   const logged: string[] = [];
   const mic: unknown[][] = [];
   const world = { state: MICS, accept: true };
-  const diagnostics = new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败'), () => Date.now());
+  const diagnostics = new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, text => assert.fail(text), () => Date.now());
   const log: Log = (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`);
   const hosts = new ComponentHosts({
     fork: (file, { name, env }) => electron.fork(file, [], { serviceName: name, env }),
@@ -93,7 +93,7 @@ function rig(t: TestContext): Rig {
     },
     now: () => Date.now(),
     diagnostics,
-    file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
+    file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir, log),
     log,
     opening: () => [{ t: 'info', info }, { t: 'pnList', panels: PANELS }, { t: 'vmState', state: world.state }, { t: 'logs', lines: [] }],
     bus: (channel, data) => bus.push([channel, data]), changed: () => { changed++; },

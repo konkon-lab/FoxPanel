@@ -440,9 +440,11 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 ## 存放位置
 
 - 组件：预装组件和从市场装的在 `%APPDATA%\FoxPanel\components\node_modules\<包名>\`(组合包里的组件在包文件夹的子文件夹里，见 [组件市场](market.md))；zip 装的在 `components\<id>\`
-- 设置：`%APPDATA%\FoxPanel\config.json`(读不了、不是 JSON 或内容不是对象时按默认设置启动，原文件另存一份 `config.json.bad`)；secret：`secrets.json`(加密)
+- 设置：`%APPDATA%\FoxPanel\config.json`；secret：`secrets.json`(加密)
 - 面板页面自己存的东西(localStorage、IndexedDB)：每块面板一个源，互不相通；画布页面按开它的组件各一个源；需随组件保存的数据放入 `ctx.storage`
 - 语言的 rime 文件：`%APPDATA%\FoxPanel\rime\data\`
 - 组件自己的数据(`ctx.storage`)：`%APPDATA%\FoxPanel\component-data\<id>.json`
+
+设置、secret、组件数据的文件存在而无法读取时，原文件另存一份 `<文件名>.bad`，分别按默认设置、没有 secret、没有数据继续(见 [总体结构](architecture.md#数据文件夹))。
 
 组件目录、设置、secret、组件数据的规则见 [组件管理](component-manager.md)。

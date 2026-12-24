@@ -1,13 +1,13 @@
 // 配置文件 config.json：读取并收窄为 Settings(缺失项使用默认值，格式无效的项予以修正)、整份保存；
 // 当前的设置由 Config 持有。
 
-import fs from 'node:fs';
 import { readComponents } from './components/settings.ts';
+import { readDataFile, replaceFile } from '../shared/data-file.ts';
 import type { LanguageSetting } from '../shared/public/base.ts';
 import { CLOSE_ACTIONS, THEME_MODES, type AppSettings, type PanelSettings, type Settings } from '../shared/public/fox.ts';
 import { DEFAULT_APP } from '../shared/types.ts';
 import type { Log } from './logs.ts';
-import { errorText, isLocale, isObject } from '../shared/util.ts';
+import { isLocale, isObject } from '../shared/util.ts';
 
 // 主窗口缩放的范围(倍数)
 const ZOOM_MIN = 0.5;
@@ -60,43 +60,14 @@ export function readSettings(raw: unknown, preinstalledDir: string): Settings {
   };
 }
 
-// 读配置文件。没有文件 = 首次启动，用默认设置；读不了、不是 JSON、内容不是对象时
-// 把文件另存一份 <file>.bad 并写日志，用默认设置
+// 读配置文件。没有文件(首次启动)、文件无法读取时用默认设置
 export function loadSettings(file: string, preinstalledDir: string, log: Log): Settings {
-  let config: unknown;
-  let problem = '';
-  try {
-    config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!isObject(config)) problem = 'not an object';
-  } catch (e) {
-    if (!isObject(e) || e['code'] !== 'ENOENT') problem = errorText(e);
-  }
-  if (problem) {
-    log(`config file unreadable (${problem}), using defaults; a copy is kept as ${file}.bad`, 'warn');
-    try {
-      fs.copyFileSync(file, `${file}.bad`);
-    } catch {
-      // 文件本身无法读取时无法保留副本
-    }
-  }
-  return readSettings(isObject(config) ? config['settings'] : undefined, preinstalledDir);
+  return readSettings(readDataFile(file, log).data['settings'], preinstalledDir);
 }
 
-// 整份保存：经临时文件替换原文件，写到一半退出时原文件不受影响；
-// 替换不了时(Windows 上原文件正被别的程序开着)直接写原文件，不留临时文件
+// 整份保存
 export function saveSettings(file: string, settings: Settings): void {
-  const tmp = `${file}.tmp`;
-  const data = JSON.stringify({ settings }, null, 2);
-  fs.writeFileSync(tmp, data);
-  try {
-    fs.renameSync(tmp, file);
-  } catch {
-    try {
-      fs.writeFileSync(file, data);
-    } finally {
-      fs.rmSync(tmp, { force: true });
-    }
-  }
+  replaceFile(file, JSON.stringify({ settings }, null, 2));
 }
 
 export interface ConfigDeps {

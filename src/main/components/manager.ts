@@ -119,7 +119,7 @@ export class ComponentManager {
       ...(deps.workspace ? { workspace: true } : {}), ...(deps.extra ? { extra: deps.extra } : {}),
     });
     this.zip = new ZipComponents(path.join(deps.userData, 'components'), this.store);
-    this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'));
+    this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'), deps.log);
     this.yarn = new Yarn({
       dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
       registry: () => deps.get().market.registry, scripts: () => deps.get().market.scripts,
@@ -127,7 +127,7 @@ export class ComponentManager {
       setTimer: deps.clock.setTimer,
     });
     this.market = new Market(() => deps.get().market.registry, deps.version, deps.clock.now);
-    this.secrets = new SecretStore(path.join(deps.userData, 'secrets.json'), deps.cipher);
+    this.secrets = new SecretStore(path.join(deps.userData, 'secrets.json'), deps.cipher, deps.log);
   }
 
   // 预装组件装进组件项目(从源码运行时不装，直接读构建产物)，扫描，开始监视开发文件夹；尚未列入顺序的预装组件追加到末尾

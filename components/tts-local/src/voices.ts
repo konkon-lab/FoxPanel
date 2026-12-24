@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Text } from '@konkon-lab/foxpanel-sdk';
+import { replaceFile } from '../../_shared/data-file.ts';
 import { isObject, isText } from '../../_shared/util.ts';
 import type { Timbre } from './engine.ts';
 import type { Voice } from './state.ts';
@@ -82,7 +83,7 @@ export class Voices {
   rename(id: string, name: string): void {
     if (!ids(this.own).includes(id)) return;
     const info = infoIn(path.join(this.own, id));
-    if (info) fs.writeFileSync(path.join(this.own, id, INFO), `${JSON.stringify({ ...info, name }, null, 2)}\n`);
+    if (info) replaceFile(path.join(this.own, id, INFO), `${JSON.stringify({ ...info, name }, null, 2)}\n`);
   }
 
   // 删除音色及从其参考音频提取的数据；内置或不存在的音色不做处理
