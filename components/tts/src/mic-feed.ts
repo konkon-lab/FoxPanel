@@ -21,16 +21,7 @@ export interface MicFeed {
   close(): void;                 // 排队中的块均不送出
 }
 
-// 计时：当前时刻(毫秒，只增)和等待一段时间(毫秒)
-export interface MicTiming {
-  now(): number;
-  sleep(ms: number): Promise<void>;
-}
-
-const TIMING: MicTiming = {
-  now: () => performance.now(),
-  sleep: ms => new Promise(resolve => { setTimeout(resolve, ms); }),
-};
+const sleep = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
 
 type Mic = Pick<VirtualMicService, 'begin' | 'audio' | 'end' | 'cancel'>;
 
@@ -38,7 +29,7 @@ type Mic = Pick<VirtualMicService, 'begin' | 'audio' | 'end' | 'cancel'>;
 // 不在等待中的句子的块、格式不符的消息不处理；块的序号不匹配或采样不合格时该句作废，已开始的段取消。
 // 已交出的声音比实际时间超前 LEAD_MS 以上时，下一块等到超前量不超过 LEAD_MS 才交出，后续句子随之等待。
 // 媒体页部分发完一句才发下一句：一句的消息到达时，编号比它小且仍在等待的句子无法收齐，已开始的段就此结束
-export function micFeed(mic: Mic, log: (text: string, level?: 'warn' | 'error') => void, timing: MicTiming = TIMING): MicFeed {
+export function micFeed(mic: Mic, log: (text: string, level?: 'warn' | 'error') => void): MicFeed {
   const waiting = new Map<number, number>();   // 句子编号 → 下一块的序号
   let chain = Promise.resolve();               // 各块依次处理
   let heard = 0;                               // 媒体页部分发回过消息的句子中的最大编号
@@ -65,7 +56,7 @@ export function micFeed(mic: Mic, log: (text: string, level?: 'warn' | 'error') 
   // 等待至已交出的声音比实际时间超前不超过 LEAD_MS；已交出的声音按实际时间已播放完毕时，本轮从当前时刻重新计算
   async function pace(): Promise<void> {
     for (;;) {
-      const now = timing.now();
+      const now = performance.now();
       if (now - runStart >= runMs) {
         runStart = now;
         runMs = 0;
@@ -73,7 +64,7 @@ export function micFeed(mic: Mic, log: (text: string, level?: 'warn' | 'error') 
       }
       const over = runMs - (now - runStart) - LEAD_MS;
       if (over <= 0 || closed) return;
-      await timing.sleep(over);
+      await sleep(over);
     }
   }
 

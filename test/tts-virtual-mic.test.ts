@@ -5,6 +5,7 @@ import { PCM, PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
 import { LEAD_MS, micFeed } from '../components/tts/src/mic-feed.ts';
 import { loadMain } from './component-context.ts';
+import { fakeClock } from './fake-clock.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { ServedRelay } from './served-relay.ts';
 
@@ -266,14 +267,25 @@ test('语音合成送进虚拟麦克风：组件卸载后，等待虚拟麦克�
   assert.deepEqual([tts.mic, tts.open, tts.logs.length], [[['begin', 1, 0]], 0, logged]);
 });
 
-// 送采样的那一层接在假的虚拟麦克风和假的计时上：sleep 把时刻往后拨；每次 audio 记下交出之前超前实际时间多少毫秒(leads)
-function paced() {
+const CHUNK_MS = 500;   // 48000 字节的一块的时长(毫秒)
+
+// 送采样的那一层连接到假的虚拟麦克风，时间由 elapse 推进；每次 audio 记录交出之前超前实际时间的毫秒数(leads)
+function paced(t: TestContext) {
+  const clock = fakeClock(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = {
-    now: 1000,
-    slept: 0,
     calls: [] as unknown[][],
     leads: [] as number[],
     logs: [] as string[],
+    // 时间经过 ms 毫秒：每次推进一块的时长，到时的块均处理完再继续
+    elapse: async (ms: number): Promise<void> => {
+      for (let left = ms; left > 0; left -= CHUNK_MS) {
+        const step = Math.min(left, CHUNK_MS);
+        clock.now += step;
+        t.mock.timers.tick(step);
+        await settle();
+      }
+    },
   };
   let first: number | null = null;   // 第一块交出的时刻
   let handed = 0;                    // 交出的声音的时长(毫秒)
@@ -283,70 +295,65 @@ function paced() {
       return Promise.resolve(true);
     },
     audio: (clip, pcm) => {
-      first ??= p.now;
-      p.leads.push(handed - (p.now - first));
-      handed += pcm.length / 96;
+      first ??= clock.now;
+      p.leads.push(handed - (clock.now - first));
+      handed += pcm.length / 48000 * CHUNK_MS;
       p.calls.push(['audio', clip, pcm.length]);
     },
     end: clip => { p.calls.push(['end', clip]); },
     cancel: clip => { p.calls.push(['cancel', clip]); },
-  }, text => { p.logs.push(text); }, {
-    now: () => p.now,
-    sleep: ms => {
-      p.now += ms;
-      p.slept += ms;
-      return Promise.resolve();
-    },
-  });
+  }, text => { p.logs.push(text); });
   return { p, feed };
 }
 
-test('语音合成送进虚拟麦克风：一次到齐的 300 块(150 秒)按序全部交出，交出的声音比实际时间超前不超过上限；放完之后到的块立即交出', async () => {
-  const { p, feed } = paced();
+test('语音合成送进虚拟麦克风：一次到齐的 300 块(150 秒)按序全部交出，交出的声音比实际时间超前不超过上限；放完之后到的块立即交出', async t => {
+  const { p, feed } = paced(t);
   const CHUNKS = 300;
   feed.expect(1);
   for (let index = 0; index < CHUNKS; index++) feed.receive({ seq: 1, index, last: index === CHUNKS - 1, pcm: new Uint8Array(48000) });
   // 块排着等交出的句子不受等待句数上限的影响
   for (let seq = 2; seq <= 40; seq++) feed.expect(seq);
   await settle();
+  // 前 299 块(149.5 秒)的超前量降到上限时交出最后一块
+  await p.elapse(149_500 - LEAD_MS - CHUNK_MS);
+  assert.equal(p.leads.length, CHUNKS - 1);
+  await p.elapse(CHUNK_MS);
   assert.deepEqual(p.calls, [['begin', 1], ...Array.from({ length: CHUNKS }, () => ['audio', 1, 48000]), ['end', 1]]);
-  assert.equal(p.leads.length, CHUNKS);
-  assert.ok(Math.max(...p.leads) <= LEAD_MS, `超前 ${Math.max(...p.leads)} 毫秒`);
-  // 最后一块交出时前 299 块(149.5 秒)超前刚好到上限
-  assert.deepEqual([p.slept, p.logs], [149_500 - LEAD_MS, []]);
+  assert.equal(Math.max(...p.leads), LEAD_MS);
+  assert.deepEqual(p.logs, []);
 
   // 交出的声音按实际时间放完之后：下一句不等
-  p.now += 2 * LEAD_MS;
-  const slept = p.slept;
+  await p.elapse(2 * LEAD_MS);
   for (let index = 0; index < 20; index++) feed.receive({ seq: 40, index, last: index === 19, pcm: new Uint8Array(48000) });
   await settle();
-  assert.deepEqual([p.calls.length, p.calls.at(-1), p.slept - slept], [CHUNKS + 2 + 22, ['end', 40], 0]);
+  assert.deepEqual([p.calls.length, p.calls.at(-1)], [CHUNKS + 2 + 22, ['end', 40]]);
   // 一条消息都没发回的句子只留最近 32 句(第 9 到 40 句)；第 40 句的块到时第 9 到 39 句不等了，各记一行
   assert.deepEqual([p.logs.length, p.logs[0], p.logs.at(-1)], [31, 'sentence 9 dropped: no samples arrived', 'sentence 39 dropped: no samples arrived']);
 });
 
-test('语音合成送进虚拟麦克风：虚拟麦克风不能送声音时在等的句子作废并记一行，排着的块不交出也不等；之后的句子照常，节拍从头算', async () => {
-  const { p, feed } = paced();
+test('语音合成送进虚拟麦克风：虚拟麦克风不能送声音时在等的句子作废并记一行，排着的块不交出也不等；之后的句子照常，节拍从头算', async t => {
+  const { p, feed } = paced(t);
   feed.expect(1);
   feed.expect(2);
   for (let index = 0; index < 60; index++) feed.receive({ seq: 1, index, last: index === 59, pcm: new Uint8Array(48000) });
   feed.lost();
   await settle();
-  assert.deepEqual([p.calls, p.slept, p.logs], [[], 0, ['2 sentence(s) dropped: the virtual microphone stopped']]);
+  assert.deepEqual([p.calls, p.logs], [[], ['2 sentence(s) dropped: the virtual microphone stopped']]);
   feed.lost();
   assert.equal(p.logs.length, 1, '没有在等的句子时不记');
   feed.expect(3);
   for (let index = 0; index < 2; index++) feed.receive({ seq: 3, index, last: index === 1, pcm: new Uint8Array(48000) });
   await settle();
-  assert.deepEqual([p.calls, p.slept], [[['begin', 3], ['audio', 3, 48000], ['audio', 3, 48000], ['end', 3]], 0]);
+  assert.deepEqual(p.calls, [['begin', 3], ['audio', 3, 48000], ['audio', 3, 48000], ['end', 3]]);
 });
 
-test('语音合成送进虚拟麦克风：关掉之后排着的块不交出，之后到的消息不处理', async () => {
-  const { p, feed } = paced();
+test('语音合成送进虚拟麦克风：关掉之后排着的块不交出，之后到的消息不处理', async t => {
+  const { p, feed } = paced(t);
   feed.expect(1);
   for (let index = 0; index < 60; index++) feed.receive({ seq: 1, index, last: index === 59, pcm: new Uint8Array(48000) });
   feed.close();
   feed.receive({ seq: 1, index: 60, last: true, pcm: new Uint8Array(2) });
   await settle();
-  assert.deepEqual([p.calls, p.slept], [[], 0]);
+  await p.elapse(2 * LEAD_MS);
+  assert.deepEqual(p.calls, []);
 });
