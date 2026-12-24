@@ -3,6 +3,7 @@
      悬停节点高亮它往上的整条链，悬停连线高亮该连线，其余淡化；提示框随鼠标移动 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import type { PageServices } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { comps } from '../../_shared/window/components-service.ts';
 import { listText } from '../../_shared/window/i18n.ts';
@@ -26,13 +27,13 @@ const TICKS_PER_FRAME = 3;              // 每帧模拟走的步数
 const REHEAT = 0.3;                     // 重建、拖动、第一次量到画布大小时把模拟的 alpha 提到的值
 const TIP_HIDE_MS = 300;                // 鼠标离开后提示框收起的延时(毫秒)
 // 宿主给组件的服务：页面的 i18n、overlay(要 inject)，和页面、主进程组件都有的远程服务通道 relay
-const HOST_SERVICES = ['i18n', 'overlay', 'relay'];
+const HOST_SERVICES = ['i18n', 'overlay', 'relay'] as const satisfies readonly (keyof PageServices)[];
 
 interface GNode extends SimNode {
   key: string;
   kind: 'root' | 'group' | 'component';
   name: string;
-  services: string[];
+  services: readonly string[];
 }
 interface GLink extends SimLink<GNode> {
   type: 'solid' | 'dashed';
@@ -47,7 +48,7 @@ const sim = new Simulation<GNode>();
 // 按组件树建图，只取正在运行的组件；已有的节点保留位置
 function build(): void {
   const old = new Map(nodes.value.map(n => [n.key, n]));
-  const make = (key: string, kind: GNode['kind'], name: string, services: string[] = []): GNode => {
+  const make = (key: string, kind: GNode['kind'], name: string, services: readonly string[] = []): GNode => {
     const n = old.get(key);
     return n ? Object.assign(n, { name, services }) : { key, kind, name, services, x: 0, y: 0, vx: 0, vy: 0, fx: null, fy: null };
   };
