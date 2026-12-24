@@ -55,7 +55,7 @@ function cableDevice(play: AudioEndpoint | null, record: AudioEndpoint | null): 
 // 两个方向的端点 → 该线在系统中的情况；系统中不存在该线(无任何端点，或现有端点均不在系统中)时为 null
 export function cableMic(render: readonly AudioEndpoint[], capture: readonly AudioEndpoint[]): BackendMic | null {
   const play = best(render.filter(isCablePlayback));
-  const record = best(capture.filter(e => e.flow === 'capture' && isCable(e)));
+  const record = best(capture.filter(isCable));
   const states = [play, record].flatMap(e => (e ? [e.state] : []));
   if (!states.some(s => s !== 'notpresent')) return null;
   return {

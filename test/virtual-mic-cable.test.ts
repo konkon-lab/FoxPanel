@@ -217,7 +217,7 @@ test('系统里有没有这条线：有它的端点、并且不全是不在系�
   assert.equal(cablePresent(flow => (flow === 'render' ? [input()] : [output()])), true);
   assert.equal(cablePresent(flow => (flow === 'capture' ? [output('disabled')] : [])), true);
   assert.equal(cablePresent(flow => (flow === 'render' ? [input('notpresent')] : [output('notpresent')])), false);
-  assert.equal(cablePresent(() => [endpoint('render', 'VB-Audio Voicemeeter VAIO', 1)]), false);
+  assert.equal(cablePresent(flow => [endpoint(flow, 'VB-Audio Voicemeeter VAIO', 1)]), false);
 });
 
 test('后端：没有在用的播放端点时 open 为 null', () => {
