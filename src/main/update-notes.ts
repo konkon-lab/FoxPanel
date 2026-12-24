@@ -28,29 +28,15 @@ function decode(text: string): string {
 // 一段 HTML 里的文字：去掉标签，实体换回字符，连续的空白并成一个空格
 const plain = (html: string): string => decode(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, NOTE_CHARS_MAX);
 
-// 一个版本的发布说明：更新源给的是字符串，或者几个版本各一份 { note } 的数组(取第一份，即最新版本)
-function textOf(raw: unknown): string {
-  if (typeof raw === 'string') return raw;
-  const first: unknown = Array.isArray(raw) ? raw[0] : null;
-  const note: unknown = typeof first === 'object' && first !== null && 'note' in first ? first.note : null;
-  return typeof note === 'string' ? note : '';
-}
-
-// 发布说明 → 条目。没有认得的块时按行当成段落；没有内容时是空数组
+// 发布说明 → 条目；不是字符串、没有可识别的块时是空数组
 export function notesOf(raw: unknown): UpdateNote[] {
-  const html = textOf(raw).slice(0, NOTES_INPUT_MAX);
+  const html = typeof raw === 'string' ? raw.slice(0, NOTES_INPUT_MAX) : '';
   const notes: UpdateNote[] = [];
   for (const m of html.matchAll(BLOCK)) {
     const tag = (m[1] ?? '').toLowerCase();
     const text = plain(m[2] ?? '');
     if (!text || DIGEST.test(text)) continue;
     notes.push({ kind: tag === 'li' ? 'item' : tag === 'p' ? 'text' : 'heading', text });
-  }
-  if (notes.length === 0) {
-    for (const line of html.split(/\r?\n/)) {
-      const text = plain(line);
-      if (text && !DIGEST.test(text)) notes.push({ kind: 'text', text });
-    }
   }
   return notes.slice(0, NOTES_MAX);
 }
@@ -64,12 +50,12 @@ export function releaseDay(raw: unknown): string | null {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-// 更新源的配置(app-update.yml 的内容)是 GitHub 时，version 这一版的发布页；别的更新源、名字或版本号里有不该有的字符时为 null
+// version 这一版在 GitHub 的发布页，仓库取自更新源的配置(app-update.yml 的内容)；没有仓库、名字或版本号里有不该有的字符时为 null
 export function releasePage(config: string, version: string): string | null {
   const field = (name: string): string => new RegExp(`^${name}:\\s*['"]?([^'"\\s#]+)['"]?\\s*$`, 'm').exec(config)?.[1] ?? '';
   const owner = field('owner');
   const repo = field('repo');
   const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-  if (field('provider') !== 'github' || !NAME.test(owner) || !NAME.test(repo) || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) return null;
+  if (!NAME.test(owner) || !NAME.test(repo) || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) return null;
   return `https://github.com/${owner}/${repo}/releases/tag/v${version}`;
 }

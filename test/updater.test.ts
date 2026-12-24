@@ -44,11 +44,11 @@ interface Rig {
   logs: string[];          // 运行日志的各行(「级别 文字」)
 }
 
-// 一个 Updater：是否打包、是否存在 app-update.yml(内容为 feed)由参数决定；每个测试用新的假更新源
-function rig(t: TestContext, packaged = true, configured = true, feed = 'provider: generic\n'): Rig {
+// 一个 Updater：是否打包、是否存在 app-update.yml 由参数决定；每个测试用新的假更新源
+function rig(t: TestContext, packaged = true, configured = true): Rig {
   const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-updater-'));
   const feedFile = path.join(resources, 'app-update.yml');
-  if (configured) fs.writeFileSync(feedFile, feed);
+  if (configured) fs.writeFileSync(feedFile, 'owner: konkon-lab\nrepo: FoxPanel\nprovider: github\n');
   t.after(() => fs.rmSync(resources, { recursive: true, force: true }));
   calls.length = 0;
   auto = new FakeAutoUpdater();
@@ -61,8 +61,8 @@ function rig(t: TestContext, packaged = true, configured = true, feed = 'provide
   return { updater, states, logs };
 }
 
-// 状态中的 1.2.0 版；没有发布说明、发布日期和发布页
-const BARE: UpdateRelease = { version: '1.2.0', notes: [], date: null, url: null };
+// 状态中的 1.2.0 版；没有发布说明和发布日期
+const BARE: UpdateRelease = { version: '1.2.0', notes: [], date: null, url: 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0' };
 
 test('开发版和没有 app-update.yml 的版本只给状态，不检查', async t => {
   let r = rig(t, false, true);
@@ -187,11 +187,11 @@ test('发布说明：有新版本时解析为条目并写入状态，下载中�
   }
 });
 
-test('发布日期和发布页：有新版本时写入状态，下载中和下载完成后均保留；更新源不是 GitHub 时没有发布页', t => {
-  const r = rig(t, true, true, 'owner: konkon-lab\nrepo: FoxPanel\nprovider: github\n');
+test('发布日期和发布页：有新版本时写入状态，下载中和下载完成后均保留；不合格的发布日期为 null', t => {
+  const r = rig(t);
   r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
   const info = { version: '1.2.0', releaseDate: new Date(2026, 10, 24, 12).toISOString() };
-  const release: UpdateRelease = { ...BARE, date: '2026-11-24', url: 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0' };
+  const release: UpdateRelease = { ...BARE, date: '2026-11-24' };
   auto.emit('update-available', info);
   assert.deepEqual(r.updater.state, { state: 'downloading', release, percent: 0 });
   auto.emit('download-progress', { percent: 50 });
@@ -199,8 +199,8 @@ test('发布日期和发布页：有新版本时写入状态，下载中和下�
   auto.emit('update-downloaded', info);
   assert.deepEqual(r.updater.state, { state: 'downloaded', release });
 
-  const generic = rig(t);
-  generic.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
+  const undated = rig(t);
+  undated.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0', releaseDate: 'soon' });
-  assert.deepEqual(generic.updater.state, { state: 'available', release: BARE });
+  assert.deepEqual(undated.updater.state, { state: 'available', release: BARE });
 });

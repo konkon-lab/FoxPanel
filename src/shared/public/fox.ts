@@ -165,9 +165,9 @@ export interface UpdateNote {
 // 一个新版本
 export interface UpdateRelease {
   version: string;
-  notes: UpdateNote[];   // 发布说明；更新源未提供时为空数组
+  notes: UpdateNote[];   // 发布说明；没有小标题、列表项、段落时为空数组
   date: string | null;   // 发布日期(本地的 YYYY-MM-DD)；更新源未提供时为 null
-  url: string | null;    // 发布页(https 地址)；更新源不是 GitHub 时为 null
+  url: string | null;    // 发布页(https 地址)；无法得出时为 null
 }
 
 // 更新的状态：idle = 未检查，dev = 开发版不检查，unconfigured = 未配置更新源，available = 有新版本未下载；percent 是下载进度(%)，message 是失败的原因
