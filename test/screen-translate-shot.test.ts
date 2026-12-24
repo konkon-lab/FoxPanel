@@ -524,12 +524,12 @@ test('识别的矩形：取图完成起给出，不受取景影响；识别结�
     await settle();
     assert.deepEqual([r.phases(), r.busy], [phases, null]);
   }
-  // 识别仍在进行，角标不再显示
-  for (const end of [(r: ReturnType<typeof rig>) => r.shot.leave(), (r: ReturnType<typeof rig>) => r.shot.detached(GONE), (r: ReturnType<typeof rig>) => r.shot.stop()]) {
+  // 移动、断开后识别仍在进行，角标不再显示
+  for (const [phases, end] of [['reading -', r => r.shot.leave()], ['reading -', r => r.shot.detached(GONE)], ['idle -', r => r.shot.stop()]] as [string, (r: ReturnType<typeof rig>) => void][]) {
     const r = rig();
     await r.toReading();
     end(r);
-    assert.deepEqual([r.phases(), r.busy], ['reading -', null]);
+    assert.deepEqual([r.phases(), r.busy], [phases, null]);
   }
 });
 

@@ -70,7 +70,6 @@ export class Shot {
   private segments: Segment[] = [];
   private warned = false;                         // 本次截图已记录过无法翻译的日志
   private hidden = false;                         // 取得图像之后玩家移动过或连接已断开：本次的译文不再显示，结果仅列在面板中
-  private stopped = false;                        // 组件停用了
 
   constructor(deps: ShotDeps) {
     this.deps = deps;
@@ -146,10 +145,10 @@ export class Shot {
   }
 
   // 与 SteamVR 的连接即将断开(或一帧出错后从头开始，reason 是写进日志的原因)：尚未取得图像的本次截图记为失败(image)，释放进行中的取图。
-  // 已取得图像的仍识别和翻译，已有结果予以保留，角标隐藏，译文页随连接关闭，不再视为显示原文；组件停用后不执行任何操作
+  // 已取得图像的仍识别和翻译，已有结果予以保留，角标隐藏，译文页随连接关闭，不再视为显示原文；尚未截图、已清空或已停用时不执行任何操作
   detached(reason: string): void {
     const { phase, original } = this.current;
-    if (this.stopped) return;
+    if (phase === 'idle') return;
     this.hidden = true;
     this.deps.busy(null);
     if (original) this.set({ ...this.current, original: false });
@@ -159,10 +158,10 @@ export class Shot {
     this.set({ ...this.current, phase: 'failed', fault: 'image' });
   }
 
-  // 组件停用：未完成的流程作废，角标隐藏，之后不再发布
+  // 组件停用：未完成的流程作废，角标隐藏，恢复为未截图的初始状态，不发布
   stop(): void {
-    this.stopped = true;
     this.halt();
+    this.current = IDLE_SHOT;
     this.deps.busy(null);
   }
 
