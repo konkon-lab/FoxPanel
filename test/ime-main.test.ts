@@ -340,6 +340,17 @@ test('内置方案不带翻页键：四叶草没有按键绑定，日语仅有�
   assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, '../components/lang-xiaohe/rime/xiaohe.schema.yaml'), 'utf8'), /key_binder/);
 });
 
+test('预装语言自带的方案只声明清单里输入模式所用的开关：rime 的开关只能由输入模式设置', () => {
+  const rows = [['lang-xiaohe', 'xiaohe'], ['lang-t9', 't9_pinyin']] as const;
+  for (const [folder, schema] of rows) {
+    const dir = path.join(import.meta.dirname, '../components', folder);
+    const { contributes } = JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')) as { contributes: { keyboard: { modes: { switches: Record<string, boolean> }[] } } };
+    const used = new Set(contributes.keyboard.modes.flatMap(m => Object.keys(m.switches)));
+    const block = /\nswitches:\n((?: .*\n)+)/.exec(fs.readFileSync(path.join(dir, 'rime', `${schema}.schema.yaml`), 'utf8'))?.[1] ?? '';
+    assert.deepEqual([...block.matchAll(/^ {2}- name: (\S+)$/gm)].map(m => m[1]), [...used], folder);
+  }
+});
+
 test('输入法组件：启动时即按当前应用信息和远程服务状态确定语言、界面语言、发送目标和语音输入，无需等待其变化', async t => {
   const h = new Host(t);
   const l = langs(h);

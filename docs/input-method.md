@@ -263,7 +263,7 @@ rime 有三个状态，当前语言和模式由 rime 处理时原样发布为输
 - 输入中：空格、回车上屏首选(回车交给方案)；`'` 分开音节(`xi'an`)；Delete 清除输入串；`,` `.` `?` `!` 上屏首选，后面跟全角的标点。
 - 清单写 `requires: { "t9-keys": {} }`，用的是 `components/layout-t9` 的九宫格键盘；字母的分组在方案 `speller/algebra` 的最后一条 `xlit` 和 `speller/alphabet` 里，须与布局名 `t9-keys` 约定的键位(`components/_shared/t9-keys.ts` 的对照表)一致，九宫格键盘和手柄输入均取自该表(`test/t9.test.ts` 核对)。
 
-小鹤双拼只带一个方案文件 `rime/xiaohe.schema.yaml`：拼写规则把全拼换成小鹤双拼的两键，词库用内置的四叶草拼音，输入串显示成全拼；用全键盘。方案文件按 LGPL-3.0 发布，许可证全文是组件文件夹里的 `LICENSE`。
+小鹤双拼只带一个方案文件 `rime/xiaohe.schema.yaml`：拼写规则把全拼换成小鹤双拼的两键，词库用内置的四叶草拼音，输入串显示成全拼；用全键盘。方案只声明输入模式所用的简繁开关 `zh_simp_s2t`，中英切换由语言键完成，方案里没有 `ascii_mode`。方案文件按 LGPL-3.0 发布，许可证全文是组件文件夹里的 `LICENSE`。
 
 ## 按键处理
 

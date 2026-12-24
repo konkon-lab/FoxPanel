@@ -20,33 +20,15 @@ switches:
   - name: zh_simp_s2t
     reset: 0
     states: [ 简, 繁 ]
-  - name: emoji_suggestion
-    reset: 0
-    states: [ "🈚️️︎", "🈶️️️" ]
-  - name: symbol_support
-    reset: 0
-    states: [ "无符", "符" ]
-  - name: ascii_punct
-    reset: 0
-    states: [ 。，, ．， ]
-  - name: full_shape
-    reset: 0
-    states: [ 半, 全 ]
-  - name: ascii_mode
-    reset: 0
-    states: [ 中, 英 ]
 
 engine:
   processors:
-    - ascii_composer
     - speller
     - punctuator
     - selector
     - navigator
     - express_editor
   segmentors:
-    - ascii_segmentor
-    - matcher
     - abc_segmentor
     - punct_segmentor
     - fallback_segmentor
@@ -54,24 +36,12 @@ engine:
     - punct_translator
     - script_translator
   filters:
-    - simplifier@emoji_suggestion
-    - simplifier@symbol_support
     - simplifier
     - uniquifier
 
 simplifier:
   option_name: zh_simp_s2t
   opencc_config: s2t.json
-
-emoji_suggestion:
-  opencc_config: emoji.json
-  option_name: emoji_suggestion
-  tips: all
-
-symbol_support:
-  opencc_config: symbol.json
-  option_name: symbol_support
-  tips: all
 
 speller:
   alphabet: zyxwvutsrqponmlkjihgfedcba
@@ -152,14 +122,3 @@ translator:
 # 标点和四叶草拼音一样
 punctuator:
   __include: clover.schema:/punctuator
-
-ascii_composer:
-  import_preset: default
-  good_old_caps_lock: true
-  switch_key:
-    Shift_L: commit_code
-    Shift_R: commit_code
-    Control_L: noop
-    Control_R: noop
-    Caps_Lock: noop
-    Eisu_toggle: clear
