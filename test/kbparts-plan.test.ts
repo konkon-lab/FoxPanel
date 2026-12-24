@@ -1,8 +1,10 @@
+import './vue-dom.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
 import { ComponentProject } from '../src/main/components/project.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
@@ -21,19 +23,16 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const PRE = path.join(ROOT, 'components');
 const IME = 'yanuo.ime';
 
-// 组件源码里用了页面的 kb 服务：读 ctx.kb，或在 inject 里写了 'kb'
-const USES_KB = /\bctx\.kb\b|'kb'/;
-
-// 文件夹里的源码文件(.ts / .vue / .js)，含子文件夹
-function sources(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
-    const file = path.join(dir, e.name);
-    if (e.isDirectory()) return sources(file);
-    return /\.(ts|vue|js)$/.test(e.name) ? [file] : [];
-  });
+// 面板页面加载的组件代码是否用页面的 kb 服务：入口的 inject 里写了它，没写时读 ctx.kb 会抛出；没有页面入口的不用。
+// 有源码的加载 src/ 里的入口，示例加载清单写的文件
+async function usesKb(dir: string): Promise<boolean> {
+  const m = manifestOf(dir);
+  const file = m.page ?? m.panel?.page;
+  if (!file) return false;
+  const source = path.join(dir, 'src', file.replace(/\.js$/, '.ts'));
+  const { default: plugin } = await import(pathToFileURL(fs.existsSync(source) ? source : path.join(dir, file)).href) as { default: { inject: readonly string[] } };
+  return plugin.inject.includes('kb');
 }
-
-const usesKb = (dir: string): boolean => sources(dir).some(f => USES_KB.test(fs.readFileSync(f, 'utf8')));
 
 // 预装组件：id → 源码文件夹
 const SOURCES = componentSources(PRE, APP_VERSION);
@@ -62,16 +61,13 @@ function install(t: { after(fn: () => void): void }): ComponentStore {
 
 const KEYBOARD_PANEL = 'yanuo.shell-classic';
 
-test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires keyboard；日夜切换不用 kb；输入法提供 keyboard', () => {
+test('键盘面板里的组件：页面入口用 kb 的，清单都写了 requires keyboard；日夜切换不用 kb；输入法提供 keyboard', async () => {
   assert.ok(preinstalled.size > 0);
   const using: string[] = [];
   for (const [id, dir] of preinstalled) {
-    const m = manifestOf(dir);
-    // 面板页面加载的是各部件和服务组件的页面代码；输入法自己是提供 kb 的
-    if ((!m.page && !m.panel) || id === IME) continue;
-    if (!usesKb(path.join(dir, 'src'))) continue;
+    if (!await usesKb(dir)) continue;
     using.push(id);
-    assert.ok(needsOf(m).includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
+    assert.ok(needsOf(manifestOf(dir)).includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
   }
   assert.deepEqual(using.sort(), [
     'yanuo.button-paste', 'yanuo.candidates', 'yanuo.keys', 'yanuo.layout-t9', 'yanuo.pad-input', 'yanuo.side-numpad', 'yanuo.side-phrases', 'yanuo.side-quick', 'yanuo.side-symbols',
@@ -88,7 +84,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   // 示例组件
   for (const name of fs.readdirSync(path.join(ROOT, 'examples'))) {
     const dir = path.join(ROOT, 'examples', name);
-    if (!fs.existsSync(path.join(dir, 'component.json')) || !usesKb(dir)) continue;
+    if (!fs.existsSync(path.join(dir, 'component.json')) || !await usesKb(dir)) continue;
     assert.ok(needsOf(manifestOf(dir)).includes('keyboard'), `示例 ${name} 用了 kb，清单里没有 requires keyboard`);
   }
 });
@@ -165,7 +161,7 @@ test('预装组件的面板：启用手柄输入后多一块它的面板，页�
   assert.deepEqual(opened.off, off.off.filter(id => id !== KEYS));
 });
 
-test('预装组件的面板：停用输入法后键盘面板仍存在，插槽中仅保留不使用 kb 的部件，不含服务，无法访问 keyboard', t => {
+test('预装组件的面板：停用输入法后键盘面板仍存在，插槽中仅保留不使用 kb 的部件，不含服务，无法访问 keyboard', async t => {
   const store = install(t);
   const on: ComponentSettings = { ...EMPTY, groups: [...preinstalled.keys()], off: offAtInstall };
   const off: ComponentSettings = { ...on, off: [...offAtInstall, IME] };
@@ -175,8 +171,8 @@ test('预装组件的面板：停用输入法后键盘面板仍存在，插槽�
     candidates: [], textfield: [], layout: [], sidepage: [], sidebutton: ['yanuo.button-theme'],
   });
   assert.deepEqual([plan.services, plan.remotes], [[], []]);
-  // 留下的组件源码里不用 kb
-  for (const id of [KEYBOARD_PANEL, 'yanuo.button-theme']) assert.ok(!usesKb(path.join(preinstalled.get(id) ?? '', 'src')), id);
+  // 保留的组件不用 kb
+  for (const id of [KEYBOARD_PANEL, 'yanuo.button-theme']) assert.equal(await usesKb(preinstalled.get(id) ?? assert.fail(id)), false, id);
   // 面板目录不变；主窗口的组件、输出和服务不受影响
   assert.deepEqual(panelInfos(store, off).map(p => p.id), [KEYBOARD_PANEL]);
   const active = viewOf(store, off);
