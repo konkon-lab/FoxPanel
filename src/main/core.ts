@@ -161,6 +161,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
       }
     },
     clipboard: platform.clipboard,
+    log,
   });
 
   // 虚拟麦克风：提供给组件的状态变化时发送给各组件进程，提供给主窗口的状态变化时发送给主窗口

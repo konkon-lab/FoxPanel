@@ -3,10 +3,12 @@
 
 import type { ComponentHosts } from './components/hosts.ts';
 import type { PartHost } from './components/part.ts';
+import type { Log } from './logs.ts';
 import type { KindOf, Received } from '../shared/host-protocol.ts';
 import { wantsOf } from '../shared/manifest.ts';
 import type { Locale } from '../shared/public/base.ts';
 import type { AppInfo } from '../shared/public/main.ts';
+import { errorText } from '../shared/util.ts';
 
 // 这里用到的组件进程接口：全部进程，以及发出请求的进程
 type Hosts = Pick<ComponentHosts, 'broadcast'>;
@@ -21,6 +23,7 @@ export interface AppBridgeDeps {
   components(): AppInfo['components'];     // 装着的全部组件，按组件顺序
   setOn(id: string, on: boolean): void;    // 开关一个组件：只动这一个，它依赖的组件的开关不动
   clipboard: { readText(): Promise<string>; writeText(text: string): Promise<void> };   // 系统剪贴板
+  log: Log;
 }
 
 export class AppBridge {
@@ -66,12 +69,16 @@ export class AppBridge {
         return;
       }
       case 'clipRead':
-        // 读不了时回空
-        this.deps.clipboard.readText().then(t => host.reply(m.req, t), () => host.reply(m.req, ''));
+        // 无法读取时回空串，原因记日志
+        this.deps.clipboard.readText().then(t => host.reply(m.req, t), (e: unknown) => {
+          this.deps.log(`cannot read the clipboard: ${errorText(e)}`, 'warn');
+          host.reply(m.req, '');
+        });
         return;
       case 'clipWrite': {
         const text = m['text'];
-        if (typeof text === 'string') this.deps.clipboard.writeText(text).catch(() => undefined);
+        if (typeof text !== 'string') return;
+        this.deps.clipboard.writeText(text).catch((e: unknown) => this.deps.log(`cannot write the clipboard: ${errorText(e)}`, 'warn'));
         return;
       }
       default: m satisfies never;

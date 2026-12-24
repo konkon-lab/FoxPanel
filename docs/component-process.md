@@ -225,7 +225,7 @@
 | 消息 | 组件调的 | 核心做什么 |
 |---|---|---|
 | `setOn` | `ctx.app.setOn(id, on)` | 开关一个组件：归并成一个 `on` 改动(`ComponentManager.apply`)，只动这一个组件的开关，不连带打开它依赖的组件(主窗口发来的改动才连带，见 [组件管理](component-manager.md#改动))。消息带着发它的组件 `component`，核心核对它在这个进程里；只开关清单 `provides` 里有 `component` 的清单 `requires` 里写了的服务名的组件，别的 id 不处理 |
-| `clipRead`、`clipWrite` | `ctx.app.clipboard.read()`、`write(text)` | 读、写系统剪贴板；无法读取时返回空字符串 |
+| `clipRead`、`clipWrite` | `ctx.app.clipboard.read()`、`write(text)` | 读、写系统剪贴板；无法读取时返回空字符串。读写失败各记一行 `cannot read the clipboard: …`、`cannot write the clipboard: …`(warn) |
 
 ## 远程服务
 

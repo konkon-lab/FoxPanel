@@ -26,6 +26,7 @@ interface Rig {
   done: string[];                 // 交给组件管理做的事
   clip: { text: string; fail: boolean };   // 系统剪贴板里的文字；fail = 读写都失败
   replies: unknown[][];           // 回给发请求的进程的
+  logs: string[];                 // 日志，前面带级别
   ask(m: Received<KindOf<'app'>>): void;
 }
 
@@ -46,6 +47,7 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
   const pushed: AppInfo[] = [];
   const done: string[] = [];
   const replies: unknown[][] = [];
+  const logs: string[] = [];
   const clip = { text: 'copied', fail: false };
   const bridge = new AppBridge({
     hosts: () => ({ broadcast: m => { if (m.t === 'info') pushed.push(m.info); } }),
@@ -62,13 +64,14 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
         return Promise.resolve();
       },
     },
+    log: (text, level = 'info') => { logs.push(`${level} ${text}`); },
     ...over,
   });
   const host = {
     reply: (req: number, value: unknown, error?: string): void => { replies.push(error === undefined ? [req, value] : [req, value, error]); },
     runs: (id: string): boolean => state.runs.includes(id),
   };
-  return { bridge, state, pushed, done, clip, replies, ask: m => bridge.message(m, host) };
+  return { bridge, state, pushed, done, clip, replies, logs, ask: m => bridge.message(m, host) };
 }
 
 test('应用信息：程序版本、是不是安装包里的程序、界面语言、装着的全部组件，没有别的字段', () => {
@@ -157,7 +160,7 @@ test('通用请求：开关组件的请求里写的组件要在发请求的那�
   assert.deepEqual(r.replies, []);
 });
 
-test('通用请求：剪贴板读到文字回给发请求的进程，读取失败时返回空串；写入系统剪贴板失败时不抛出异常', async () => {
+test('通用请求：剪贴板读到文字回给发请求的进程，读取失败时返回空串；写入系统剪贴板失败时不抛出异常；失败各记一行日志', async () => {
   const r = rig();
   const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
   r.ask({ t: 'clipRead', req: 1 });
@@ -166,11 +169,13 @@ test('通用请求：剪贴板读到文字回给发请求的进程，读取失�
   assert.equal(r.clip.text, 'new');
   r.ask({ t: 'clipRead', req: 2 });
   await settle();
+  assert.deepEqual(r.logs, []);
   r.clip.fail = true;
   r.ask({ t: 'clipRead', req: 3 });
   r.ask({ t: 'clipWrite', text: 'lost' });
   await settle();
   assert.deepEqual(r.replies, [[1, 'copied'], [2, 'new'], [3, '']]);
+  assert.deepEqual(r.logs, ['warn cannot read the clipboard: locked', 'warn cannot write the clipboard: locked']);
   assert.equal(r.clip.text, 'new');
   // 文字不是字符串的不写
   r.clip.fail = false;
