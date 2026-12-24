@@ -6,7 +6,7 @@ import path from 'node:path';
 import { defaultConfig, everyServices, isProviderOf, needsOf, ownerKey, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { ComponentPatch, ComponentSettings, GroupItem, MarketSettings, PackInfo } from '../../shared/public/components.ts';
 import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
-import { GROUP_DEPTH, idsIn, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
+import { GROUP_DEPTH, groupKey, groupsIn, idsIn, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
 import { DEFAULT_MARKET } from '../../shared/types.ts';
 import { isObject, ownValue } from '../../shared/util.ts';
 import { isSession, type Installed } from './package.ts';
@@ -340,8 +340,11 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       return { ...s, devMode: patch.on };
     case 'market':
       return { ...s, market: patch.market };
-    case 'groups':
-      return { ...s, groups: patch.groups };
+    case 'groups': {
+      // 树里不存在的分组，默认折叠的记录一并清除
+      const keys = new Set(groupsIn(patch.groups).map(g => groupKey(g.id)));
+      return { ...s, groups: patch.groups, folded: s.folded.filter(k => keys.has(k)) };
+    }
     case 'fold': {
       const folded = s.folded.filter(k => k !== patch.key);
       return { ...s, folded: patch.folded ? [...folded, patch.key] : folded };

@@ -408,7 +408,7 @@ test('单选插槽的部件：可全部不用，选用记录随之删除；共�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('分组和名字：自建分组去重、一个组件只在一个分组；折叠；分组顺序去重；重命名和清除；一次保存几项设置', () => {
+test('分组和名字：自建分组去重、一个组件只在一个分组；折叠，移除分组时清除它的记录；分组顺序去重；重命名和清除；一次保存几项设置', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'yanuo.p1', { fields: [{ key: 'n', type: 'number', label: 'n', default: 1, min: 0, max: 10 }, { key: 'b', type: 'toggle', label: 'b', default: false }] });
@@ -423,6 +423,13 @@ test('分组和名字：自建分组去重、一个组件只在一个分组；�
   assert.deepEqual(s.folded, ['u:a']);
   s = applyPatch(s, { kind: 'fold', key: 'u:a', folded: false }, store.all);
   assert.deepEqual(s.folded, []);
+  // 移除分组时清除它的默认折叠记录，仍在树里的分组(含移进别的分组的)保留
+  for (const key of ['u:a', 'u:c']) s = applyPatch(s, { kind: 'fold', key, folded: true }, store.all);
+  const c = { id: 'c', name: '第二', items: [] };
+  s = applyPatch(s, { kind: 'groups', groups: [{ id: 'a', name: '常用', items: ['yanuo.p1', c] }, 'yanuo.p2'] }, store.all);
+  assert.deepEqual(s.folded, ['u:a', 'u:c']);
+  s = applyPatch(s, { kind: 'groups', groups: ['yanuo.p1', c, 'yanuo.p2'] }, store.all);
+  assert.deepEqual(s.folded, ['u:c']);
   s = applyPatch(s, { kind: 'name', id: 'yanuo.p1', name: '  我的  ' }, store.all);
   assert.deepEqual(s.names, { 'yanuo.p1': '我的' });
   s = applyPatch(s, { kind: 'name', id: 'yanuo.p1', name: '' }, store.all);

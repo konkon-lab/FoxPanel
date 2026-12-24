@@ -2,7 +2,7 @@
 // 组合包的位置以领头组件为准、成员紧随其后，拖动以块为单位(单个组件或组合包的全部成员)，子组件不可单独移动。
 
 import type { ComponentGroup, ComponentRow, GroupItem, PackInfo } from '@konkon-lab/foxpanel-sdk';
-import { isGroup } from '../../../src/shared/groups.ts';
+import { groupKey, isGroup } from '../../../src/shared/groups.ts';
 import { dropsAfter } from './values.ts';
 
 // 树里的一个组合包
@@ -33,10 +33,6 @@ export interface TreeGroup extends TreeRows {
 
 // 一段里的一项
 export type TreeItem = { kind: 'row'; row: ComponentRow } | { kind: 'pack'; pack: PackNode } | { kind: 'group'; group: TreeGroup };
-
-// 分组在树里的 key(selection.group 和设置里的 folded 用它)；组件 id 里没有冒号，和它不会重复
-export const groupKey = (id: string): string => `u:${id}`;
-export const isGroupKey = (key: string): boolean => key.startsWith('u:');
 
 // 各分组的折叠：shown 是组件树里点过的(key → 是否收起)，saved 是设置里默认折叠的 key
 export interface Folds {

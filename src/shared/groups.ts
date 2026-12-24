@@ -1,10 +1,14 @@
-// 组件页的分组树(设置里的 groups)上的纯函数：层数上限、遍历、改写、分组的层数。主进程和组件页共用。
+// 组件页的分组树(设置里的 groups)上的纯函数：层数上限、分组的 key、遍历、改写、分组的层数。主进程和组件页共用。
 
 import type { ComponentGroup, GroupItem } from './public/components.ts';
 
 export const GROUP_DEPTH = 3;   // 分组最多套几层(顶层的分组是第 1 层)
 
 export const isGroup = (item: GroupItem): item is ComponentGroup => typeof item !== 'string';
+
+// 分组的 key(设置里的 folded 和组件页的选中项用它)；组件 id 里没有冒号，和它不会重复
+export const groupKey = (id: string): string => `u:${id}`;
+export const isGroupKey = (key: string): boolean => key.startsWith('u:');
 
 // 列表里各级的全部分组，按树里从上到下的顺序
 export function groupsIn(items: readonly GroupItem[]): ComponentGroup[] {

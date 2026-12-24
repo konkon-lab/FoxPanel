@@ -54,7 +54,6 @@ test('组件树：各级按设置里分组树的次序，没装的成员跳过',
   assert.equal(tree.root.value.key, tree.ROOT_KEY);
   assert.deepEqual(tree.root.value.items.map(itemKey), ['u:g1', 'u:g2', 'e', 'f', 'g', 'h']);
   assert.deepEqual(ids(tree.root.value.rows), ['e', 'f', 'g', 'h']);
-  assert.equal(tree.groupKey('g1'), 'u:g1');
   assert.equal(tree.findGroup('u:g2')?.group.id, 'g2');
   assert.equal(tree.findGroup(BROKEN_KEY), undefined);
   assert.equal(tree.nameOf(ROWS[0]!), 'A');

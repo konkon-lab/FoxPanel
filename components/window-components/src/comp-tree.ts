@@ -4,15 +4,14 @@
 import { computed, ref } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, GroupItem, PackInfo } from '@konkon-lab/foxpanel-sdk';
-import { GROUP_DEPTH, sameTree } from '../../../src/shared/groups.ts';
+import { GROUP_DEPTH, groupKey, isGroupKey, sameTree } from '../../../src/shared/groups.ts';
 import { addGroup, dissolved, fits, move, renamed, type Block, type Spot } from './group-tree.ts';
 import { t } from './i18n.ts';
 import { patch } from './ops.ts';
-import { dropLine, filterItems, flatRows, groupKey, groupsOf, indexPacks, isFollower, isGroupKey, itemKey, itemsOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
+import { dropLine, filterItems, flatRows, groupsOf, indexPacks, isFollower, itemKey, itemsOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
 import { ownName, packKey } from '../../_shared/window/packs.ts';
 
 // 树里各段的 key(selection.group 用它)：分组是 groupKey(id)，组合包所在层级是 packKey(包标识)，「加载失败」是 BROKEN_KEY(_shared/window/unusable.ts)
-export { groupKey };
 export const ROOT_KEY = 'd:root';       // 树的顶层
 
 // 分组标题上的落点：排在它前面、移进它里面、排在它后面
@@ -106,7 +105,7 @@ export function renameGroup(id: string, name: string): void {
   if (n) void saveGroups(renamed(store.settings.components.groups, id, n));
 }
 
-// 移除分组：里面的各项留在原位置，并入上一层
+// 移除分组：里面的各项留在原位置，并入上一层；默认折叠的记录由核心一并清除
 export function removeGroup(id: string): void {
   void saveGroups(dissolved(store.settings.components.groups, id));
 }

@@ -296,7 +296,7 @@
 | 键 | 内容 |
 |---|---|
 | `components.groups` | 分组树：顶层各项的数组，每一项是组件 id 或分组 `{ id, name, items }`，`items` 里同样是组件 id 或分组；数组顺序是树里的顺序，也是组件顺序 |
-| `components.folded` | 默认折叠的分组 key(`u:<分组 id>`) |
+| `components.folded` | 默认折叠的分组 key(`u:<分组 id>`)；移除分组时由核心一并清除 |
 | `components.names` | 组件 id → 重命名后的显示名(只改显示) |
 
 ### 分组页
