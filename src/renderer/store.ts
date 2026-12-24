@@ -33,10 +33,11 @@ export const store = reactive<Store>({
   logs: [],
 });
 
-// 读主进程的初始数据并订阅变化
+// 读主进程的初始数据并订阅变化。每一项取得初值后立即登记监听，两者之间不等待别的请求，期间推来的变化不会遗漏
 export async function initStore(): Promise<void> {
   const init = await fox.init();
   store.settings = init.settings;
+  fox.onSettings(s => { store.settings = s; });
   store.version = init.version;
   store.dataDir = init.dataDir;
   fox.onStats(s => { store.stats = s; });
@@ -48,7 +49,6 @@ export async function initStore(): Promise<void> {
     store.logs.push(...lines.filter(l => l.id > last).map(l => markRaw(l)));
     if (store.logs.length > LOG_KEEP) store.logs.splice(0, store.logs.length - LOG_KEEP);
   });
-  fox.onSettings(s => { store.settings = s; });
   store.comps = await fox.compList();
   fox.onCompList(list => { store.comps = list; });
   store.update = await fox.updateState();
