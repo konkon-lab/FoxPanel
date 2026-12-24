@@ -91,7 +91,7 @@ export class ServiceRelay {
   private readonly hostUsers = new Map<string, Set<RelayHost>>();     // 服务名 → 订阅了状态的组件进程
   private readonly pageUsers = new Map<string, Set<number>>();        // 服务名 → 订阅了状态的页面(webContents 的 id)
   private readonly everyUsers = new Map<string, Set<RelayHost>>();    // 服务名 → 订阅了全部提供方的组件进程
-  private readonly listed = new Map<string, string>();                // 服务名 → 最近一份全部提供方的名单(组件 id，JSON)
+  private readonly listed = new Map<string, readonly Provider[]>();   // 服务名 → 最近一份全部提供方的名单里的各个登记
   private readonly pending = new Map<number, Pending>();              // 请求号 → 等结果的调用
   private readonly late = new Map<number, Late>();                    // 请求号 → 超时了的调用，按超时的先后
   private readonly fresh: (key: string) => boolean;                   // 一句警告这一次是否写(限频)
@@ -124,8 +124,8 @@ export class ServiceRelay {
 
   // 认 name 生效的提供方：登记了的里面，组件为 deps.serving 指定者；其未登记时该服务无提供方。
   // 无法送达提供方的待结果调用返回失败；状态或生效的提供方变了就发给订阅方；各个登记生效没有告诉它所在的进程；
-  // 全部提供方的名单(组件 id)变了、或 relist 为真时，名单发给订阅了全部提供方的进程
-  private settle(name: string, relist = false): void {
+  // 全部提供方的名单和最近一份不同(增减、换了次序、有提供方重新登记)时，名单发给订阅了全部提供方的进程
+  private settle(name: string): void {
     const first = this.deps.serving(name);
     const old = this.serving.get(name);
     const next = this.registered.get(name)?.find(p => p.component === first);
@@ -134,8 +134,9 @@ export class ServiceRelay {
     this.drop(name);
     if ((next?.state ?? null) !== (old?.state ?? null) || next?.component !== old?.component) this.broadcast(name);
     this.announce(name);
-    const ids = JSON.stringify(this.every(name).map(p => p.component));
-    if (relist || ids !== (this.listed.get(name) ?? '[]')) this.list(name);
+    const every = this.every(name);
+    const last = this.listed.get(name) ?? [];
+    if (every.length !== last.length || every.some((p, i) => p !== last[i])) this.list(name);
   }
 
   // name 的全部提供方：登记了的、组件还在同名提供者里的，按组件顺序
@@ -179,9 +180,10 @@ export class ServiceRelay {
 
   // name 的全部提供方和各自的状态发给订阅了全部提供方的进程
   private list(name: string): void {
-    const list = this.provided(name);
-    if (list.length) this.listed.set(name, JSON.stringify(list.map(p => p.component)));
+    const every = this.every(name);
+    if (every.length) this.listed.set(name, every);
     else this.listed.delete(name);
+    const list = this.provided(name);
     for (const host of this.everyUsers.get(name) ?? []) host.post({ t: 'rvList', name, list });
   }
 
@@ -211,10 +213,9 @@ export class ServiceRelay {
       this.deps.log(`cannot serve ${name}: the component is off or does not list it in provides`, 'warn', component);
       return;
     }
-    const had = this.registered.get(name) ?? [];
-    const others = had.filter(p => p.component !== component);
+    const others = (this.registered.get(name) ?? []).filter(p => p.component !== component);
     this.registered.set(name, [...others, { host, component, state: null, told: null }]);
-    this.settle(name, others.length < had.length);
+    this.settle(name);
   }
 
   // host 这个进程里 component 对 name 的登记；没有时为 undefined
