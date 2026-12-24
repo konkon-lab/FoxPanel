@@ -12,7 +12,7 @@ import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
 import { followLook, i18nService, look } from './look.ts';
 import { markFailed, mountParts, partClass, type PartMount } from './parts.ts';
-import { fox, loadPlugin, watchWaiting } from './services.ts';
+import { fox, loadPlugin } from './services.ts';
 import { slotService } from './slot.ts';
 import './style.css';
 
@@ -173,7 +173,6 @@ async function start(plan: PanelPagePlan): Promise<void> {
     later: (fn, ms) => void setTimeout(fn, ms),
     warn: (id, text) => fox.logWrite(id, text, 'warn'),
   });
-  watchWaiting(root);
 }
 
 followLook(document.documentElement, [rootEl, overlayEl]);

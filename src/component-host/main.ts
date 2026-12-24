@@ -5,7 +5,7 @@
 import { Context, type Fiber } from 'cordis';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { createBus, importPlugin, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
+import { createBus, importPlugin, storageOver, watchWaiting } from '../shared/component-services.ts';
 import { signatureOf, type FromProcess, type HostComponent, type ToProcess } from '../shared/host-protocol.ts';
 import type { AppInfo } from '../shared/public/main.ts';
 import { errorText } from '../shared/util.ts';
@@ -109,15 +109,10 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     // 入口文件变了时换一个地址重新 import(同一地址 import 返回的是缓存)
     const fiber = ctx.plugin(await importPlugin(`${pathToFileURL(c.file).href}?t=${c.mtime}`), c.config);
     entry.fiber = fiber;
+    owned.add(watchWaiting(root, fiber, text => log(text, 'warn')));
     // 插件等待 inject 的服务时此处不等待(服务就绪后插件自行启动)，后续组件正常加载
     await fiber;
     post({ t: 'loaded', component: c.id });
-    // 超过等待时限仍在等待服务时，为每个等待中的服务记录一行日志
-    const timer = setTimeout(() => {
-      for (const name of waitingFor(root, fiber)) log(waitingText(name), 'warn');
-    }, WAIT_LOG_MS);
-    timer.unref();
-    owned.add(() => clearTimeout(timer));
   } catch (e) {
     post({ t: 'loaded', component: c.id, error: errorText(e), stack: stackOf(e) });
   }

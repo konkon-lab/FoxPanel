@@ -11,7 +11,7 @@ import { createPlanRunner } from './plan.ts';
 import { addTo, beginLoad, endLoad, newTable, type Entry } from './table.ts';
 import type { LogLevel, Text } from '../shared/public/base.ts';
 import type { CodeComponent } from '../shared/public/fox.ts';
-import { createBus, importPlugin, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
+import { createBus, importPlugin, storageOver, watchWaiting } from '../shared/component-services.ts';
 import { stateRefs } from '../shared/state-refs.ts';
 import { errorText, isObject } from '../shared/util.ts';
 
@@ -117,13 +117,11 @@ async function load(c: CodeComponent, index: number): Promise<void> {
   const storage = storageOver(op => fox.storageCall(c.id, op));   // 组件自己的数据，和它在别的运行环境里读写的是同一份
   const ctx = root.extend({ id: c.id, config: c.config, storage, log, bus, state: { value: states.of(c.id) }, window: service, i18n: { define } });
   try {
-    const fiber = await ctx.plugin(await importPlugin(c.url), c.config);
-    // 超过等待时限仍在等待服务时，为每个等待中的服务记录一行日志
-    const timer = setTimeout(() => {
-      for (const name of waitingFor(root, fiber)) log(waitingText(name), 'warn');
-    }, WAIT_LOG_MS);
+    const fiber = ctx.plugin(await importPlugin(c.url), c.config);
+    const stopWaiting = watchWaiting(root, fiber, text => log(text, 'warn'));
+    await fiber;
     unloads.set(c.id, () => {
-      clearTimeout(timer);
+      stopWaiting();
       return fiber.dispose().finally(close);
     });
   } catch (e) {

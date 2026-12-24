@@ -4,7 +4,7 @@
 
 import { Context } from 'cordis';
 import { followLook, i18nService, look } from './look.ts';
-import { fox, loadPlugin, watchWaiting } from './services.ts';
+import { fox, loadPlugin } from './services.ts';
 import { slotService } from './slot.ts';
 import './style.css';
 
@@ -21,4 +21,3 @@ const root = new Context();
 root.provide('i18n', i18nService);
 // 加载失败已记进运行日志
 await loadPlugin(root, plan.component, { slot: slotService(rootEl) }).catch(() => undefined);
-watchWaiting(root);

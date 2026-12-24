@@ -143,10 +143,11 @@ export async function importPlugin(url: string): Promise<Plugin> {
 
 export const WAIT_LOG_MS = 5000;  // 组件加载后超过该时长仍在等待服务时，在运行日志中记录一行(毫秒)
 
-// 一个组件的插件还在等的服务：它的 inject 里写了、根上下文里还没有的名字；都有了时为空
-export function waitingFor(root: Context, fiber: Fiber): string[] {
-  return Object.keys(fiber.inject).filter(name => root.get(name) === undefined);
+// 组件的插件(fiber)开始加载后调用：过 WAIT_LOG_MS 时，它的 inject 里写了、根上下文里还没有的服务，每个经 warn 记一行。
+// 返回取消函数，组件卸载时调用
+export function watchWaiting(root: Context, fiber: Fiber, warn: (text: string) => void): () => void {
+  const timer = setTimeout(() => {
+    for (const name of Object.keys(fiber.inject)) if (root.get(name) === undefined) warn(`waiting for service: ${name}`);
+  }, WAIT_LOG_MS);
+  return () => clearTimeout(timer);
 }
-
-// 运行日志里的一行：组件在等一个服务
-export const waitingText = (name: string): string => `waiting for service: ${name}`;

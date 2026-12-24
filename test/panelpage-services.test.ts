@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Plugin } from 'cordis';
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
@@ -20,8 +20,12 @@ const fox = {
 Object.assign(globalThis, { window: { fox } });
 
 // services.ts 加载时即使用 window.fox：须在模拟接口就绪后加载
-const { loadPlugin, reportWaiting } = await import('../src/panel/services.ts');
+const { loadPlugin } = await import('../src/panel/services.ts');
+const { WAIT_LOG_MS } = await import('../src/shared/component-services.ts');
 const { Context } = await import('cordis');
+
+// 等待服务的计时由 mock.timers.tick 推进
+mock.timers.enable({ apis: ['setTimeout'] });
 
 const comp = (id: string): CodeComponent => ({ id, name: id, config: {}, url: `fox://component/${id}/page.js` });
 const take = (): unknown[][] => calls.splice(0);
@@ -80,28 +84,40 @@ test('页面中的总线：组件加载失败时取消其登记的监听，无�
   ]);
 });
 
-test('页面中的组件等待服务：不阻塞后续组件；检查时每个待提供的服务记录一条日志，服务齐备后组件自动启动，再次检查时无需记录', async () => {
+test('页面中的组件等待服务：不阻塞后续组件；每个组件从自己加载时起过 5 秒，每个仍待提供的服务记录一条日志，服务齐备后自动启动', async () => {
   const root = new Context();
   const applied: string[] = [];
-  const waiting: Plugin = { name: 'waiting', inject: ['kb', 'keys'], apply() { applied.push('waiting'); } };
-  const ready: Plugin = { name: 'ready', apply() { applied.push('ready'); } };
-  await loadPlugin(root, comp('a.part'), {}, waiting);
-  await loadPlugin(root, comp('a.other'), {}, ready);
+  const waits = (name: string): Plugin => ({ name, inject: ['kb', 'keys'], apply() { applied.push(name); } });
+  const provider = (name: string): Plugin => ({ name: `provide-${name}`, apply(ctx: PageContext) { ctx.provide(name, {}); } });
+  mock.timers.tick(WAIT_LOG_MS);
+  await loadPlugin(root, comp('a.part'), {}, waits('part'));
+  await loadPlugin(root, comp('a.other'), {}, { name: 'ready', apply() { applied.push('ready'); } });
   assert.deepEqual(applied, ['ready']);
   take();
-  reportWaiting(root);
+  mock.timers.tick(WAIT_LOG_MS - 1);
+  // 即将到时才加载的组件：从它自己加载时起算
+  await loadPlugin(root, comp('a.late'), {}, waits('late'));
+  assert.deepEqual(take(), []);
+  mock.timers.tick(1);
   assert.deepEqual(take(), [
     ['log', 'a.part', 'waiting for service: kb', 'warn'],
     ['log', 'a.part', 'waiting for service: keys', 'warn'],
   ]);
-  // 一个服务已提供：仅剩另一个
-  const provider = (name: string): Plugin => ({ name: `provide-${name}`, apply(ctx: PageContext) { ctx.provide(name, {}); } });
   await loadPlugin(root, comp('a.ime'), {}, provider('kb'));
-  reportWaiting(root);
-  assert.deepEqual(take(), [['log', 'a.part', 'waiting for service: keys', 'warn']]);
+  mock.timers.tick(WAIT_LOG_MS - 1);
+  assert.deepEqual(take(), [['log', 'a.late', 'waiting for service: keys', 'warn']]);
   await loadPlugin(root, comp('a.keys'), {}, provider('keys'));
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(applied, ['ready', 'waiting']);
-  reportWaiting(root);
+  assert.deepEqual(applied.sort(), ['late', 'part', 'ready']);
+  mock.timers.tick(WAIT_LOG_MS * 2);
   assert.deepEqual(take(), []);
+});
+
+test('页面中的组件等待服务：有组件的 apply 一直不结束时，在它之前加载的组件仍记录', async () => {
+  const root = new Context();
+  await loadPlugin(root, comp('a.part'), {}, { name: 'part', inject: ['kb'], apply() { /* 等待 kb */ } });
+  void loadPlugin(root, comp('a.stuck'), {}, { name: 'stuck', apply: () => new Promise<void>(() => undefined) as never });
+  take();
+  mock.timers.tick(WAIT_LOG_MS);
+  assert.deepEqual(take(), [['log', 'a.part', 'waiting for service: kb', 'warn']]);
 });
