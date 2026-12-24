@@ -21,8 +21,10 @@ export const ownName = (row: ComponentRow): string => ownNameIn(row, current());
 export const chosenName = (row: ComponentRow): string => chosenNameIn(row, current());
 export const listedName = (row: ComponentRow): string => listedNameIn(row, current());
 
-// 一个组件 id 平铺列出时的名字；组件列表里没有这个组件时显示 id
-export function listedNameOfId(id: string): string {
+// 按组件 id 取名字，组件列表里没有这个组件时显示 id：被选用的地方、平铺列出时
+const nameOfId = (id: string, name: (row: ComponentRow) => string): string => {
   const row = store.comps.rows.find(r => r.id === id);
-  return row ? listedName(row) : id;
-}
+  return row ? name(row) : id;
+};
+export const chosenNameOfId = (id: string): string => nameOfId(id, chosenName);
+export const listedNameOfId = (id: string): string => nameOfId(id, listedName);

@@ -1,8 +1,7 @@
 // 主进程部分经 ctx.state 发布、结果面板和主窗口部分读取的状态：格式和读取时的收窄。多端共用，本模块不依赖 Node。
 
-import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { readLibrary, type LibraryState } from '../../_shared/pack-state.ts';
-import { isObject, isText } from '../../_shared/util.ts';
+import { isObject } from '../../_shared/util.ts';
 import { PACKS, type Pack } from './ocr-models.ts';
 
 // 截图的阶段：idle 尚未截图(或已清空)；settling 已隐藏取景框和上次译文，等待若干帧；grabbing 正在获取眼睛图像；
@@ -36,11 +35,9 @@ export type ShotState = {
 
 export const IDLE_SHOT: ShotState = { phase: 'idle', items: [], original: false };
 
-// 所选的翻译服务：id 是它的组件 id，name 是它的名字(组件列表里没有时为 null)；未选用时都为 null。
-// prompt：是否使用提示词；未选用或它未运行时为 null
+// 所选的翻译服务：id 是它的组件 id，未选用时为 null。prompt：是否使用提示词；未选用或它未运行时为 null
 export interface TranslatorInfo {
   id: string | null;
-  name: Text | null;
   prompt: boolean | null;
 }
 
@@ -83,9 +80,9 @@ export function readShot(v: unknown): ShotState | null {
 
 function readTranslator(v: unknown): TranslatorInfo | null {
   if (!isObject(v)) return null;
-  const { id, name, prompt } = v;
-  if (!textOrNull(id) || (name !== null && !isText(name)) || (prompt !== null && typeof prompt !== 'boolean')) return null;
-  return { id, name, prompt };
+  const { id, prompt } = v;
+  if (!textOrNull(id) || (prompt !== null && typeof prompt !== 'boolean')) return null;
+  return { id, prompt };
 }
 
 // 读到的状态；有一项格式不对时为 null

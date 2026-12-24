@@ -277,9 +277,9 @@
 **主窗口部分**(`window.ts`)经 `components` 服务往组件详情放两节，排在设置各节的前面：
 
 - 「模型文件」(`ModelSection.vue`，共用控件 `components/_shared/window/ModelFiles.vue`)：各组识别模型的下载、取消、删除，设置里选的那一组排在最前；识别用的运行库不能用的原因写在最上面。
-- 「提示词」(`PromptSection.vue`)：写着所选的是哪个翻译服务(未选用时提示在本组件的设置「翻译服务」里选；它未运行时提示暂时无法翻译；它不用提示词时写明)，下面改提示词：保存，或恢复默认。
+- 「提示词」(`PromptSection.vue`)：写着所选的是哪个翻译服务，名字与设置「翻译服务」的下拉一致(未选用时提示在本组件的设置「翻译服务」里选；它未运行时提示暂时无法翻译；它不用提示词时写明)，下面改提示词：保存，或恢复默认。
 
-**状态**：主进程部分经 `ctx.state` 发布 `Shared`：是否已连接 SteamVR、这次截图(`ShotState`：只有 `failed` 带原因 `fault`；其中各段(`Item`)按 `status` 带不同的内容，`done` 带译文，`failed` 带原因和说明，缺了的视为格式不对)、设置里选的那组模型、模型文件(`library`：各组的进度、正在下载的模型组、最近一次下载失败的原因)、运行库不能用的原因、提示词、所选的翻译服务(组件 id、名字、用不用提示词；它未运行时最后一项是 `null`)。结果面板和主窗口部分读 `ctx.state.value`，收窄失败或为 `null` 时保留上一份(`_shared/window/remote-state.ts` 的 `keptState`)；没收到过时面板的状态行写「正在等待组件响应」，主窗口的两节不显示。
+**状态**：主进程部分经 `ctx.state` 发布 `Shared`：是否已连接 SteamVR、这次截图(`ShotState`：只有 `failed` 带原因 `fault`；其中各段(`Item`)按 `status` 带不同的内容，`done` 带译文，`failed` 带原因和说明，缺了的视为格式不对)、设置里选的那组模型、模型文件(`library`：各组的进度、正在下载的模型组、最近一次下载失败的原因)、运行库不能用的原因、提示词、所选的翻译服务(组件 id、用不用提示词；它未运行时最后一项是 `null`)。结果面板和主窗口部分读 `ctx.state.value`，收窄失败或为 `null` 时保留上一份(`_shared/window/remote-state.ts` 的 `keptState`)；没收到过时面板的状态行写「正在等待组件响应」，主窗口的两节不显示。
 
 **总线频道**(`channels.ts`，都以 `yanuo.screen-translate/` 开头)：
 
@@ -406,6 +406,7 @@
 | `test/screen-translate-blocks.test.ts` | 跳过、取色、字号、译文页上的块、设置和提示词的收窄、频道和状态的收窄 |
 | `test/screen-translate-main.test.ts` | 入口的装配和清单：从取景手势走到译文显示出来，扳机切换、跟随视线、显卡加速的接线，`ctx.xr`、工作线程、翻译服务、译文页都用假的；清单里各设置项的选项、范围、默认值和源码里的一样 |
 | `test/screen-translate-window.test.ts` | 主窗口部分和结果面板 |
+| `test/screen-translate-prompt.test.ts` | 「提示词」一节显示的翻译服务的名字和提示 |
 | `test/paragraphs.test.ts` | 行并成段 |
 | `test/ocr-enhance.test.ts`、`test/ocr-image.test.ts`、`test/ocr-db.test.ts`、`test/ocr-ctc.test.ts` | 识别前的三样处理、图像处理、检测的后处理、识别的解码 |
 | `test/ocr-worker.test.ts` | 识别的流程、线程中的消息接收端、模型的持有、调用端(模型、运行库、线程都用假的) |

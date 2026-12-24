@@ -3,9 +3,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NInput } from 'naive-ui';
-import { locale, textOf } from '@konkon-lab/foxpanel-window';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
+import { chosenNameOfId } from '../../_shared/window/packs.ts';
 import { PROMPT } from './channels.ts';
 import { t } from './i18n.ts';
 import { DEFAULT_PROMPT, PROMPT_CHARS } from './prompt.ts';
@@ -14,11 +14,10 @@ import { local, SELF, send } from './view.ts';
 const props = defineProps<{ id: string }>();
 
 const state = computed(() => (props.id === SELF ? local.value : null));
-// 所选翻译服务的名字；未选用时为 null
+// 所选翻译服务的名字，与设置「翻译服务」的下拉一致(组合包的子组件显示主组件的名字)；未选用时为 null
 const translator = computed(() => {
-  const info = state.value?.translator;
-  if (!info || info.id === null) return null;
-  return info.name === null ? info.id : textOf(info.name, locale.value);
+  const id = state.value?.translator.id ?? null;
+  return id === null ? null : chosenNameOfId(id);
 });
 
 const draft = ref('');

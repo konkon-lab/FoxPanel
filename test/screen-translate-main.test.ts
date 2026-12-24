@@ -353,7 +353,7 @@ test('加载：取用 VR 运行时(站立空间的姿态、眼睛图像)，第�
   assert.deepEqual([s.connected, s.shot.phase, s.reader, s.engineFault, s.prompt], [true, 'idle', 'standard', null, DEFAULT_PROMPT]);
   assert.deepEqual([s.library.downloading, s.library.downloadFault], [null, null]);
   assert.deepEqual(s.library.packs.map(p => [p.pack, p.ready]), PACKS.map(pack => [pack, pack === 'standard']));
-  assert.deepEqual(s.translator, { id: OTHER, name: null, prompt: true });
+  assert.deepEqual(s.translator, { id: OTHER, prompt: true });
   assert.deepEqual([r.xr.handle.layer(SHEET_KEY), r.opened, r.setups], [undefined, [], []]);
   await r.finish();
 });
@@ -509,14 +509,13 @@ test('目标语言跟随界面语言：界面语言变了之后的截图用新�
 test('翻译服务：状态标明不使用提示词的不传递提示词；所选的未发布状态、停用后没有生效的提供方时均为未运行，各段翻译失败，状态中仍是所选的组件', async t => {
   const r = rig(t);
   await settle();
-  r.info.components = [OWN, { id: OTHER, name: { en: 'Other MT' } }] as unknown as AppInfo['components'];
   r.setTranslator(OTHER, { prompt: false });
-  assert.deepEqual(r.state().translator, { id: OTHER, name: { en: 'Other MT' }, prompt: false });
+  assert.deepEqual(r.state().translator, { id: OTHER, prompt: false });
   await r.toTranslating([line('Hello', 0)]);
   assert.deepEqual(r.calls.map(c => c.args), [['Hello', 'ja', '']]);
   for (const provider of [OTHER, null]) {
     r.setTranslator(provider, null);
-    assert.deepEqual(r.state().translator, { id: OTHER, name: { en: 'Other MT' }, prompt: null });
+    assert.deepEqual(r.state().translator, { id: OTHER, prompt: null });
     await r.toTranslating([line('World', 0)]);
     assert.deepEqual([r.calls.length, r.state().shot.items], [1, [{ status: 'failed', original: 'World', fault: 'stopped', detail: `${OTHER} is not running` }]]);
     assert.equal(r.logs.findLast(l => l.startsWith('warn: cannot translate')), `warn: cannot translate: ${OTHER} is not running`);
@@ -528,7 +527,7 @@ test('翻译服务：设置里未选用时状态中没有翻译服务，各段�
   const r = rig(t, { config: { merge: 'none', provider: '' } });
   await settle();
   r.setTranslator(null, null);
-  assert.deepEqual(r.state().translator, { id: null, name: null, prompt: null });
+  assert.deepEqual(r.state().translator, { id: null, prompt: null });
   await r.toTranslating([line('Hello', 0)]);
   assert.deepEqual([r.calls.length, r.state().shot.items], [0, [{ status: 'failed', original: 'Hello', fault: 'unselected', detail: 'no translator is selected' }]]);
   assert.deepEqual(r.logs.filter(l => l.startsWith('warn: cannot translate')), ['warn: cannot translate: no translator is selected']);

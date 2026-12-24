@@ -331,10 +331,10 @@ test('状态：合格的原样使用，任一项格式不合格时整份不予�
     library: { packs: [{ pack: 'standard', total: 10, have: 4, ready: false, removable: true }], downloading: 'standard', downloadFault: { kind: 'disk', free: 1, need: 2 } },
     engineFault: null,
     prompt: 'p',
-    translator: { id: 'x.mt', name: { en: 'X' }, prompt: true },
+    translator: { id: 'x.mt', prompt: true },
   };
   assert.deepEqual(readState(state), state);
-  const idle: Shared = { ...state, shot: IDLE_SHOT, library: { packs: [], downloading: null, downloadFault: null }, engineFault: 'x', translator: { id: null, name: null, prompt: null } };
+  const idle: Shared = { ...state, shot: IDLE_SHOT, library: { packs: [], downloading: null, downloadFault: null }, engineFault: 'x', translator: { id: null, prompt: null } };
   assert.deepEqual(readState(idle), idle);
   const broken: Shared = { ...state, shot: { ...state.shot, phase: 'failed', fault: 'show' } };
   assert.deepEqual(readState(broken), broken);
@@ -346,8 +346,8 @@ test('状态：合格的原样使用，任一项格式不合格时整份不予�
     { ...state, shot: { ...state.shot, phase: 'failed' } }, { ...state, shot: { ...state.shot, phase: 'failed', fault: 'gpu' } },
     items({ ...done, status: 'ok' }), items({ ...done, original: 5 }), items({ ...done, translated: null }), items(done, null),
     items({ ...failed, fault: null }), items({ ...failed, fault: 'gpu' }), items({ ...failed, detail: null }),
-    { ...state, library: null }, { ...state, translator: { id: 5, name: null, prompt: null } },
-    { ...state, translator: { id: 'x', name: null, prompt: 'yes' } }, { ...state, engineFault: 5 }]) {
+    { ...state, library: null }, { ...state, translator: { id: 5, prompt: null } },
+    { ...state, translator: { id: 'x', prompt: 'yes' } }, { ...state, engineFault: 5 }]) {
     assert.equal(readState(bad), null, JSON.stringify(bad));
   }
 });

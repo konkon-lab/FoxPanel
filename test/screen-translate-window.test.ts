@@ -26,7 +26,7 @@ const STATE_OK: Shared = {
   connected: true, shot: IDLE_SHOT, reader: 'standard',
   library: { packs: PACKS.map(pack => ({ pack, total: 10, have: 0, ready: false, removable: false })), downloading: null, downloadFault: null },
   engineFault: null, prompt: DEFAULT_PROMPT,
-  translator: { id: null, name: null, prompt: null },
+  translator: { id: null, prompt: null },
 };
 
 test('主窗口部分：读本组件的状态，校验通过后才采用；操作发送给主进程部分', () => {
@@ -46,8 +46,8 @@ test('主窗口部分：读本组件的状态，校验通过后才采用；操�
   listener({ ...STATE_OK, reader: 'latin' });
   listener({ library: 'x' });
   assert.deepEqual(view.local.value, STATE_OK);
-  listener({ ...STATE_OK, translator: { id: 'x.mt', name: { en: 'X' }, prompt: false } });
-  assert.deepEqual(view.local.value?.translator, { id: 'x.mt', name: { en: 'X' }, prompt: false });
+  listener({ ...STATE_OK, translator: { id: 'x.mt', prompt: false } });
+  assert.deepEqual(view.local.value?.translator, { id: 'x.mt', prompt: false });
   view.send(PROMPT, { text: 'be brief' });
   view.send(MODELS, { action: 'download', pack: 'korean' });
   assert.deepEqual(sent, [[PROMPT, { text: 'be brief' }], [MODELS, { action: 'download', pack: 'korean' }]]);

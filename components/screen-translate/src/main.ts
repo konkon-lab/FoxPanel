@@ -67,11 +67,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     library: library.state(),
     engineFault: desk.fault ?? missing(),
     prompt,
-    translator: {
-      id: provider || null,
-      name: ctx.app.info.components.find(c => c.id === provider)?.name ?? null,
-      prompt: translator.state?.prompt ?? null,
-    },
+    translator: { id: provider || null, prompt: translator.state?.prompt ?? null },
   });
   const changed = (): void => {
     if (closed) return;
@@ -200,11 +196,8 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     log,
   });
 
-  // 界面语言变化：随界面语言设定的目标语言同步更新；翻译服务名称依新的组件列表更新
-  ctx.app.watch(info => {
-    settings = readSettings(ctx.config, info.locale);
-    changed();
-  });
+  // 界面语言变化：随界面语言设定的目标语言同步更新
+  ctx.app.watch(info => { settings = readSettings(ctx.config, info.locale); });
   translator.watch(changed);
 
   ctx.bus.on(OP, v => {

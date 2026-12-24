@@ -10,7 +10,7 @@ import { t } from './i18n.ts';
 import { patch } from './ops.ts';
 import { dropLine, filterItems, flatRows, groupKey, groupsOf, indexPacks, isFollower, isGroupKey, itemKey, itemsOf, leadOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
 import { moveNear } from './values.ts';
-import { chosenName, ownName, packKey } from '../../_shared/window/packs.ts';
+import { ownName, packKey } from '../../_shared/window/packs.ts';
 
 // 树里各段的 key(selection.group 用它)：分组是 groupKey(id)，组合包所在层级是 packKey(包标识)，「加载失败」是 BROKEN_KEY(_shared/window/unusable.ts)
 export { groupKey };
@@ -26,12 +26,6 @@ const foldedInTree = ref<Record<string, boolean>>({});
 
 // 组件显示的名字：重命名过的优先
 export const nameOf = (r: ComponentRow): string => ownName(r);
-
-// 一个被选用的组件 id 显示的名字(组合包的子组件显示主组件的名字)；组件列表里没有这个组件时显示 id
-export function chosenNameOfId(id: string): string {
-  const r = store.comps.rows.find(x => x.id === id);
-  return r ? chosenName(r) : id;
-}
 
 // 组合包的名字(pack.json 的 name)
 export const packName = (p: PackInfo): string => textOf(p.title, locale.value);

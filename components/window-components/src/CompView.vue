@@ -9,7 +9,7 @@ import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, window
 import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, serviceNotices, slotNotices, type SlotNotice } from './chosen.ts';
-import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
+import { nameOf, packRows } from './comp-tree.ts';
 import { saveSteps, useDrafts } from './drafts.ts';
 import type { HeadAction } from './head-action.ts';
 import { isOn, lastError, patch, removePack, run, switchPatch } from './ops.ts';
@@ -29,7 +29,7 @@ import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
 import { formName, formNameIn } from '../../_shared/window/i18n.ts';
 import { keyed } from '../../_shared/window/keyed.ts';
-import { chosenName, packOf } from '../../_shared/window/packs.ts';
+import { chosenName, chosenNameOfId, packOf } from '../../_shared/window/packs.ts';
 import { hasProtected, isProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ row: ComponentRow }>();
