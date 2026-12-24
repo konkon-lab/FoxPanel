@@ -1,8 +1,7 @@
 // 把组件页挂载到模拟渲染器上测试(fake-nodes.ts)，宿主的接口是 window-a-stub.ts：文案显示为键，改动记在 patches。
-// 这个文件同时是组件页代码里的 naive-ui，所以组件在各测试里用 load() 加载。
+// 组件页代码里的 naive-ui 是 naive-stub.ts，所以组件在各测试里用 load() 加载。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
 import type {
   ComponentResult, ComponentRow, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowPage, WindowServices, WindowSettings, WindowSettingsService,
@@ -10,24 +9,9 @@ import type {
 import { loadWindow, type LoadedComponent, type Parts } from './component-context.ts';
 import { componentRow as row, offer } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
+import './naive-stub.ts';
 import { addTo } from '../src/renderer/table.ts';
 import { market, nav, npmOps, openPage, patches, reply, store, verified } from './window-a-stub.ts';
-
-// 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
-const control = (tag: string) => defineComponent({
-  inheritAttrs: false,
-  setup: (_, { attrs, slots }) => () => (tag === 'n-modal' && attrs['show'] !== true ? null : h(tag, attrs, slots['default']?.())),
-});
-export const NButton = control('n-button');
-export const NDropdown = control('n-dropdown');
-export const NInput = control('n-input');
-export const NModal = control('n-modal');
-export const NSelect = control('n-select');
-export const NSwitch = control('n-switch');
-
-registerHooks({
-  resolve: (specifier, context, nextResolve) => (specifier === 'naive-ui' ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
-});
 
 const toggle = (key: string): SettingDef => ({ key, type: 'toggle', label: key, default: false });
 const off = (): void => undefined;   // 不起作用的撤销函数

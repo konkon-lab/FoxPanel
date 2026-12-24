@@ -1,25 +1,13 @@
 // 输入法组件的主窗口部分：语言组件详情里的「基础设置」一节依据主进程部分发布的语言信息显示，操作经总线发送。
-// 挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts。这个文件同时是组件代码里的 naive-ui，所以组件在测试里用 import() 加载。
+// 挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts。组件代码里的 naive-ui 是 naive-stub.ts，所以组件在测试里用 import() 加载。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
-import { defineComponent, h, shallowRef, type Component } from 'vue';
+import { shallowRef, type Component } from 'vue';
 import { loadWindow } from './component-context.ts';
 import { byTag, fire, flush, mount, textOf, type FakeNode } from './fake-nodes.ts';
+import './naive-stub.ts';
 import './window-a-stub.ts';
 import { MODE, SOGOU, type LangsInfo } from '../components/ime/src/channels.ts';
-
-// 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上
-const control = (tag: string) => defineComponent({
-  inheritAttrs: false,
-  setup: (_, { attrs, slots }) => () => h(tag, attrs, slots['default']?.()),
-});
-export const NButton = control('n-button');
-export const NSelect = control('n-select');
-
-registerHooks({
-  resolve: (specifier, context, nextResolve) => (specifier === 'naive-ui' ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
-});
 
 const INFO: LangsInfo = {
   langs: [

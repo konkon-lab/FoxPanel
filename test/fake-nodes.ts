@@ -1,22 +1,15 @@
 // 测试的辅助模块：把 .vue 组件挂载到模拟渲染器上(无 DOM)。导入它之后加载的 .vue 即时编译，节点为普通对象，事件通过调用节点上登记的处理函数触发。
 import { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { transformSync } from 'esbuild';
 import { createRenderer, h, type Component } from 'vue';
-import { compileScript, parse } from 'vue/compiler-sfc';
+import { compileVue } from './compile-vue.ts';
 
 registerHooks({
-  // .vue 编译为模块：脚本与模板合并为一个组件，忽略样式
-  load(url, context, nextLoad) {
-    if (!url.endsWith('.vue')) return nextLoad(url, context);
-    const filename = fileURLToPath(url);
-    const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename });
-    const { content } = compileScript(descriptor, { id: filename, inlineTemplate: true });
-    return { format: 'module', source: transformSync(content, { loader: 'ts' }).code, shortCircuit: true };
-  },
+  load: (url, context, nextLoad) => (url.endsWith('.vue')
+    ? { format: 'module-typescript', source: compileVue(fileURLToPath(url)), shortCircuit: true }
+    : nextLoad(url, context)),
 });
 
 // 模拟节点：props 为渲染器传入的属性和事件处理函数，style 供 v-show 写入 display，value 和 addEventListener 供输入框的 v-model

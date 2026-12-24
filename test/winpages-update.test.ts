@@ -1,11 +1,11 @@
 // 设置页版本一行的徽标和按钮、新版本弹窗(components/window-settings/src/update-view.ts)：各更新状态的显示内容、按钮行为及弹窗是否显示。
-// 跳过的版本的保存(skipped.ts)也在这里：弹窗挂载到模拟渲染器上(fake-nodes.ts)，这个文件同时是弹窗代码里的 @konkon-lab/foxpanel-window 和 naive-ui，
-// 所以弹窗在各测试里用 load() 加载。版本一行和弹窗的其他显示和点击在 winpages-mount.test.ts。
+// 跳过的版本的保存(skipped.ts)也在这里：弹窗挂载到模拟渲染器上(fake-nodes.ts)，弹窗代码里的 naive-ui 是 naive-stub.ts，
+// @konkon-lab/foxpanel-window 是这个文件，所以弹窗在各测试里用 load() 加载。版本一行和弹窗的其他显示和点击在 winpages-mount.test.ts。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { defineComponent, h, reactive, ref } from 'vue';
+import { reactive, ref } from 'vue';
 import { badgeOf, buttonOf, progressOf, promptButtonOf, promptOf, releaseOf } from '../components/window-settings/src/update-view.ts';
 import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
@@ -13,6 +13,7 @@ import type { Locale } from '../src/shared/public/base.ts';
 import type { UpdateRelease, UpdateState } from '../src/shared/public/fox.ts';
 import { loadWindow } from './component-context.ts';
 import { byTag, fire, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
+import './naive-stub.ts';
 import { settle, storedParts } from './window-context.ts';
 
 // 弹窗从 @konkon-lab/foxpanel-window 取的接口：文案显示为键
@@ -21,15 +22,9 @@ export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string): string => key;
 export const store = reactive({ version: '1.1.0', update: { state: 'idle' } as UpdateState });
 export const fox = {};
-// 弹窗用的 naive-ui：画成同名的节点，属性和处理函数记在节点上
-const control = (tag: string) => defineComponent({ inheritAttrs: false, setup: (_, { attrs, slots }) => () => h(tag, attrs, slots['default']?.()) });
-export const NButton = control('n-button');
-export const NModal = control('n-modal');
 
 registerHooks({
-  resolve: (specifier, context, nextResolve) => (specifier === '@konkon-lab/foxpanel-window' || specifier === 'naive-ui'
-    ? { url: import.meta.url, shortCircuit: true }
-    : nextResolve(specifier, context)),
+  resolve: (specifier, context, nextResolve) => (specifier === '@konkon-lab/foxpanel-window' ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
 });
 
 const release = (version: string): UpdateRelease => ({ version, notes: [], date: null, url: null });
@@ -90,7 +85,7 @@ test('新版本弹窗：已发现、下载中、下载完成时显示；点击�
 });
 
 // 弹窗是否显示；没有显示时为 false
-const shown = (root: FakeNode): unknown => byTag(root, 'n-modal')[0]?.props['show'];
+const shown = (root: FakeNode): boolean => byTag(root, 'n-modal').length > 0;
 
 // 在组件里读取和保存跳过的版本；saved 是已保存的组件数据，fail 是失败的操作
 async function keep(t: TestContext, saved?: Map<string, unknown>, fail?: 'get' | 'set') {

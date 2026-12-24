@@ -1,29 +1,12 @@
 // 不能使用的包在组件页、市场页、依赖管理页的显示和操作，组件详情里服务版本不符的提示：页面挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts，文案为简体中文，程序版本为 0.5.0。
-// 这个文件同时是页面代码里的 naive-ui，所以页面在各测试里用 load() 加载。
+// 页面代码里的 naive-ui 是 naive-stub.ts，所以页面在各测试里用 load() 加载。
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
-import { defineComponent, h } from 'vue';
 import type { MarketItem, MarketPackage, MarketVersion, Messages, ServiceMismatch, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 import { componentRow as row } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
+import './naive-stub.ts';
 import { define, market, nav, npmOps, patches, removedFolders, store } from './window-a-stub.ts';
-
-// 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
-const control = (tag: string) => defineComponent({
-  inheritAttrs: false,
-  setup: (_, { attrs, slots }) => () => (tag === 'n-modal' && attrs['show'] !== true ? null : h(tag, attrs, slots['default']?.())),
-});
-export const NButton = control('n-button');
-export const NDropdown = control('n-dropdown');
-export const NInput = control('n-input');
-export const NModal = control('n-modal');
-export const NSelect = control('n-select');
-export const NSwitch = control('n-switch');
-
-registerHooks({
-  resolve: (specifier, context, nextResolve) => (specifier === 'naive-ui' ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
-});
 
 // 各页面注册的文案合成一份
 const texts: Record<string, string> = {};

@@ -1,18 +1,11 @@
 // 组件详情里由宿主保存的设置一节(components/_shared/window/HostSettings.vue)：市场组件的组件来源和安装脚本。
-// 宿主的接口是 window-a-stub.ts：文案显示为键，改动记在 patches。这个文件同时是组件代码里的 naive-ui，所以组件在各测试里用 load() 加载。
+// 宿主的接口是 window-a-stub.ts：文案显示为键，改动记在 patches。组件代码里的 naive-ui 是 naive-stub.ts，所以组件在各测试里用 load() 加载。
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
-import { defineComponent, h } from 'vue';
 import { byTag, fire, flush, load, mount, textOf, type FakeNode } from './fake-nodes.ts';
+import './naive-stub.ts';
 import { patches, reply, store } from './window-a-stub.ts';
 import { DEFAULT_MARKET } from '../src/shared/types.ts';
-
-export const NDropdown = defineComponent({ inheritAttrs: false, setup: (_, { attrs, slots }) => () => h('dropdown', attrs, slots['default']?.()) });
-
-registerHooks({
-  resolve: (specifier, context, nextResolve) => (specifier === 'naive-ui' ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
-});
 
 beforeEach(() => {
   patches.length = 0;
@@ -42,7 +35,7 @@ test('组件来源和安装脚本：改一项时立即交给宿主保存，另�
   const root = await source('yanuo.window-market');
   await update(root, 'registry', ' http://localhost:4873 ');
   await update(root, 'scripts', false);
-  const [registry, scripts] = byTag(root, 'dropdown');
+  const [registry, scripts] = byTag(root, 'n-dropdown');
   for (const menu of [registry, scripts]) fire(menu ?? assert.fail('没有菜单'), 'onSelect', 'reset');
   await flush();
   assert.deepEqual(patches, [

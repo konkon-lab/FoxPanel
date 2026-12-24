@@ -1,12 +1,13 @@
 // 把截图翻译的「提示词」一节挂载到模拟渲染器上测试(fake-nodes.ts)。
-// 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window 和 naive-ui，所以组件的代码在测试里加载。
+// 组件代码里的 naive-ui 是 naive-stub.ts，@konkon-lab/foxpanel-window 是这个文件，所以组件的代码在测试里加载。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { defineComponent, h, reactive, ref, shallowRef } from 'vue';
+import { reactive, ref, shallowRef } from 'vue';
 import type { BusService, ComponentRow, Locale, PackInfo } from '@konkon-lab/foxpanel-sdk';
 import { componentRow, offer } from './component-row.ts';
 import { byClass, flush, load, mount, textOf as shown, type FakeNode } from './fake-nodes.ts';
+import './naive-stub.ts';
 import type { Shared, TranslatorInfo } from '../components/screen-translate/src/state.ts';
 import { textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
@@ -20,14 +21,8 @@ export const store = reactive({
   settings: { components: { names: {} as Record<string, string> } },
 });
 
-// naive-ui 的控件：画成同名的节点
-const control = (tag: string) => defineComponent({ inheritAttrs: false, setup: (_, { attrs, slots }) => () => h(tag, attrs, slots['default']?.()) });
-export const NButton = control('n-button');
-export const NInput = control('n-input');
-
 registerHooks({
-  resolve: (specifier, context, nextResolve) => (['@konkon-lab/foxpanel-window', 'naive-ui'].includes(specifier)
-    ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
+  resolve: (specifier, context, nextResolve) => (specifier === '@konkon-lab/foxpanel-window' ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
 });
 
 const row = (id: string, name: string, pack?: string): ComponentRow => componentRow(id, { name, provides: [offer('translator')], ...(pack === undefined ? {} : { pack }) });

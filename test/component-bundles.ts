@@ -1,13 +1,13 @@
 // 测试的辅助模块：仓库里的组件各有哪些入口，在内存里打包一个入口，得到它实际带的代码；从代码里取远程服务的调用处。
 
-import { build, transformSync, type Metafile, type Plugin } from 'esbuild';
+import { build, type Metafile, type Plugin } from 'esbuild';
 import ts from 'typescript';
-import { compileScript, parse } from 'vue/compiler-sfc';
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
 import { ENTRY_NAMES, entryFile, LISTED_ENTRIES, type EntryName } from '../src/shared/entries.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
+import { compileVue } from './compile-vue.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -29,15 +29,10 @@ export function componentCodes(groups: readonly string[] = ['components', 'dev',
   });
 }
 
-// .vue 编译为模块：脚本与模板合并为一个组件，忽略样式
 const vueFiles: Plugin = {
   name: 'vue-files',
   setup(b) {
-    b.onLoad({ filter: /\.vue$/ }, ({ path: filename }) => {
-      const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename });
-      const { content } = compileScript(descriptor, { id: filename, inlineTemplate: true });
-      return { contents: transformSync(content, { loader: 'ts' }).code, loader: 'js' };
-    });
+    b.onLoad({ filter: /\.vue$/ }, ({ path: file }) => ({ contents: compileVue(file), loader: 'ts' }));
   },
 };
 

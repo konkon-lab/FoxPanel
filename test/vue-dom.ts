@@ -2,10 +2,9 @@
 // 和把 .vue 编译成模块的加载钩子(不处理样式，.css 按空模块加载)。
 // Vue 在加载时读取 document：测试文件把这个文件放在第一条导入，组件和宿主用 import() 加载。
 
-import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { compileScript, parse } from 'vue/compiler-sfc';
+import { compileVue } from './compile-vue.ts';
 
 // 正在监视的 MutationObserver
 const observers = new Set<FakeMutationObserver>();
@@ -284,9 +283,6 @@ registerHooks({
   load(url, context, nextLoad) {
     if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
     if (!url.endsWith('.vue')) return nextLoad(url, context);
-    const file = fileURLToPath(url);
-    const { descriptor, errors } = parse(fs.readFileSync(file, 'utf8'), { filename: file });
-    if (errors[0]) throw errors[0];
-    return { format: 'module-typescript', source: compileScript(descriptor, { id: file, inlineTemplate: true }).content, shortCircuit: true };
+    return { format: 'module-typescript', source: compileVue(fileURLToPath(url)), shortCircuit: true };
   },
 });
