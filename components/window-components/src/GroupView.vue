@@ -1,15 +1,13 @@
 <!-- 分组页：标题行(停用分组、重命名、移除分组、新建子分组、新建分组、安装组件)；分组设置(名字、默认折叠)；
-     成员列表(组件、组合包和分组交错，拖动排序；组件带开关，分组占一行、点名字打开它的分组页)。停用和保护名单按各级分组里的全部组件算。
-     「加载失败」页面列出清单有误的文件夹 -->
+     成员列表(组件、组合包和分组交错，拖动排序；组件带开关，分组占一行、点名字打开它的分组页)。停用和保护名单按各级分组里的全部组件算 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
 import { Folder, FolderPlus, FolderTree, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
-import { fox, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
-import { BROKEN_KEY, canNest, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
+import { canNest, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
-import { patch, run } from './ops.ts';
+import { patch } from './ops.ts';
 import { itemKey, type PackNode } from './pack-tree.ts';
 import { openGroup, select } from './selection.ts';
 import FoldCaret from './FoldCaret.vue';
@@ -18,16 +16,14 @@ import PaneView from './PaneView.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
-import Notice from '../../_shared/window/Notice.vue';
 import { packKey } from '../../_shared/window/packs.ts';
 import { hasProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ groupKey: string }>();
 
-// 「加载失败」页面不对应分组；分组刚被移除时 node 亦为空
-const broken = computed(() => props.groupKey === BROKEN_KEY);
+// 分组刚被移除时为空
 const node = computed(() => findGroup(props.groupKey));
-const title = computed(() => t('cp.groupTitle', { name: broken.value ? t('cp.group.broken') : node.value?.title ?? '' }));
+const title = computed(() => t('cp.groupTitle', { name: node.value?.title ?? '' }));
 
 // 可在此停用的成员(含各级分组里的)：已启用且非单选类别
 const running = computed(() => (node.value?.all ?? []).filter(r => r.on && r.single === undefined));
@@ -95,20 +91,11 @@ function drop(target: string): void {
 const closed = ref<Record<string, boolean>>({});
 // 组合包标题行的标签：有主组件时显示子组件数，否则显示全部组件数
 const tagOf = (p: PackNode): string => t(p.main ? 'cp.pack.tagChildren' : 'cp.pack.tagMembers', { n: p.rows.length });
-
-// 移除加载失败的文件夹；失败时错误显示在右栏上方
-const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(folder));
 </script>
 
 <template>
   <pane-view :title="title" :actions="actions">
-    <template v-if="broken">
-      <notice v-for="b in store.comps.broken" :key="b.folder" tone="error">
-        <span class="grow"><b>{{ b.name }}</b> · {{ t('cp.brokenDesc') }}{{ b.errors.join('；') }}</span>
-        <button type="button" class="link" @click="removeBroken(b.folder)">{{ b.dev ? t('comp.removeDev') : t('comp.uninstall') }}</button>
-      </notice>
-    </template>
-    <template v-else-if="node">
+    <template v-if="node">
       <detail-section :title="t('cp.groupSettings')" legend="GROUP" tight>
         <detail-row :title="t('cp.groupName')" :desc="t('cp.groupNameDesc')">
           <n-input
@@ -175,9 +162,6 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
 </template>
 
 <style scoped>
-.grow {
-  flex: 1;
-}
 .name {
   width: 240px;
 }

@@ -6,7 +6,7 @@ import { registerHooks } from 'node:module';
 import { defineComponent, h } from 'vue';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
-import { nav, patches, store } from './window-a-stub.ts';
+import { nav, patches, removed, store } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -102,6 +102,33 @@ test('组件树：组件放到组合包上时排在整个包旁边，搜索后�
   assert.deepEqual(patches, []);
   dropFrom(byClass(root, 'node').find(n => textOf(n) === 'x.demo'));
   assert.deepEqual(patches, [{ kind: 'groups', groups: ['x.demo', 'x.lead', 'x.tool'] }]);
+});
+
+test('「加载失败」页：逐条列出文件夹的名字和原因，按钮是卸载或移除；标题行只有新建分组和安装组件，新建后打开该分组', async () => {
+  const root = await open([row('x.demo')], 'x.demo');
+  store.comps.broken = [
+    { folder: 'C:/c/bad', name: 'bad', errors: ['缺少 id', '缺少 name'], dev: false },
+    { folder: 'D:/dev/mine', name: 'mine', errors: ['缺少 id'], dev: true },
+  ];
+  nav.at = 'd:broken';
+  await flush();
+  const [view] = byClass(root, 'view');
+  assert.ok(view);
+  assert.equal(textOf(byTag(view, 'h1')[0]!), 'cp.groupTitle');
+  assert.deepEqual(byTag(view, 'button').map(n => n.props['title'] ?? textOf(n)), ['cp.newGroup', 'comp.install', 'comp.uninstall', 'comp.removeDev']);
+  assert.match(textOf(view), /bad · cp\.brokenDesc缺少 id；缺少 name/);
+
+  removed.length = 0;
+  for (const n of byClass(view, 'link')) fire(n, 'onClick');
+  assert.deepEqual(removed, ['C:/c/bad', 'D:/dev/mine']);
+
+  fire(button(view, 'cp.newGroup'), 'onClick');
+  await flush();
+  const last = patches.at(-1);
+  assert.ok(last?.kind === 'groups');
+  const added = last.groups.at(-1);
+  assert.ok(typeof added === 'object');
+  assert.deepEqual([added.name, nav.at], ['cp.newGroupName', `u:${added.id}`]);
 });
 
 test('分组页的成员列表：同类只用一个的组件在用时开关不可点击，未在用时点了发选用；保护名单里的组件不可点击', async () => {

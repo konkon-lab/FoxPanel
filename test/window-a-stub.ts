@@ -28,13 +28,17 @@ export function openPage(page: string, at: string | null = null): void {
 }
 export const beforeNavigate = () => (): void => undefined;
 
-// fox.compSet 收到的改动、fox.compRemove 收到的组件 id，和它们下一次的答复
+// fox.compSet 收到的改动，fox.compRemove 收到的组件 id 和 fox.compRemoveBroken 收到的文件夹，以及它们下一次的答复
 export const patches: ComponentPatch[] = [];
 export const removed: string[] = [];
 export const reply: { next: ComponentResult } = { next: { ok: true } };
 export const fox = {
   compSet(patch: ComponentPatch): Promise<ComponentResult> {
     patches.push(patch);
+    return Promise.resolve(reply.next);
+  },
+  compRemoveBroken(folder: string): Promise<ComponentResult> {
+    removed.push(folder);
     return Promise.resolve(reply.next);
   },
   compRemove(id: string): Promise<ComponentResult> {
