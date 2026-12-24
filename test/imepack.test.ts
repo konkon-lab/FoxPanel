@@ -70,7 +70,7 @@ test('contributes.keyboard：hangul 引擎未指定 keycaps 时键帽显示两�
   // 预装的韩文语言组件依赖此默认值
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'lang-ko', 'component.json'), 'utf8')));
   assert.ok(r.ok);
-  assert.deepEqual(parseIme(r.manifest.contributes?.['keyboard'], r.manifest.name).keycaps, caps);
+  assert.deepEqual(parseIme(r.manifest.contributes['keyboard'], r.manifest.name).keycaps, caps);
 });
 
 test('contributes.keyboard：报告错误原因；清单校验不检查其内容', () => {
@@ -84,7 +84,7 @@ test('contributes.keyboard：报告错误原因；清单校验不检查其内容
   bad({ schema: 's', keycaps: { A: ['a'] } }, /keycaps/);
   const r = parseManifest({ id: 'a.b', name: 'x', version: '1.0.0', author: 'a', license: 'MIT', requires: { keyboard: {} }, contributes: { keyboard: { schema: 'a b' } } });
   assert.ok(r.ok);
-  assert.throws(() => parseIme(r.manifest.contributes?.['keyboard'], r.manifest.name), /方案名/);
+  assert.throws(() => parseIme(r.manifest.contributes['keyboard'], r.manifest.name), /方案名/);
 });
 
 // 在临时目录里做一个语言组件；ime = 清单里的 contributes.keyboard
@@ -192,7 +192,7 @@ test('writeIfChanged：内容一样时不写，修改时间不变', () => {
 
 test('语言用的键盘布局：取提供清单里必需的服务名的布局，多个布局均提供时取排在前面的；均不提供时为 null', () => {
   // 可选的服务名不参与匹配
-  assert.deepEqual([requiredOf({}), requiredOf({ requires: { 'full-keys': {}, 't9-keys': { optional: true }, osc: {} } })], [[], ['full-keys', 'osc']]);
+  assert.deepEqual([requiredOf({ requires: {} }), requiredOf({ requires: { 'full-keys': {}, 't9-keys': { optional: true }, osc: {} } })], [[], ['full-keys', 'osc']]);
   const layouts = [{ id: 'a.wide', provides: ['full-keys'] }, { id: 'a.d68', provides: ['full-keys', 'legacy'] }, { id: 'a.nine', provides: ['t9-keys'] }];
   assert.deepEqual(layoutOf(['full-keys'], layouts), { id: 'a.wide', name: 'full-keys' });
   assert.deepEqual(layoutOf(['osc', 't9-keys'], layouts), { id: 'a.nine', name: 't9-keys' });

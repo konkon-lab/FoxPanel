@@ -17,7 +17,7 @@ export function readCard(raw: unknown, settings: readonly SettingDef[]): Setting
   return { title, keys, area, order, link, grow, ...(toggle === undefined ? {} : { toggle }) };
 }
 
-const cardOf = (row: ComponentRow): SettingCard | null => readCard(row.contributes?.['dashboard'], row.settings);
+const cardOf = (row: ComponentRow): SettingCard | null => readCard(row.contributes['dashboard'], row.settings);
 
 // 各组件的卡片，组件停用时也有
 export const settingCards = (rows: readonly ComponentRow[]): { row: ComponentRow; card: SettingCard }[] =>
@@ -28,4 +28,4 @@ export const settingCards = (rows: readonly ComponentRow[]): { row: ComponentRow
 
 // 声明不合格的组件 id
 export const invalidCards = (rows: readonly ComponentRow[]): string[] =>
-  rows.filter(row => row.contributes?.['dashboard'] !== undefined && !cardOf(row)).map(row => row.id);
+  rows.filter(row => row.contributes['dashboard'] !== undefined && !cardOf(row)).map(row => row.id);

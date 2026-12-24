@@ -64,7 +64,7 @@ export class LangFiles {
     const skip = (id: string, e: unknown): void => log(`${id} skipped: ${errorText(e)}`, 'error');
     const parsed = installed.flatMap(({ dir, manifest }): LangComponent[] => {
       try {
-        return [{ dir, manifest, ime: parseIme(manifest.contributes?.['keyboard'], manifest.name) }];
+        return [{ dir, manifest, ime: parseIme(manifest.contributes['keyboard'], manifest.name) }];
       } catch (e) {
         skip(manifest.id, e);
         return [];

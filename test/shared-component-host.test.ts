@@ -446,7 +446,7 @@ const appComp = (name: string, config: Record<string, unknown> = {}): HostCompon
 // 应用信息里的一个组件：requires 是它的清单里的
 const infoRow = (id: string, requires: Record<string, Need> = {}): AppInfo['components'][number] => ({
   id, name: id, dir: '', on: true, active: true, serves: [],
-  manifest: { id, name: id, version: '1.0.0', author: 'x', license: 'MIT', settings: [], sections: [], enabled: true, requires },
+  manifest: { id, name: id, version: '1.0.0', author: 'x', license: 'MIT', settings: [], sections: [], enabled: true, provides: {}, requires, contributes: {} },
 });
 // 发送应用信息：t.rv-a、t.rv-b 的清单给 clock 写了 every
 const declareEvery = (): void => send({ t: 'info', info: { ...BOOT_INFO, components: ['t.rv-a', 't.rv-b'].map(id => infoRow(id, { clock: { every: true } })) } });

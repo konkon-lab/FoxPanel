@@ -63,7 +63,7 @@ async function mount(t: TestContext, o: Options = {}) {
   const handlers = new Map<string, (data?: unknown) => void>();
   const stored = new Map<string, unknown>(o.stored === undefined ? [] : [['voice', o.stored]]);
   const user = (on: boolean) => ({ id: 'yanuo.tts', active: on, manifest: { requires: { synthesizer: { optional: true } } } });
-  const own = { id: 'yanuo.tts-local', name: NAME, active: true, manifest: {} };
+  const own = { id: 'yanuo.tts-local', name: NAME, active: true, manifest: { requires: {} } };
   const info = { locale: 'zh-Hans', components: [user(o.used !== false), own] };
   // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
   const served = new ServedTable(() => info as unknown as AppInfo, (_id, _what, fn) => { fn(); });

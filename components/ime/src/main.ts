@@ -151,7 +151,7 @@ export default {
     let infoSig = '';
     let installedSig = '';
     const useInfo = (next: AppInfo): { files: boolean } | null => {
-      const packs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
+      const packs = next.components.filter(c => c.manifest.contributes['keyboard'] !== undefined);
       const engines = next.components.filter(c => isProviderOf(c.manifest, 'keyboard-engine'));
       const installed = packs.map(c => ({ dir: c.dir, manifest: c.manifest }));
       const active = packs.filter(c => c.active).map(c => c.id);

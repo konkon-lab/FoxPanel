@@ -62,12 +62,12 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
       settings: m.settings, sections: m.sections, config: a.listedConfig(m),
       secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
       secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
+      contributes: m.contributes,
     };
     if (source.kind === 'npm') row.npm = source.name;
     if (pack !== undefined) row.pack = pack;
     if (m.description !== undefined) row.description = m.description;
     if (m.icon) row.icon = componentUrl(m.id, m.icon);
-    if (m.contributes) row.contributes = m.contributes;
     if (m.repository) row.repository = m.repository;
     if (m.bugs) row.bugs = m.bugs;
     const provides = providesOf(m);

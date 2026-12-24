@@ -27,7 +27,7 @@ test('快捷设置卡：按组件列表的次序给出，停用的组件也有�
 
 test('快捷设置卡：预装组件里键盘翻译和语音合成写了，都合格，排在右列', () => {
   const cards = componentCodes(['components']).flatMap(({ manifest: m }) => {
-    const raw = m.contributes?.['dashboard'];
+    const raw = m.contributes['dashboard'];
     return raw === undefined ? [] : [[m.id, readCard(raw, m.settings)] as const];
   });
   assert.deepEqual(cards.map(([id, c]) => [id, c?.area, c?.order, c?.keys, c?.toggle !== undefined, c?.link, c?.grow]), [

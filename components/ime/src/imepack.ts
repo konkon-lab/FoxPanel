@@ -17,10 +17,10 @@ export interface LayoutOffer {
 }
 
 // 清单 requires 里必需的服务名：语言组件和外接输入引擎的组件把布局名写在其中
-export const requiredOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entries(m.requires ?? {}).filter(([, need]) => !need.optional).map(([name]) => name);
+export const requiredOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entries(m.requires).filter(([, need]) => !need.optional).map(([name]) => name);
 
 // 清单 provides 里有服务 name
-export const isProviderOf = (m: Pick<Manifest, 'provides'>, name: string): boolean => Object.hasOwn(m.provides ?? {}, name);
+export const isProviderOf = (m: Pick<Manifest, 'provides'>, name: string): boolean => Object.hasOwn(m.provides, name);
 
 // 一种语言用的键盘布局：布局组件的 id 和语言在 requires 里写的布局名
 export interface LayoutMatch {

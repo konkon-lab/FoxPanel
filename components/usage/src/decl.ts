@@ -16,8 +16,8 @@ export function readUsage(raw: unknown): UsageDecl | null {
 }
 
 // 一个组件的声明；没写或不合格时为 null
-export const declOf = (row: ComponentRow | undefined): UsageDecl | null => readUsage(row?.contributes?.['usage']);
+export const declOf = (row: ComponentRow | undefined): UsageDecl | null => readUsage(row?.contributes['usage']);
 
 // 声明不合格的组件 id
 export const invalidDecls = (rows: readonly ComponentRow[]): string[] =>
-  rows.filter(row => row.contributes?.['usage'] !== undefined && !declOf(row)).map(row => row.id);
+  rows.filter(row => row.contributes['usage'] !== undefined && !declOf(row)).map(row => row.id);

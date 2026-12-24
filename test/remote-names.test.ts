@@ -43,7 +43,7 @@ test('每个入口用到的远程服务名在清单里，提供的在 provides �
       count++;
       names.add(name);
       if (how === 'serve' ? !own.includes(name) : !usable.includes(name)) problems.push(`${at}：${how}('${name}') 在清单里没有声明`);
-      if (how === 'every' && manifest.requires?.[name]?.every !== true) problems.push(`${at}：every('${name}') 在清单的 requires 里没有写 every`);
+      if (how === 'every' && manifest.requires[name]?.every !== true) problems.push(`${at}：every('${name}') 在清单的 requires 里没有写 every`);
       if (how === 'use' && every.has(name)) problems.push(`${at}：use('${name}') 用的是全部提供者都用的服务`);
     }
   }

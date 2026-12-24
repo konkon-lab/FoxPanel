@@ -79,7 +79,7 @@ test('组合包里子组件的名字：合成、识别的和语音合成、语�
 });
 
 test('预装列表的默认顺序：语言组件里拼音排最前(没选过语言时用第一个开着的)', () => {
-  assert.equal(listed.find(id => folders.get(id)?.contributes?.['keyboard'] !== undefined), 'yanuo.lang-zh');
+  assert.equal(listed.find(id => folders.get(id)?.contributes['keyboard'] !== undefined), 'yanuo.lang-zh');
 });
 
 test('预装组件必需的服务：清单 requires 里没写 optional 的每个名字，预装组件里都有别的组件提供', () => {

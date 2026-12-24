@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
 import type {
-  ComponentResult, ComponentRow, Manifest, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowContext, WindowEntry, WindowPage, WindowSettings,
+  ComponentResult, ComponentRow, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowContext, WindowEntry, WindowPage, WindowSettings,
   WindowSettingsService, WindowTable,
 } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
@@ -32,7 +32,7 @@ registerHooks({
 const toggle = (key: string): SettingDef => ({ key, type: 'toggle', label: key, default: false });
 const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({
   id, form: 'service', name: id, version: '1.0.0', author: 'x', license: 'MIT', folder: id, active: true, on: true, code: false, dev: false,
-  settings: [], sections: [{ keys: (more.settings ?? []).map(d => d.key) }], config: {}, secrets: {}, secretHints: {}, ...more,
+  settings: [], sections: [{ keys: (more.settings ?? []).map(d => d.key) }], config: {}, secrets: {}, secretHints: {}, contributes: {}, ...more,
 });
 
 // 打开组件页，选中 at 这个组件
@@ -279,7 +279,10 @@ test('组件页：侧栏的标题与页内标题在每种语言下相同', async
 
 test('安装确认框：组件页和依赖管理页的内容相同(名字、形式 · 作者 · 许可证、替换的版本、提醒)，出错提示悬停可看全文；按钮和提示各自发出操作', async () => {
   const waiting: PendingInstall = {
-    manifest: { id: 'x.new', name: 'new', version: '2.0.0', author: 'someone', license: 'MIT', main: 'main.js' } as Manifest,
+    manifest: {
+      id: 'x.new', name: 'new', version: '2.0.0', author: 'someone', license: 'MIT', main: 'main.js',
+      settings: [], sections: [], enabled: true, provides: {}, requires: {}, contributes: {},
+    },
     code: true, replaces: '1.0.0',
   };
   const { pending } = await import('../components/window-components/src/install.ts');

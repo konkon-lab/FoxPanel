@@ -75,7 +75,7 @@ test('DeepSeek 翻译服务的清单：提供 translator，设置只有模型，
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.provides, m.requires, m.enabled], [{ translator: {} }, { deepseek: {}, usage: { optional: true } }, false]);
-  assert.deepEqual([m.settings.map(d => d.key), Object.keys(m.contributes ?? {})], [['model'], ['usage']]);
+  assert.deepEqual([m.settings.map(d => d.key), Object.keys(m.contributes)], [['model'], ['usage']]);
 });
 
 test('DeepSeek 翻译服务：登记成 translator，系统提示里的目标语言是标签对应的英文名，返回译文；用量按输入、输出 Token，费用按高峰时段的价；一次请求最多等 10 秒', async t => {

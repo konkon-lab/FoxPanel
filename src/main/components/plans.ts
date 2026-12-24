@@ -98,7 +98,7 @@ export function mainComponents(a: Active): MainComponent[] {
     }
     return [{
       id: m.id, file, mtime: mtimeOf(file), group: m.process === 'own' ? m.id : m.process ?? '',
-      requires: m.requires ?? {}, ...partOf(m, a, m.settings), exposed,
+      requires: m.requires, ...partOf(m, a, m.settings), exposed,
     }];
   });
 }

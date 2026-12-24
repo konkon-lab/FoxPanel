@@ -8,7 +8,7 @@ import type { AppInfo } from '../src/shared/public/main.ts';
 type Row = AppInfo['components'][number];
 
 // 应用信息里的一个组件：active 是在用，requires 是清单里写的服务
-function row(id: string, active: boolean, requires: NonNullable<Row['manifest']['requires']> = {}): Row {
+function row(id: string, active: boolean, requires: Row['manifest']['requires'] = {}): Row {
   return { id, name: id, dir: '', manifest: { id, name: id, version: '1.0.0', requires }, on: active, active, serves: [] } as unknown as Row;
 }
 const infoOf = (...components: Row[]): AppInfo => ({ version: '0.0.0', packaged: false, locale: 'zh-Hans', components });

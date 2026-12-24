@@ -187,10 +187,10 @@ export function readManifest(dir: string): { ok: true; manifest: Manifest } | Fa
 // 清单里写法不合格的服务版本和版本范围，每项一句
 function versionErrors(m: Manifest): string[] {
   const errors: string[] = [];
-  for (const [name, { version }] of Object.entries(m.provides ?? {})) {
+  for (const [name, { version }] of Object.entries(m.provides)) {
     if (version !== undefined && !isVersion(version)) errors.push(`provides 中 ${name} 的 version 应为 x.y.z 格式`);
   }
-  for (const [name, { version: range }] of Object.entries(m.requires ?? {})) {
+  for (const [name, { version: range }] of Object.entries(m.requires)) {
     if (range === undefined) continue;
     if (!isRange(range)) errors.push(`requires 中 ${name} 的 version 应为版本范围(如 ^1.2.0)`);
     else if (lowestOf(range) === null) errors.push(`requires 中 ${name} 的范围 ${range} 不含任何版本`);

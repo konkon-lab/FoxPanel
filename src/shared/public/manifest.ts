@@ -140,11 +140,11 @@ export interface Manifest {
   data?: string;                                  // 没有页面代码的部件的数据(JSON)，组件包内的相对路径；由 renderer 这个服务来画
   renderer?: string;                              // 画 data 的服务名(清单 requires 里必需的)
   skin?: string;                                  // 皮肤 css，组件包内的相对路径
-  contributes?: Record<string, unknown>;          // 给服务的数据：服务名 → 数据(格式由提供那个服务的组件校验)；服务名要写在 requires 里
+  contributes: Record<string, unknown>;           // 给服务的数据：服务名 → 数据(格式由提供那个服务的组件校验)；服务名要写在 requires 里；未写时为空对象
   accepts?: Record<string, Text>;                 // 别的组件在 contributes 里给本组件提供的服务的数据叫什么：服务名 → 名字(界面上当那些组件的类别)
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
   enabled: boolean;                               // 安装后默认启用；false 表示默认停用，需在组件页启用
-  provides?: Record<string, Offer>;               // 提供的服务：服务名 → 接口的版本；布局组件写的是给语言组件依赖的布局名
-  requires?: Record<string, Need>;                // 用到的服务：服务名 → 是否必需、接受的版本；声明后方可访问该远程服务
+  provides: Record<string, Offer>;                // 提供的服务：服务名 → 接口的版本；布局组件写的是给语言组件依赖的布局名；未写时为空对象
+  requires: Record<string, Need>;                 // 用到的服务：服务名 → 是否必需、接受的版本；声明后方可访问该远程服务；未写时为空对象
 }

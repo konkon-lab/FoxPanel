@@ -391,18 +391,19 @@ test('contributes：{ 服务名: 数据 }，数据原样留在清单里；服务
   // 必需的服务名是没写 optional 的；用到的全部服务名里必需的在前，可选的跟在后面
   assert.deepEqual(needsOf(ok.manifest), ['keys', 'keyboard']);
   assert.deepEqual(wantsOf(ok.manifest), ['keys', 'keyboard', 'usage', 'osc']);
-  assert.deepEqual([needsOf({}), needsOf({ requires: { a: {} } }), needsOf({ requires: { c: optional } })], [[], ['a'], []]);
-  assert.deepEqual([wantsOf({}), wantsOf({ requires: { c: optional } }), wantsOf({ requires: { c: optional, b: optional, a: {} } })], [[], ['c'], ['a', 'c', 'b']]);
+  assert.deepEqual([needsOf({ requires: {} }), needsOf({ requires: { a: {} } }), needsOf({ requires: { c: optional } })], [[], ['a'], []]);
+  assert.deepEqual([wantsOf({ requires: {} }), wantsOf({ requires: { c: optional } }), wantsOf({ requires: { c: optional, b: optional, a: {} } })], [[], ['c'], ['a', 'c', 'b']]);
   // 有一个服务名没写在 requires 里
   for (const requires of [undefined, {}, { keyboard: {}, usage: optional }, { keys: {} }]) {
     const r = parseManifest({ ...base, requires, contributes });
     assert.deepEqual(r.ok ? [] : r.errors, ['contributes 中的服务名须同时写在 requires 中'], JSON.stringify(requires));
   }
   assert.ok(!parseManifest({ ...base, contributes: { constructor: {} } }).ok);
-  const empty = parseManifest({ ...base, contributes: {} });
-  assert.ok(empty.ok);
-  assert.deepEqual([empty.manifest.contributes, needsOf(empty.manifest)], [{}, []]);
-  assert.ok(!('contributes' in (parseManifest(base) as { manifest: object }).manifest));
+  for (const none of [{}, undefined]) {
+    const empty = parseManifest({ ...base, contributes: none });
+    assert.ok(empty.ok);
+    assert.deepEqual([empty.manifest.contributes, needsOf(empty.manifest)], [{}, []]);
+  }
   // 键不是服务名、不是对象
   for (const contributes of [{ Keyboard: {} }, { 'key board': {} }, { 'a.b': {} }, { '': {} }, [], ['keyboard'], 'keyboard', 5, null]) {
     const r = parseManifest({ ...base, contributes });
@@ -452,8 +453,8 @@ test('provides：{ 服务名: {} }，可写服务接口的版本 version；哪�
   }
   for (const none of [{}, undefined]) {
     const r = parseManifest({ ...base, provides: none });
-    assert.ok(r.ok && !('provides' in r.manifest));
-    assert.deepEqual(providesOf(r.manifest), []);
+    assert.ok(r.ok);
+    assert.deepEqual([r.manifest.provides, providesOf(r.manifest)], [{}, []]);
   }
   const bads = [
     ['cloud'], [], 'cloud', 5, null, { 'Bad Name': {} }, { '': {} }, { cloud: true }, { cloud: null }, { cloud: [] }, { cloud: '1.0.0' },
@@ -468,7 +469,7 @@ test('provides：{ 服务名: {} }，可写服务接口的版本 version；哪�
 test('提供的服务：服务名与对象的内置属性同名时，仅清单里写了的算提供', () => {
   const none = { provides: { cloud: {} } };
   for (const name of ['constructor', 'cloud-2']) assert.ok(!isProviderOf(none, name), name);
-  assert.ok(!isProviderOf({}, 'constructor') && isProviderOf(none, 'cloud'));
+  assert.ok(!isProviderOf({ provides: {} }, 'constructor') && isProviderOf(none, 'cloud'));
   const r = parseManifest({ ...base, provides: { constructor: {} } });
   assert.ok(r.ok && isProviderOf(r.manifest, 'constructor'));
   // accepts 中的服务名同样只认写在 provides 里的
@@ -511,7 +512,11 @@ test('requires：{ 服务名: {} }，没有提供者也能工作的写 optional�
   const service = parseManifest({ ...base, ...bare, main: 'main.js', provides: { dictation: {} }, requires });
   assert.ok(service.ok);
   assert.deepEqual(service.manifest.requires, requires);
-  for (const none of [{}, undefined]) assert.ok(!('requires' in (parseManifest({ ...base, requires: none }) as { manifest: object }).manifest));
+  for (const none of [{}, undefined]) {
+    const empty = parseManifest({ ...base, requires: none });
+    assert.ok(empty.ok);
+    assert.deepEqual(empty.manifest.requires, {});
+  }
   const wrong = 'requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)、"every": true(全部提供者都用)和 "version"(接受的版本范围，如 "^1.2.0")';
   const bads = [
     ['keyboard'], [], 'keyboard', 5, null, { 'Bad Name': {} }, { '': {} }, { keyboard: true }, { keyboard: null }, { keyboard: [] },
@@ -527,7 +532,7 @@ test('requires：{ 服务名: {} }，没有提供者也能工作的写 optional�
   assert.deepEqual(both.ok ? [] : both.errors, ['requires 中 a 的 every 与 version 不能同时声明', 'requires 中 c 的 every 与 version 不能同时声明']);
   // every、version 与是否必需无关；任何一个组件写了 every，这个服务名就是全部提供者都用的
   assert.deepEqual(needsOf(r.manifest), ['keyboard', 'clock', 'lyrics']);
-  assert.deepEqual([...everyServices([{ requires: { keyboard: {} } }, r.manifest, {}])], ['output', 'clock']);
+  assert.deepEqual([...everyServices([{ requires: { keyboard: {} } }, r.manifest, { requires: {} }])], ['output', 'clock']);
   assert.deepEqual([...everyServices([{ requires: { output: { optional: true } } }])], []);
   const old = parseManifest({ ...base, uses: ['keyboard'] });
   assert.deepEqual(old.ok ? [] : old.errors, ['未知字段 uses']);

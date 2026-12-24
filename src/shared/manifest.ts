@@ -18,7 +18,7 @@ export function shapeOf(m: Pick<Manifest, 'panel' | 'slot' | 'skin' | 'contribut
   if (m.skin !== undefined) return { form: 'skin' };
   const coded = m.main !== undefined || m.page !== undefined || m.media !== undefined;
   const provides = providesOf(m).length > 0;
-  const given = Object.keys(m.contributes ?? {})[0];
+  const given = Object.keys(m.contributes)[0];
   if (given !== undefined && !coded && !provides && m.window === undefined) return { form: 'data', of: given };
   if (m.window !== undefined && (!provides || !coded)) return { form: 'window' };
   return { form: 'service' };
@@ -48,21 +48,21 @@ const FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 // 组件提供的服务名，按清单里的次序
-export const providesOf = (m: Pick<Manifest, 'provides'>): string[] => Object.keys(m.provides ?? {});
+export const providesOf = (m: Pick<Manifest, 'provides'>): string[] => Object.keys(m.provides);
 
 // 组件提供服务 name。服务名可以与对象的内置属性同名(如 constructor)，只认清单里写了的
-export const isProviderOf = (m: Pick<Manifest, 'provides'>, name: string): boolean => Object.hasOwn(m.provides ?? {}, name);
+export const isProviderOf = (m: Pick<Manifest, 'provides'>, name: string): boolean => Object.hasOwn(m.provides, name);
 
 // 组件必需的服务名：清单 requires 里没写 optional 的
-export const needsOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entries(m.requires ?? {}).flatMap(([name, need]) => (need.optional ? [] : [name]));
+export const needsOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entries(m.requires).flatMap(([name, need]) => (need.optional ? [] : [name]));
 
 // 组件用到的全部服务名：必需的在前，可选的在后
-export const wantsOf = (m: Pick<Manifest, 'requires'>): string[] => [...new Set([...needsOf(m), ...Object.keys(m.requires ?? {})])];
+export const wantsOf = (m: Pick<Manifest, 'requires'>): string[] => [...new Set([...needsOf(m), ...Object.keys(m.requires)])];
 
 // 全部提供者都用的服务名：有组件在清单 requires 里给它写了 every。这类名字在用的提供者均生效，没有选用记录；
 // 别的名字同名的提供者里只有一个生效
 export const everyServices = (list: readonly Pick<Manifest, 'requires'>[]): Set<string> =>
-  new Set(list.flatMap(m => Object.entries(m.requires ?? {}).flatMap(([name, need]) => (need.every ? [name] : []))));
+  new Set(list.flatMap(m => Object.entries(m.requires).flatMap(([name, need]) => (need.every ? [name] : []))));
 
 export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; errors: string[] };
 
@@ -282,13 +282,14 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (exposed && !offers) errors.push(`config 中的 ${exposed.key} 声明了 expose，清单须声明 provides`);
   if (errors.length) return { ok: false, errors };
 
-  const manifest: Manifest = { id, name, version, author, license, settings, sections, enabled: enabled !== false };
+  const manifest: Manifest = {
+    id, name, version, author, license, settings, sections, enabled: enabled !== false,
+    provides, requires, contributes: isObject(contributes) ? contributes : {},
+  };
   if (isObject(accepts) && named) manifest.accepts = accepts as Record<string, Text>;
   if (isText(description)) manifest.description = description;
   if (isWebUrl(repository)) manifest.repository = repository;
   if (isWebUrl(bugs)) manifest.bugs = bugs;
-  if (offers) manifest.provides = provides;
-  if (Object.keys(requires).length) manifest.requires = requires;
   if (paths.page !== undefined) manifest.page = paths.page;
   if (paths.media !== undefined) manifest.media = paths.media;
   if (paths.window !== undefined) manifest.window = paths.window;
@@ -299,7 +300,6 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (isServiceName(slot)) manifest.slot = slot;
   if (paths.data !== undefined && isServiceName(renderer)) Object.assign(manifest, { data: paths.data, renderer });
   if (paths.skin !== undefined) manifest.skin = paths.skin;
-  if (isObject(contributes)) manifest.contributes = contributes;
   return { ok: true, manifest };
 }
 

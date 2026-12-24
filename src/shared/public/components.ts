@@ -119,7 +119,7 @@ export interface ComponentRow {
   secrets: Record<string, boolean>;         // secret 是否已设置
   secretHints: Record<string, string>;      // secret 的预览(前 4 位和后 2 位)；没设时为空
   error?: string;                           // 主进程组件加载出错
-  contributes?: Record<string, unknown>;    // 清单里给服务的数据：服务名 → 数据，由提供那个服务的组件校验
+  contributes: Record<string, unknown>;     // 清单里给服务的数据：服务名 → 数据，由提供那个服务的组件校验；没有时为空对象
   repository?: string;
   bugs?: string;
   provides?: string[];                      // 提供的服务

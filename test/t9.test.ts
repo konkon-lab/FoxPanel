@@ -231,7 +231,7 @@ const labels = (b: Board): string[] => b.main().map(k => k.children[0]?.textCont
 test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 过滤器都在', () => {
   const m = manifestIn(LANG);
   assert.deepEqual([m.id, shapeOf(m), m.page, m.main], ['yanuo.lang-t9', { form: 'data', of: 'keyboard' }, undefined, undefined]);
-  const ime = parseIme(m.contributes?.['keyboard'], m.name);
+  const ime = parseIme(m.contributes['keyboard'], m.name);
   assert.deepEqual([ime.engine, ime.schema, ime.enter, ime.latin, ime.short, ime.lang], ['rime', SCHEMA, 'rime', false, '九', 'zh-Hans']);
   assert.deepEqual(ime.modes.map(mode => [mode.id, mode.key, mode.switches]), [
     ['simplified', '简', { zh_simp_s2t: false }],
@@ -252,7 +252,7 @@ test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入
   const lang = manifestIn(LANG);
   assert.deepEqual(lang.requires, { [T9_KEYS]: {}, keyboard: {} });
   const layout = layoutOf(requiredOf(lang), [{ id: m.id, provides: providesOf(m) }]) ?? assert.fail('九宫格拼音没有布局');
-  const pack = { ...parseIme(lang.contributes?.['keyboard'], lang.name), id: lang.id, name: lang.name, layout: layout.id, layoutName: layout.name };
+  const pack = { ...parseIme(lang.contributes['keyboard'], lang.name), id: lang.id, name: lang.name, layout: layout.id, layoutName: layout.name };
   assert.equal(t9Of([pack], '')?.id, lang.id);
   assert.ok(fs.existsSync(PAGE));
   const b = await mountBoard([PINYIN, T9], T9.id);

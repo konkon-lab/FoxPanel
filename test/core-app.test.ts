@@ -83,7 +83,7 @@ test('应用信息：程序版本、是不是安装包里的程序、界面语�
   assert.equal(info.locale, 'zh-Hans');
   assert.deepEqual(info.components, r.state.components);
   // 组件带着目录和清单：语言组件的 contributes 原样在清单里
-  const lang = info.components.find(c => c.manifest.contributes !== undefined);
+  const lang = info.components.find(c => c.manifest.contributes['keyboard'] !== undefined);
   assert.deepEqual([lang?.dir, lang?.manifest.contributes, lang?.active], ['/components/a.zh', { keyboard: {} }, true]);
   assert.deepEqual(Object.keys(lang ?? {}).sort(), ['active', 'dir', 'id', 'manifest', 'name', 'on', 'serves']);
 });

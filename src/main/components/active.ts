@@ -71,11 +71,11 @@ type Misfit = Omit<ServiceMismatch, 'other'>;
 // 组件 c 的清单写了版本范围的服务里版本不符的，按清单里的次序；可选的服务同样判断。
 // 对照的是 list 里生效的提供者(见 picked)，没有生效的提供者的、全部提供者都用的(every)服务名不判断
 function misfitsOf(c: Installed, list: readonly Installed[], s: ComponentSettings, every: ReadonlySet<string>): Misfit[] {
-  return Object.entries(c.manifest.requires ?? {}).flatMap(([service, { version: range, optional = false }]) => {
+  return Object.entries(c.manifest.requires).flatMap(([service, { version: range, optional = false }]) => {
     if (range === undefined || every.has(service)) return [];
     const provider = picked(s, service, list.filter(x => provides(x, service)))?.manifest;
     if (!provider) return [];
-    const reason = mismatchReason(provider.provides?.[service]?.version, range);
+    const reason = mismatchReason(provider.provides[service]?.version, range);
     return reason ? [{ service, provider: provider.id, reason, range, optional }] : [];
   });
 }
@@ -158,7 +158,7 @@ export class Active {
     if (!this.all.some(c => c.manifest.id === provider)) return null;
     for (const { manifest: m } of sortByOrder(this.all, this.settings.order)) {
       if (m.id === id || this.misfits.has(m.id) || !isProviderOf(m, service)) continue;
-      const version = m.provides?.[service]?.version;
+      const version = m.provides[service]?.version;
       if (version !== undefined && fitOf(version, range) === 'fits') return { id: m.id, version };
     }
     return null;

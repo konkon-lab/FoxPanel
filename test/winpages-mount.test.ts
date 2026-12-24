@@ -613,6 +613,7 @@ test('设置页的配置项一行：可显示的类型(isDrawable，组件页据
 
 test('文案中的数字：费用柱形图的标题和读屏名字为图中的天数，翻译模型的说明为闲置时限的分钟数', async () => {
   locale.value = 'zh-Hans';
+  store.comps.rows = [];
   const bars = mount(await load('../components/usage/src/CostBars.vue'));
   const days = byClass(bars, 'col').length;
   assert.deepEqual([textOf(byTag(bars, 'h2')[0]!), byClass(bars, 'bars')[0]?.props['aria-label']], [`zh-Hans cost.recentTitle ${days}`, `zh-Hans cost.recentAria ${days}`]);

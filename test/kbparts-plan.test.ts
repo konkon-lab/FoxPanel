@@ -87,7 +87,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
     'yanuo.textfield',
   ]);
   const theme = manifestIn(preinstalled.get('yanuo.button-theme') ?? assert.fail('预装列表里没有日夜切换'));
-  assert.equal(theme.requires, undefined);
+  assert.deepEqual(theme.requires, {});
 
   // 输入法的页面部分由面板的服务带进来；清单里只有可选的服务，由别的组件实现
   const ime = manifestIn(preinstalled.get(IME) ?? assert.fail('预装列表里没有输入法组件'));
