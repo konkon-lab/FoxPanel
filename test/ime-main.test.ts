@@ -645,6 +645,43 @@ test('输入法组件：首次读取外接输入引擎的提供方时，其状�
   assert.deepEqual([h.last.text, h.last.composition], ['新', '']);
 });
 
+test('输入法组件：启动时已有外接输入引擎的提供方：状态中已有的变化不予采用，之后的第一次变化正常采用', async t => {
+  const h = new Host(t);
+  const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
+  const update = (revision: number, commit: string): object => (
+    { input: 'pinyin', revision, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit });
+  h.appInfo = h.make([], undefined, { components: [engineOf('a.engine', ['full-keys']), KEYS] });
+  h.engineProvider = 'a.engine';
+  h.engineState = { inputs, update: update(3, '旧') };
+  await h.start();
+  assert.deepEqual([h.last.lang, h.last.text], ['a.engine:pinyin', '']);
+  await h.engine('a.engine', { inputs, update: update(4, '新') });
+  assert.equal(h.last.text, '新');
+});
+
+test('输入法组件：外接输入引擎的语言因布局停用而移除时，提供方仍在用：结束它的会话，未完成的输入被丢弃', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  const nine = h.lang('test.nine', { schema: 'clover' }, {}, ['t9-keys']);
+  const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
+  // 两个全键盘布局，选用的是 test.keys：停用它之后 test.wide 仍开着，但不提供 full-keys
+  const using = (on: boolean): Partial<AppInfo> => ({
+    components: [engineOf('a.engine', ['full-keys']), layout('test.keys', ['full-keys'], on), layout('test.wide', ['full-keys'], true, []), layout('test.nine-keys', ['t9-keys'])],
+  });
+  h.appInfo = h.make([l.zh, nine], undefined, using(true));
+  await h.start();
+  await h.engine('a.engine', { inputs, update: null });
+  await h.act({ kind: 'lang', lang: 'a.engine:pinyin' });
+  h.engineReply = { revision: 1, handled: true, composition: 'ni', compositionCaret: 2, candidates: [], next: null, commit: '' };
+  await h.act({ kind: 'key', code: 'KeyN', shift: false });
+  assert.equal(h.last.composition, 'ni');
+  h.engineReply = { revision: 2, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '' };
+  const calls = h.engineCalls.length;
+  await h.info([l.zh, nine], undefined, using(false));
+  assert.deepEqual(h.engineCalls.slice(calls), [['reset']]);
+  assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.composition], [['test.nine'], 'test.nine', '']);
+});
+
 test('输入法组件：读取已保存的设置和搜狗词条数；主窗口请求语言信息、修改模式、导入搜狗词库', async t => {
   const h = new Host(t);
   const l = langs(h);

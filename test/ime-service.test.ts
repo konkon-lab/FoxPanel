@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { IdleKeyNotice, ImePack, KeyboardSettings, KeyboardState, KeyCode, OutputPayload } from '@konkon-lab/foxpanel-sdk';
+import type { IdleKeyNotice, ImePack, KeyboardEngineResult, KeyboardSettings, KeyboardState, KeyCode, OutputPayload } from '@konkon-lab/foxpanel-sdk';
 import type { ImePort } from '../components/ime/src/client.ts';
 import { parseIme } from '../components/ime/src/imepack.ts';
-import type { EngineCall } from '../components/ime/src/engine-external.ts';
+import type { EngineRemote } from '../components/ime/src/engine-external.ts';
 import { KeyboardService } from '../components/ime/src/keyboard.ts';
 import type { ImeReply, ImeRequest, ImeResult } from '../components/ime/src/protocol.ts';
 import { normalizeKeyboard } from '../components/ime/src/settings.ts';
@@ -116,8 +116,9 @@ const JA = pack('ja', {
   modes: [{ id: 'kanji', label: '漢' }, { id: 'hiragana', label: 'あ', output: 'composition' }, { id: 'katakana', label: 'ア', output: 'katakana' }],
 });
 const KO = pack('ko', { engine: 'hangul', modes: [{ id: 'hangul', label: '한글' }, { id: 'hanja', label: '한자' }] });
-// 外接输入引擎的一种语言
-const EXT: ImePack = { id: 'test.engine:pinyin', engine: 'external', name: '外接', short: '外', lang: 'zh-Hans', layout: 'a.keys', layoutName: 'full-keys', modes: [{ id: 'default', label: '外接' }] };
+// 外接输入引擎的提供方和它的一种语言
+const ENGINE = 'test.engine';
+const EXT: ImePack = { id: `${ENGINE}:pinyin`, engine: 'external', name: '外接', short: '外', lang: 'zh-Hans', layout: 'a.keys', layoutName: 'full-keys', modes: [{ id: 'default', label: '外接' }] };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-ime-'));
 const hanjaFile = path.join(tmp, 'hanja.txt');
@@ -127,7 +128,7 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 // 一个键盘服务：假的 rime，没有显示「正在输入」的输出，收实时内容的输出默认也没有
 class Rig {
   readonly ime = new FakeIme();
-  engine: EngineCall = () => Promise.resolve(null);   // 外接输入引擎的提供方
+  engine: (method: string, ...args: unknown[]) => Promise<unknown> = () => Promise.resolve(null);   // 外接输入引擎的提供方 ENGINE 收到的调用
   packs: ImePack[] = [ZH, EN, JA, KO];
   settings: KeyboardSettings;
   readonly sent: { payload: OutputPayload; live: boolean }[] = [];
@@ -171,7 +172,7 @@ class Rig {
       broadcast: state => { this.states.push(state); },
       log: text => { this.logs.push(text); },
       ime: this.ime,
-      engine: (pack, request) => this.engine(pack, request),
+      engine: { provider: ENGINE, call: ((method, ...args) => this.engine(method, ...args)) as EngineRemote['call'] },
       rimePaths: { dll: '', shared: '', user: '', prebuilt: '', staging: tmp },
       hanjaFile,
       packs: () => this.packs,
@@ -200,6 +201,11 @@ class Rig {
     for (const c of letters) await this.key(`Key${c.toUpperCase()}` as KeyCode);
   }
 
+  // 外接输入引擎发布的状态中有一次自己发生的变化；input = 变化所属的语言
+  engineUpdate(result: KeyboardEngineResult, input = 'pinyin'): void {
+    this.kb.followEngine(ENGINE, { ...result, input });
+  }
+
   // 等待队列中的操作全部完成(refresh、dictated 不返回 promise)
   settle(): Promise<void> {
     return this.kb.act({ kind: 'caret', position: Number.MAX_SAFE_INTEGER });
@@ -209,20 +215,20 @@ class Rig {
 test('外接输入引擎：按候选的标识点选和数字键选词，候选里没有 emoji；面板收起时结束会话，此后延迟到达的变化不予采用；切换回内置拼音', async () => {
   const r = await ready('zh');
   r.packs.push(EXT);
+  r.kb.followEngine(ENGINE, null);
   let revision = 0;
   const kinds: string[] = [];
-  r.engine = (pack, request) => {
-    assert.equal(pack, EXT.id);
-    kinds.push(request.kind);
+  r.engine = (method, ...args) => {
+    kinds.push(method);
     const snapshot = { revision: ++revision, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '' };
-    if (request.kind === 'key') return Promise.resolve({ ...snapshot, composition: 'ni', compositionCaret: 2, next: 2,
-      candidates: [{ index: 0, text: '你' }, { index: 1, text: '😀' }, { index: 2, text: '泥' }] });
-    if (request.kind === 'select') {
-      assert.equal(request.index, 2);
+    if (method === 'reset') return Promise.resolve(snapshot);
+    if (method === 'select') {
+      assert.deepEqual(args, ['pinyin', 2]);
       return Promise.resolve({ ...snapshot, commit: '泥' });
     }
-    assert.equal(request.kind, 'reset');
-    return Promise.resolve(snapshot);
+    assert.deepEqual([method, ...args], ['key', 'pinyin', 'KeyN']);
+    return Promise.resolve({ ...snapshot, composition: 'ni', compositionCaret: 2, next: 2,
+      candidates: [{ index: 0, text: '你' }, { index: 1, text: '😀' }, { index: 2, text: '泥' }] });
   };
   await r.kb.act({ kind: 'lang', lang: EXT.id });
   assert.equal(r.last.status, 'ready');
@@ -240,14 +246,14 @@ test('外接输入引擎：按候选的标识点选和数字键选词，候选�
   await r.kb.act({ kind: 'hidden' });
   assert.equal(kinds.at(-1), 'reset');
   assert.equal(r.last.composition, '');
-  r.kb.engineUpdate(EXT.id, { revision: previous, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '迟到' });
+  r.engineUpdate({ revision: previous, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '迟到' });
   await r.kb.act({ kind: 'lang', lang: 'zh' });
   assert.equal(r.last.text, '泥泥');
   assert.equal(r.last.composition, '');
   await r.key('KeyN');
   assert.equal(r.last.composition, 'n');
   // 不是当前语言的变化不用
-  r.kb.engineUpdate(EXT.id, { revision: revision + 1, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '别的' });
+  r.engineUpdate({ revision: revision + 1, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '别的' });
   await r.settle();
   assert.equal(r.last.text, '泥泥');
   await r.kb.stop();
@@ -256,21 +262,22 @@ test('外接输入引擎：按候选的标识点选和数字键选词，候选�
 test('外接输入引擎：自己发生的变化按序号用一次；续取候选转交提供方，未处于输入中时不发起请求', async () => {
   const r = await ready('zh');
   r.packs.push(EXT);
+  r.kb.followEngine(ENGINE, null);
   const asked: unknown[] = [];
-  r.engine = (_pack, request) => {
-    asked.push(request);
-    if (request.kind === 'candidateSlice') return Promise.resolve({ items: [{ index: 7, text: '拟' }, { index: 8, text: '😀' }], next: 8 });
+  r.engine = (method, ...args) => {
+    asked.push([method, ...args]);
+    if (method === 'candidateSlice') return Promise.resolve({ items: [{ index: 7, text: '拟' }, { index: 8, text: '😀' }], next: 8 });
     return Promise.resolve({ revision: 1, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '' });
   };
   await r.kb.act({ kind: 'lang', lang: EXT.id });
   assert.deepEqual(await r.kb.candidateSlice(3, 20), { items: [], next: null });
   const update = { revision: 5, handled: true, composition: 'ni', compositionCaret: 2, candidates: [{ index: 3, text: '你' }], next: 3, commit: '好' };
-  r.kb.engineUpdate(EXT.id, update);
-  r.kb.engineUpdate(EXT.id, update);
+  r.engineUpdate(update);
+  r.engineUpdate(update);
   await r.settle();
   assert.deepEqual([r.last.text, r.last.composition, r.last.candidatesNext], ['好', 'ni', 3]);
   assert.deepEqual(await r.kb.candidateSlice(3, 20), { items: [{ index: 7, text: '拟' }], next: 8 });
-  assert.deepEqual(asked.at(-1), { kind: 'candidateSlice', after: 3, limit: 20 });
+  assert.deepEqual(asked.at(-1), ['candidateSlice', 'pinyin', 3, 20]);
   // 内置语言的候选均在状态中：续取结果为空，不向提供方请求
   await r.kb.act({ kind: 'lang', lang: 'zh' });
   const before = asked.length;
@@ -284,7 +291,8 @@ test('外接输入引擎：自己发生的变化按序号用一次；续取候�
 test('外接输入引擎：提供方变更后结果序号重新计数；其状态中已有的变化仅记录序号、不予采用', async () => {
   const r = await ready('zh');
   r.packs.push(EXT);
-  const result = (revision: number, patch: object = {}): object => (
+  r.kb.followEngine(ENGINE, null);
+  const result = (revision: number, patch: Partial<KeyboardEngineResult> = {}): KeyboardEngineResult => (
     { revision, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '', ...patch });
   r.engine = () => Promise.resolve(result(900, { composition: 'ni', compositionCaret: 2 }));
   await r.kb.act({ kind: 'lang', lang: EXT.id });
@@ -295,15 +303,18 @@ test('外接输入引擎：提供方变更后结果序号重新计数；其状�
   await r.key('KeyN');
   assert.equal(r.last.composition, 'ni');
   // 提供方重新登记，序号从 1 开始：正常采用
-  r.kb.engineRestarted(null);
+  r.kb.followEngine(null, null);
+  r.kb.followEngine(ENGINE, null);
   await r.key('KeyN');
   assert.equal(r.last.composition, 'n');
-  // 首次读取的提供方状态中已有变化：仅记录其序号，只采用更新的变化
-  r.kb.engineRestarted({ pack: EXT.id, revision: 7 });
-  r.kb.engineUpdate(EXT.id, { ...result(7, { commit: '旧' }) } as never);
+  // 首次读取的提供方状态中已有变化：仅记录其序号，只采用更新的、属于当前语言的变化
+  r.kb.followEngine(null, null);
+  r.engineUpdate(result(7, { commit: '旧' }));
+  r.engineUpdate(result(7, { commit: '旧' }));
+  r.engineUpdate(result(9, { commit: '别的' }), 'kana');
   await r.settle();
   assert.equal(r.last.text, '');
-  r.kb.engineUpdate(EXT.id, { ...result(8, { commit: '新' }) } as never);
+  r.engineUpdate(result(8, { commit: '新' }));
   await r.settle();
   assert.equal(r.last.text, '新');
   await r.kb.stop();
@@ -315,9 +326,8 @@ test('外接输入引擎：状态刷新后仍能逐键退格，删空后继续�
   r.packs.push(EXT);
   let revision = 0;
   let composition = '';
-  r.engine = (_id, request) => {
-    assert.equal(request.kind, 'key');
-    const code = request.code;
+  r.engine = (method, _input, code) => {
+    assert.ok(method === 'key' && typeof code === 'string');
     composition = code === 'Backspace' ? composition.slice(0, -1) : composition + code.slice(3).toLowerCase();
     return Promise.resolve({ revision: ++revision, handled: !!composition, composition, compositionCaret: composition.length,
       candidates: [], next: null, commit: '' });

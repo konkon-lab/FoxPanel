@@ -1,4 +1,4 @@
-// 外接输入引擎(远程服务 keyboard-engine)的提供方发布的状态、回的结果：来自其他组件的数据，在此收窄后使用。
+// 外接输入引擎(远程服务 keyboard-engine)：提供方的语言在语言列表里的 id；提供方发布的状态、回的结果来自其他组件，在此收窄后使用。
 
 import type { CandidateItem, CandidateSlice, KeyboardEngineInput, KeyboardEngineResult, KeyboardEngineState, KeyboardEngineUpdate } from '@konkon-lab/foxpanel-sdk';
 import { isInputId, MAX_SLICE } from '../../_shared/keyboard-engine.ts';
@@ -10,6 +10,12 @@ const TEXT_MAX = 65536;    // 输入串、一次上屏的文字最多几个字�
 const WORD_MAX = 4096;     // 一个候选最多几个字符
 const INPUTS_MAX = 32;     // 一个引擎最多提供几种语言
 const LANG_TAG = /^[a-z]{2,8}(?:-[a-z\d]{1,8})*$/i;
+
+// 提供方的一种语言在语言列表里的 id
+export const externalId = (provider: string, input: string): string => `${provider}:${input}`;
+
+// 语言列表里的 id 在提供方一侧的语言 id；不是该提供方的语言时为 null
+export const inputOf = (provider: string, id: string): string | null => (id.startsWith(externalId(provider, '')) ? id.slice(provider.length + 1) : null);
 
 // 候选的标识、续取的位置：非负整数
 const isIndex = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;

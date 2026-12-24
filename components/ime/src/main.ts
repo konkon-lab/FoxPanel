@@ -9,15 +9,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AppInfo, ImePack, KeyboardEngineState, KeyboardSettings, MainContext, Manifest, OutputState } from '@konkon-lab/foxpanel-sdk';
+import type { AppInfo, KeyboardSettings, MainContext, OutputState } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
 import { GET, LANGS, MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
 import { ImeClient } from './client.ts';
 import { readEngineState } from './external.ts';
-import { layoutOf, PINYIN_SCHEMA, requiredOf, type Lang, type LayoutOffer } from './imepack.ts';
+import { PINYIN_SCHEMA, requiredOf, type LayoutOffer } from './imepack.ts';
 import { KeyboardService } from './keyboard.ts';
+import { LangList } from './lang-list.ts';
 import { LangFiles, writeIfChanged } from './langs.ts';
 import { RIME_FILES } from './rime-files.ts';
 import { keyboardCalls } from './served.ts';
@@ -35,9 +36,6 @@ function readOutputState(raw: unknown): OutputState | null {
 
 // 应用信息里装着的发送目标：清单 provides 里有 output 的组件，按组件顺序
 const outputsIn = (components: AppInfo['components']): AppInfo['components'] => components.filter(c => c.manifest.provides?.includes('output'));
-
-// 外接输入引擎的一种语言在语言列表里的 id
-const enginePackId = (provider: string, input: string): string => `${provider}:${input}`;
 
 export default {
   name: 'yanuo.ime',
@@ -63,7 +61,7 @@ export default {
       announce();
     };
 
-    // 应用信息里键盘用到的几项：界面语言、已安装的组件(从中识别发送目标)；语言组件单独记录于 allPacks / packs
+    // 应用信息里键盘用到的几项：界面语言、已安装的组件(从中识别发送目标)；语言组件和键盘布局交给 langs
     let info: Pick<AppInfo, 'locale' | 'components'> = ctx.app.info;
     const outputs = ctx.relay.every('output');
     const dictation = ctx.relay.use('dictation');
@@ -74,74 +72,12 @@ export default {
       const state = readOutputState(o.state);
       return state && want(state) ? [o.component] : [];
     });
-    let allPacks: Lang[] = [];      // 已装且能用的语言
-    let packs: ImePack[] = [];      // 其中已启用且已确定键盘布局的语言，按语言面板顺序排列
-    let enginePacks: ImePack[] = [];   // 外接输入引擎生效提供方提供的语言(仅在确定键盘布局后存在)，排在语言组件之后
-    const engineInputs = new Map<string, string>();   // enginePacks 中的语言 id → 提供方一侧的语言 id
-    let engineSig = '';
-    let layouts: LayoutOffer[] = [];   // 在用的布局组件和各自生效着提供的布局名
-    let engineRequires = new Map<string, readonly string[]>();   // 装着的外接输入引擎组件 → 清单里必需的服务名
-    let installedSig = '';
-    const unlaid = new Set<string>();   // 没有键盘布局、已经记过日志的语言和外接输入引擎
-    // 语言组件有变：已装的变了才同步进 rime 用户目录(返回用户目录有没有变，变了要重新部署)；开关、顺序、在用的布局只重排 packs。
-    // 为每个已启用的语言匹配其清单 requires 中声明的键盘布局(layouts = 在用的布局组件)；未声明的不加载，并记录一条错误
-    const useLangs = (installed: readonly { dir: string; manifest: Manifest }[], active: readonly string[]): boolean => {
-      const sig = JSON.stringify(installed);
-      let changed = false;
-      if (sig !== installedSig) {
-        installedSig = sig;
-        ({ packs: allPacks, changed } = files.apply(installed, log));
-        announce();
-      }
-      const requires = new Map(installed.map(c => [c.manifest.id, requiredOf(c.manifest)]));
-      packs = active.flatMap(id => allPacks.filter(p => p.id === id)).flatMap((p): ImePack[] => {
-        const layout = layoutOf(requires.get(p.id) ?? [], layouts);
-        if (layout !== null) {
-          unlaid.delete(p.id);
-          return [{ ...p, layout: layout.id, layoutName: layout.name }];
-        }
-        if (!unlaid.has(p.id)) log(`${p.id} skipped: no keyboard layout in requires`, 'error');
-        unlaid.add(p.id);
-        return [];
-      });
-      return changed;
-    };
-
-    // 外接输入引擎当前的提供方和它发布的状态(收窄过)；没有提供方时状态为 null
-    const engineNow = (): { provider: string | null; state: KeyboardEngineState | null } => {
-      const provider = engine.provider;
-      return { provider, state: provider === null ? null : readEngineState(engine.state) };
-    };
-    // 外接输入引擎的语言：生效的提供方发布的每种各一个，键盘布局依据提供方清单 requires 中声明的布局名匹配；
-    // 未声明的不列出并记录一条错误；返回语言列表是否变化
-    const useEngine = ({ provider, state }: ReturnType<typeof engineNow>): boolean => {
-      const inputs = state?.inputs ?? [];
-      const layout = provider === null ? null : layoutOf(engineRequires.get(provider) ?? [], layouts);
-      if (provider !== null && layout !== null) {
-        unlaid.delete(provider);
-      } else if (provider !== null && inputs.length > 0) {
-        if (!unlaid.has(provider)) log(`${provider} skipped: no keyboard layout in requires`, 'error');
-        unlaid.add(provider);
-      }
-      engineInputs.clear();
-      enginePacks = provider === null || layout === null ? [] : inputs.map((input): ImePack => {
-        const id = enginePackId(provider, input.id);
-        engineInputs.set(id, input.id);
-        return {
-          id, engine: 'external', name: input.name, short: input.short, lang: input.lang, layout: layout.id, layoutName: layout.name,
-          modes: [{ id: 'default', label: input.name }],
-        };
-      });
-      const sig = JSON.stringify(enginePacks);
-      const changed = sig !== engineSig;
-      engineSig = sig;
-      return changed;
-    };
+    const langs = new LangList(text => log(text, 'error'));
 
     // 给主窗口部分：全部语言的方案和模式、当前各语言的模式、搜狗词条数
     function announce(): void {
       const langsInfo: LangsInfo = {
-        langs: allPacks.map(p => ({ id: p.id, pinyin: p.schema === PINYIN_SCHEMA, modes: p.modes.map(m => ({ id: m.id, label: m.label })) })),
+        langs: langs.installed.map(p => ({ id: p.id, pinyin: p.schema === PINYIN_SCHEMA, modes: p.modes.map(m => ({ id: m.id, label: m.label })) })),
         modes: settings.modes,
         sogouWords,
       };
@@ -183,21 +119,10 @@ export default {
       log,
       // 将 koffi 模块地址传给工作线程：工作线程在数据文件夹中无法找到程序自带的 koffi
       ime: new ImeClient(workerLink(fileURLToPath(new URL('./worker.js', import.meta.url)), { koffi: import.meta.resolve('koffi') } satisfies KoffiSetup), log),
-      // 仅外接输入引擎的语言交给生效的提供方，并附带提供方一侧的语言 id
-      engine: (pack, request) => {
-        const input = engineInputs.get(pack);
-        if (input === undefined) return Promise.resolve(null);
-        switch (request.kind) {
-          case 'key': return engine.call('key', input, request.code);
-          case 'select': return engine.call('select', input, request.index);
-          case 'candidateSlice': return engine.call('candidateSlice', input, request.after, request.limit);
-          case 'cancel': return engine.call('cancel', input);
-          case 'reset': return engine.call('reset');
-        }
-      },
+      engine,
       rimePaths,
       hanjaFile: path.join(vendor, 'hanja.txt'),
-      packs: () => (enginePacks.length > 0 ? [...packs, ...enginePacks] : packs),
+      packs: () => langs.packs,
       uiLang: () => info.locale,
     });
 
@@ -215,41 +140,41 @@ export default {
       kb.refresh();
     }));
 
-    // 外接输入引擎的提供方或其提供的语言变化时同步更新语言列表；它自己发生的变化交给键盘流程。
-    // 提供方变更(含撤销、重新登记)时重新记录结果序号；首次观察到提供方时，其状态中已有的变化属于先前遗留，仅记录序号、不应用
-    let engineFrom: string | null = null;
-    ctx.effect(() => engine.watch(() => {
-      const now = engineNow();
-      const update = now.provider === null ? null : now.state?.update ?? null;
-      const seen = now.provider !== null && update ? { pack: enginePackId(now.provider, update.input), revision: update.revision } : null;
-      const fresh = now.provider !== engineFrom;
-      engineFrom = now.provider;
-      if (fresh) kb.engineRestarted(seen);
-      if (useEngine(now)) kb.refresh();
-      if (!fresh && seen && update) kb.engineUpdate(seen.pack, update);
-    }));
+    // 外接输入引擎的提供方和它发布的状态(收窄后)：它提供的语言放进语言列表，它自己发生的变化交给键盘流程；返回语言列表是否变化
+    const useEngine = (): boolean => {
+      const { provider } = engine;
+      const state = provider === null ? null : readEngineState(engine.state);
+      kb.followEngine(provider, state?.update ?? null);
+      return langs.offer(provider, state?.inputs ?? []);
+    };
 
-    // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)仅在这些项变化时更新，忽略其他组件的启停和顺序。
-    // 返回变化的范围：files = 各语言的 rime 文件也有变化；这几项均未变化时为 null
+    // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)仅在这些项变化时更新，忽略其他组件的启停和顺序；
+    // 已装的语言组件变了才把 rime 文件同步进用户目录。返回变化的范围：files = 用户目录也有变化，需要重新部署；这几项均未变化时为 null
     let infoSig = '';
+    let installedSig = '';
     const useInfo = (next: AppInfo): { files: boolean } | null => {
-      const langs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
-      const installed = langs.map(c => ({ dir: c.dir, manifest: c.manifest }));
-      const active = langs.filter(c => c.active).map(c => c.id);
-      const offers = next.components.filter(c => c.manifest.slot === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.serves }));
+      const packs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
+      const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine'));
+      const installed = packs.map(c => ({ dir: c.dir, manifest: c.manifest }));
+      const active = packs.filter(c => c.active).map(c => c.id);
+      const layouts = next.components.filter(c => c.manifest.slot === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.serves }));
+      const requires = [...packs, ...engines].map(c => [c.id, requiredOf(c.manifest)] as const);
       const targets = outputsIn(next.components).map(c => [c.id, c.name, c.on]);
-      const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine')).map(c => [c.id, requiredOf(c.manifest)] as const);
-      const sig = JSON.stringify([next.locale, targets, installed, active, offers, engines]);
+      const sig = JSON.stringify([next.locale, targets, installed, active, layouts, requires]);
       if (sig === infoSig) return null;
       infoSig = sig;
       info = next;
-      layouts = offers;
-      engineRequires = new Map(engines);
-      useEngine(engineNow());
-      return { files: useLangs(installed, active) };
+      const nextInstalled = JSON.stringify(installed);
+      const synced = nextInstalled === installedSig ? null : files.apply(installed, log);
+      installedSig = nextInstalled;
+      langs.arrange({ installed: synced?.packs ?? langs.installed, active, layouts, requires: new Map(requires) });
+      if (synced) announce();
+      return { files: synced?.changed ?? false };
     };
     useInfo(ctx.app.info);
+    useEngine();
     void kb.deploy();
+    ctx.effect(() => engine.watch(() => { if (useEngine()) kb.refresh(); }));
     ctx.effect(() => ctx.app.watch(next => {
       const change = useInfo(next);
       if (change?.files) void kb.deploy();

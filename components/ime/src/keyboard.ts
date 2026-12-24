@@ -1,10 +1,10 @@
 // VR 键盘的输入：键盘面板发来的键位交给当前语言和模式的输入引擎(engine.ts：直接打字母、rime、内置韩文、外接输入引擎)，
 // 引擎给出的输入串和候选放进键盘状态，上屏文字插入输入框。发送、自动送出、PIN 在 outbox.ts。
-// 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、rime 引擎部署前后和工作线程终止后的切换)
+// 会改输入状态的入口(act、candidateSlice、setMode、refresh、followEngine、dictated、dictationEnded、importSogou、rime 引擎部署前后和工作线程终止后的切换)
 // 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)；
 // 它们只改状态并以 touch 标明，一个操作结束时由队列发布一次。
 
-import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineUpdate, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import type { SogouImport } from './channels.ts';
@@ -12,7 +12,7 @@ import type { ImePort } from './client.ts';
 import { hasEmoji } from './emoji.ts';
 import type { EngineHost, InputEngine } from './engine.ts';
 import { DirectEngine } from './engine-direct.ts';
-import { ExternalEngine, type EngineCall } from './engine-external.ts';
+import { ExternalEngine, type EngineRemote } from './engine-external.ts';
 import { HangulEngine } from './engine-hangul.ts';
 import { RimeEngine } from './engine-rime.ts';
 import { currentPack, modeOf, PINYIN_SCHEMA } from './imepack.ts';
@@ -36,10 +36,10 @@ export interface KeyboardDeps extends Omit<OutboxDeps, 'text'> {
   canDictate(): boolean;                          // 语音输入可用
   broadcast(state: KeyboardState): void;
   ime: ImePort;                                   // 输入法工作线程
-  engine: EngineCall;                             // 把调用交给外接输入引擎的提供方
+  engine: EngineRemote;                           // 外接输入引擎生效的提供方
   rimePaths: RimePaths;
   hanjaFile: string;                              // 韩文汉字词库
-  packs(): readonly ImePack[];                    // 开着的语言，按语言面板顺序
+  packs(): readonly ImePack[];                    // 键盘上的语言，按语言面板顺序
   uiLang(): UiLang;                               // 键盘上文字的语言
 }
 
@@ -210,16 +210,9 @@ export class KeyboardService {
     await this.active.use();
   }
 
-  // 外接输入引擎自身发生的变化：仅处理属于当前语言的变化
-  engineUpdate(pack: string, result: KeyboardEngineResult): void {
-    this.background(() => {
-      if (this.lang === pack && this.active === this.external) this.external.update(result);
-    });
-  }
-
-  // 外接输入引擎的提供方变更(含注销、重新登记)时，已记录的结果序号作废；seen = 其状态中已有的变化(所属语言、序号)，仅记录、不应用
-  engineRestarted(seen: { pack: string; revision: number } | null): void {
-    this.background(() => this.external.restart(seen));
+  // 外接输入引擎的提供方或它发布的状态变化；update = 状态中最近一次自己发生的变化
+  followEngine(provider: string | null, update: KeyboardEngineUpdate | null): void {
+    this.background(() => this.external.follow(provider, update));
   }
 
   // 从 after 往后续取候选
