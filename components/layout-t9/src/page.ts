@@ -5,6 +5,7 @@
 import { watchEffect } from 'vue';
 import type { KeyboardAction, KeyCode, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
 import { keyHold } from '../../_shared/key-hold.ts';
+import { KEY_NAMES } from '../../_shared/key-names.ts';
 import { T9_DIGITS, T9_GROUPS } from '../../_shared/t9-keys.ts';
 
 const BOARD_WIDTH = 167;   // 键区的宽(高是 100 时)
@@ -17,14 +18,8 @@ const MAIN: readonly (readonly [label: string, digit: string, code: KeyCode])[] 
 // 左边一列的标点：直接插入
 const PUNCT = ['，', '。', '？', '！'];
 
-// 读屏名字
-const TEXT = {
-  back: { 'zh-Hans': '退格', 'zh-Hant': '退格', ja: 'バックスペース', en: 'Backspace', ko: '백스페이스' },
-  space: { 'zh-Hans': '空格', 'zh-Hant': '空格', ja: 'スペース', en: 'Space', ko: '스페이스' },
-  enter: { 'zh-Hans': '回车', 'zh-Hant': 'Enter', ja: 'Enter', en: 'Enter', ko: 'Enter' },
-  lang: { 'zh-Hans': '切换语言', 'zh-Hant': '切換語言', ja: '言語を切り替え', en: 'Switch language', ko: '언어 전환' },
-  mode: { 'zh-Hans': '切换模式', 'zh-Hant': '切換模式', ja: 'モードを切り替え', en: 'Switch mode', ko: '모드 전환' },
-} satisfies Record<string, Text>;
+// 回车键的读屏名字，其余各键取自 KEY_NAMES
+const ENTER_NAME: Text = { 'zh-Hans': '回车', 'zh-Hant': 'Enter', ja: 'Enter', en: 'Enter', ko: 'Enter' };
 
 const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7z"/><path d="m12 9 6 6m0-6-6 6"/></svg>';
 const ENTER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="m9 11-4 4 4 4"/></svg>';
@@ -240,11 +235,11 @@ export default {
         lang.disabled = packs.length < 2;
         mode.replaceChildren(pair(current.modes.map(m => [ctx.i18n.text(m.key), m.id === kb.mode.id] as const)));
         mode.disabled = current.modes.length < 2;
-        back.ariaLabel = ctx.i18n.text(TEXT.back);
-        space.ariaLabel = ctx.i18n.text(TEXT.space);
-        enter.ariaLabel = ctx.i18n.text(TEXT.enter);
-        lang.ariaLabel = ctx.i18n.text(TEXT.lang);
-        mode.ariaLabel = ctx.i18n.text(TEXT.mode);
+        back.ariaLabel = ctx.i18n.text(KEY_NAMES.backspace);
+        space.ariaLabel = ctx.i18n.text(KEY_NAMES.space);
+        enter.ariaLabel = ctx.i18n.text(ENTER_NAME);
+        lang.ariaLabel = ctx.i18n.text(KEY_NAMES.lang);
+        mode.ariaLabel = ctx.i18n.text(KEY_NAMES.mode);
       });
 
       return () => {

@@ -5,10 +5,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { KeyboardAction } from '@konkon-lab/foxpanel-sdk';
 import { layoutWidth, type KeyDef, type LayoutDef } from './layout.ts';
-import { useCtx, useWords } from '../../_shared/vue.ts';
-import { TEXT } from './words.ts';
+import { useCtx } from '../../_shared/vue.ts';
 import KbIcon from '../../_shared/Icon.vue';
 import { keyHold } from '../../_shared/key-hold.ts';
+import { KEY_NAMES } from '../../_shared/key-names.ts';
 import { ui } from './ui.ts';
 
 const props = defineProps<{ layout: LayoutDef; langKey: (key: HTMLElement) => void }>();
@@ -16,7 +16,6 @@ const ctx = useCtx();
 const kb = ctx.kb.state;
 const pack = computed(() => ctx.kb.pack);
 const mode = computed(() => ctx.kb.mode);
-const t = useWords(TEXT);
 const act = (a: KeyboardAction): void => ctx.kb.act(a);
 
 const UNIT_MIN_PX = 16;        // 1u 的下限(像素)
@@ -78,10 +77,10 @@ const disabled = (k: KeyDef): boolean => (k.fn === 'mode' && modeKeys.value.leng
 
 // 读屏名字：空格、退格、语言键、模式键
 function ariaLabel(k: KeyDef): string | undefined {
-  if (k.code === 'Space') return t.value.space;
-  if (k.code === 'Backspace') return t.value.backspace;
-  if (k.fn === 'lang') return t.value.lang;
-  if (k.fn === 'mode') return t.value.mode;
+  if (k.code === 'Space') return ctx.i18n.text(KEY_NAMES.space);
+  if (k.code === 'Backspace') return ctx.i18n.text(KEY_NAMES.backspace);
+  if (k.fn === 'lang') return ctx.i18n.text(KEY_NAMES.lang);
+  if (k.fn === 'mode') return ctx.i18n.text(KEY_NAMES.mode);
   return undefined;
 }
 

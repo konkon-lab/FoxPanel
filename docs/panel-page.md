@@ -178,7 +178,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | `components/button-paste` | `sidebutton` | 粘贴 |
 | `components/button-theme` | `sidebutton` | 日夜切换 |
 
-除了经典外壳、日夜切换和 D68 布局，上面的部件都在清单写 `requires: { "keyboard": {} }`(布局通过 `keys` 间接依赖它)。它们都用 Vue 渲染，共用 `components/_shared/vue.ts`(把一个 Vue 组件挂进插槽或弹层、取上下文、按界面语言取文字)；键盘上的文字在各组件的 `src/words.ts`。
+除了经典外壳、日夜切换和 D68 布局，上面的部件都在清单写 `requires: { "keyboard": {} }`(布局通过 `keys` 间接依赖它)。它们都用 Vue 渲染，共用 `components/_shared/vue.ts`(把一个 Vue 组件挂进插槽或弹层、取上下文、按界面语言取文字)；键盘上的文字在各组件的 `src/words.ts`；退格、空格、语言键和模式键的读屏名字由按键渲染和九宫格键盘共用 `components/_shared/key-names.ts`。
 
 ### 输入状态和操作
 

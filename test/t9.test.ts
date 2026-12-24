@@ -282,8 +282,8 @@ test('九宫格的键：中间九个为分词键和八组字母键、右上角�
     ['t9-space', 't9-enter', 't9-back'].flatMap(name => b.press(b.key(name))),
     ['Space', 'Enter', 'Backspace'].map(code => ({ kind: 'key', code, shift: false })),
   );
-  // 图标键有读屏名字
-  assert.deepEqual(['t9-back', 't9-space', 't9-enter'].map(name => b.key(name).ariaLabel), ['退格', '空格', '回车']);
+  // 图标键和文字随状态变化的键有读屏名字
+  assert.deepEqual(['t9-back', 't9-space', 't9-enter', 't9-lang', 't9-mode'].map(name => b.key(name).ariaLabel), ['退格', '空格', '回车', '切换语言', '切换模式']);
   b.dispose();
 });
 
