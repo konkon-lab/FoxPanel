@@ -55,7 +55,7 @@ export interface NativeHit {
   distance: number;
 }
 
-// 安全边界的一块：四个角(原始空间)
+// 安全边界的一块：四个角(相对站立空间的原点)
 export type Quad = readonly [Vec3, Vec3, Vec3, Vec3];
 
 // 一只眼的视锥：眼睛坐标系里离眼 1 米处视锥四条边的坐标(正切)，即 GetProjectionRaw 返回的四个值
@@ -121,7 +121,7 @@ export interface Vr {
   placeOn(h: Handle, device: number, mat: Mat34): void;   // 相对设备(设备序号)，由 SteamVR 驱动
   intersect(h: Handle, origin: Origin, source: Vec3, dir: Vec3): NativeHit | null;
 
-  // ---------- 空间配置(都在原始空间里) ----------
+  // ---------- 空间配置(站立空间的原点在原始空间里，安全边界相对这个原点) ----------
   standing(): Mat34 | null;                      // 工作副本里站立空间的原点；没有时取生效的；都读不到时为 null
   bounds(): Quad[];                              // 工作副本里的安全边界
   setStanding(m: Mat34): void;

@@ -43,7 +43,7 @@ export type RelayRequest =
   | { t: 'rvState'; component: string; name: string; state: unknown }                   // 提供方发布状态
   | { t: 'rvUse'; name: string; on: boolean }                                           // 这个进程订阅 / 退订 name 的状态
   | { t: 'rvEvery'; name: string; on: boolean }                                         // 这个进程订阅 / 退订 name 的全部提供方
-  // 带 req 的等 reply；to = 交给哪个提供方(组件 id)，未指定时交给生效的提供方，该进程订阅了 name 的全部提供方时才可送达排序靠后的提供方；
+  // 带 req 的等 reply；to = 交给哪个提供方(组件 id)，未指定时交给生效的提供方，该进程订阅了 name 的全部提供方时才可送达未生效的提供方；
   // wait = 等结果等多久(毫秒)，宿主夹在 15 秒到 60 秒之间，不写时 15 秒
   | { t: 'rvCall'; component: string; req?: number; name: string; to?: string; method: string; args: unknown[]; wait?: number }
   | { t: 'rvResult'; req: number; value?: unknown; error?: string };                    // 提供方回 rvInvoke 的结果

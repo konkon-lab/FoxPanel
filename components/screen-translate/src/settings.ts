@@ -16,7 +16,7 @@ export const TARGETS: readonly string[] = ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko
 export type Pin = 'world' | 'head';
 export const PINS: readonly Pin[] = ['world', 'head'];
 
-// 译文的对齐：auto 表示由译文页依据原文确定
+// 译文的对齐：auto 表示由主进程部分依据原文各行的位置确定(blocks.ts 的 sideOf)
 export type Align = 'auto' | 'left' | 'center' | 'right';
 export const ALIGNS: readonly Align[] = ['auto', 'left', 'center', 'right'];
 

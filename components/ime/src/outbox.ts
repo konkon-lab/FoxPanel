@@ -1,5 +1,5 @@
 // 键盘的输出：把输入框的文字发给各发送目标(发送)；自动送出和 PIN 仅发送给接收实时内容(live)的发送目标；
-// 发之前按翻译设置翻译；打字时让能显示的发送目标显示「正在输入」。
+// 发送前交给生效的翻译；打字时让能显示的发送目标显示「正在输入」。
 
 import type { KeyboardSettings, MainContext, OutputPayload } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
@@ -18,7 +18,7 @@ export interface OutboxDeps {
   hasLive(): boolean;                             // 存在接收实时内容的发送目标
   hasTyping(): boolean;                           // 有能显示「正在输入」的发送目标
   typing(on: boolean): void;
-  translate(text: string): Promise<string>;       // 按翻译设置翻译(关闭时原样返回)，失败时抛出异常
+  translate(text: string): Promise<string>;       // 交给生效的翻译，没有时原样返回；失败时抛出异常
   log: MainContext['log'];
 }
 

@@ -13,10 +13,10 @@
 
 // 远程服务 recognizer 的状态
 export interface RecognizerState {
-  audio: boolean;    // true = 要语音输入组件采集麦克风、把音频送来；false = 声音由识别方自己取得，不要音频
+  audio: boolean;    // true = 要使用方采集麦克风、把音频送来；false = 声音由识别方自己取得，不要音频
   seq: number;       // 识别结果的序号：每出一条加 1，还没出过时为 0；一次登记里只增不减，换一次识别不归零
   session: number;   // 第 seq 条结果是哪一次识别的(begin 给的编号)；还没出过时为 0
-  text: string;      // 那条结果的文字；不应发布空结果：说完的空结果语音输入组件不用，未完成的空结果会清除输入框中显示的未完成语句
+  text: string;      // 那条结果的文字；不应发布空结果：说完的空结果使用方不用，未完成的空结果会清除使用方显示的未完成语句
   final: boolean;    // true = 说完的一句；false = 这一句到目前的内容，后面的结果会替换它
   failed: number;    // 识别方自己停下、或没法开始的最近那一次的编号(连不上服务、没填密钥)；没有时为 0
 }

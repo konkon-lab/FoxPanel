@@ -252,7 +252,7 @@ export function parseManifest(raw: unknown): ManifestResult {
     else if (p !== undefined) errors.push(`${key} 应为组件包内的相对路径`);
   }
 
-  // 各类别的必需项
+  // 各字段之间的要求
   // 部件：slot 是它挂进的插槽，要有页面代码或数据；面板页面里的代码要么是部件，要么提供服务
   const slot = raw['slot'];
   if (slot !== undefined && !isServiceName(slot)) errors.push('slot 应为插槽名(小写字母、数字和 -)');

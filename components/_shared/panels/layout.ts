@@ -63,7 +63,8 @@ export interface PanelRecord {
 
 export interface Layout {
   stowed: boolean;                       // 总开关收起着(不存盘，每次启动为真)：此时新进入目录的面板加入收起组；为假时 stash 为空。
-                                         // 开关单个面板后收起组为空时，不再视为收起状态
+                                         // 打开面板、把收起组里的面板设为常显之后收起组为空时变为假；关闭面板、面板出错停用不改变它。
+                                         // 发布的状态里的 stowed 另取 stash 不为空(viewOf)
   stash: string[];                       // 收起的那一组(不存盘)：已打开但被总开关隐藏的面板，都在目录里
   present: string[];                     // 面板目录里的面板 id，按目录的顺序(不存盘)
   locked: boolean;                       // 全局锁：所有面板都不能抓、不能缩放

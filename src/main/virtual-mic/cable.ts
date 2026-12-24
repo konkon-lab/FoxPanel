@@ -20,7 +20,7 @@ const MIC = 0;                                             // 该线对应的麦
 
 export interface CableDeps {
   included: boolean;                                   // 程序附带驱动的安装包
-  list(flow: Flow): AudioEndpoint[];                   // flow 方向的全部端点；无法查询时抛出
+  list(flow: Flow): AudioEndpoint[];                   // flow 方向的端点：至少包含该线的，可含其他设备的；无法查询时抛出
   openStream(): RenderStream | null;                   // 在线的播放端点上打开一条流；无在用的播放端点时为 null，无法打开时抛出
   resetGain(): boolean;                                // 线的录音端点音量恢复为 0 dB 并取消静音；无在用的录音端点时为 false
   install(): Promise<InstallOutcome>;                  // 以管理员身份运行驱动的安装程序并等待其结束

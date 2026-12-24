@@ -291,14 +291,14 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 - **只有一支麦克风**，编号 0。
 - **别的程序也能往同一条线里播放**：把播放设备选成「CABLE Input」的程序的声音同样进这支麦克风。
 - **不知道有没有程序在录**：`capturing` 一直是 `null`，声音一直送进线里，没有程序录时就没人听到。`begin` 回 `true` 只表示核心收下了。
-- **安装后 Windows 可能把这条线设成默认的播放或录音设备**，要在系统的声音设置里改回来。
+- **安装后 Windows 可能把这条线设成默认的播放或录音设备**：由程序或安装包安装时，被占去的默认设备由程序改回(见「安装」)；用户自行安装驱动，或安装后要重启才生效时，要在系统的声音设置里改回来。
 - **播放端点的音量和静音影响麦克风**：「CABLE Input」被静音或调低时，录到的声音跟着没有或变小；主窗口的「恢复为 0 dB」只管录音端点。
 - **格式由系统转换**：端点的格式不是 48 kHz 单声道时，系统的混音器换采样率和声道。
 
 ## 分发和许可
 
 - VB-CABLE 是 VB-Audio 的捐赠软件(https://vb-cable.com )，不是开源软件。`npm run vendor:vbcable`(`scripts/vendor-vbcable.ts`)把驱动包 Pack 46 原样下载到 `vendor/vbcable/`，包里的文件一个不少、不作修改，另写一份来源说明 `NOTICE.txt`；细节见 [打包和更新](release.md#虚拟麦克风的驱动包)，来源和许可写在 `OPEN_SOURCE_LICENSES.md`。
-- VB-Audio 的许可条款(https://vb-audio.com/Services/licensing.htm )允许把驱动包原样随别的软件分发，也允许放进安装程序，条件是用户认得出它是 VB-Audio 的产品并有机会捐赠。程序的安装包带着它，全新安装时静默安装(系统显示一次确认窗口，上面写着 VB-Audio Virtual Cable Installer 和它的发布者)，也能在设置页点「安装」；发版工作流默认运行 `npm run vendor:vbcable`，仓库变量 `BUNDLE_VBCABLE` 设为 `false` 时不带。
+- VB-Audio 的许可条款(https://vb-audio.com/Services/licensing.htm )允许把驱动包原样随别的软件分发，也允许放进安装程序，条件是用户认得出它是 VB-Audio 的产品并有机会捐赠。程序的安装包带着它，每个用户首次安装、或首次更新到带有这一步的版本时静默安装(系统显示一次确认窗口，上面写着 VB-Audio Virtual Cable Installer 和它的发布者)，也能在设置页点「安装」；发版工作流默认运行 `npm run vendor:vbcable`，仓库变量 `BUNDLE_VBCABLE` 设为 `false` 时不带。
 - 没有 `vendor/vbcable/VBCABLE_Setup_x64.exe` 时，设置页说明此版本未附带驱动、不给「安装」；系统里已经装着的 VB-CABLE 照常使用。
 - 设置页「虚拟麦克风」一节的内容显示出来时，最下面总写着虚拟麦克风由 VB-Audio 的 VB-CABLE 提供、VB-CABLE 为捐赠软件，带一个打开 https://vb-cable.com 的链接；名称、网址和分发方式取自后端给的驱动信息(`cable.ts` 的 `CABLE_DRIVER`)。
 
@@ -393,4 +393,4 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 - 主进程长时间忙(安装组件、同步读写大文件)时声音的连续性。
 - ARM 上的 Windows。
 - 睡眠再唤醒之后、Windows 的音频服务重启之后的行为。
-- 安装包：打包后的程序是从 `release/win-unpacked` 直接运行的，没有经安装包装到另一台机器上跑过。
+- 安装包：只在没有声音设备的虚拟机里安装并启动过(见「时间」)，没有在另一台有声音设备的机器上安装过。

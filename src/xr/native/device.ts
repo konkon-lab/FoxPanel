@@ -125,7 +125,7 @@ export class D3D {
     this.ctx = new Com(ctx[0], ID3D11DeviceContext_METHODS);
   }
 
-  // GPU 进度查询(每个悬浮窗口一个)
+  // GPU 进度查询(每个页面来源、每批眼睛图像的读回各一个)
   createQuery(): unknown {
     const q: unknown[] = [null];
     check(this.device.call('CreateQuery', 'int __stdcall CreateQuery(void *self, const D3D11_QUERY_DESC *desc, _Out_ void **q)',

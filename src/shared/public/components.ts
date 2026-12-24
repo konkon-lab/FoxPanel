@@ -117,7 +117,7 @@ export interface ComponentRow {
   folder: string;
   active: boolean;                          // 已启用：处于开启状态，必需的服务齐备，服务的版本均在清单写的范围内；皮肤和单选插槽的部件还须为选用的组件
   on: boolean;                              // 开关
-  code: boolean;                            // 带代码：page / window / main 入口，或包里有 Lua 脚本
+  code: boolean;                            // 带代码：清单里写了任一代码入口(page、media、panel.page、window、main)，或包里有 Lua 脚本
   dev: boolean;                             // 开发者模式从文件夹加载的
   npm?: string;                             // 从 npm 装的：包名
   pack?: string;                            // 属于组合包：包的标识(PackInfo.name)

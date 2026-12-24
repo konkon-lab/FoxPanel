@@ -1,5 +1,5 @@
-// 组件进程宿主端的能力接口。在主进程里有自己的状态、或替组件执行操作的各项能力(远程服务、面板页面、VR 运行时的取用、应用信息和通用请求、状态栏项)
-// 各是一个 HostPart：处理归它的消息(归属见 host-protocol.ts 的 ENVELOPES)，组件不再运行、进程停止或退出时收到通知。
+// 组件进程宿主端的能力接口。在主进程里有自己的状态、或替组件执行操作的各项能力各是一个 HostPart(名单和消息的归属由 host-protocol.ts 的 ENVELOPES 定)：
+// 处理归它的消息，组件不再运行、进程停止或退出时收到通知。
 // 进程自身的事(加载结果、停止、日志、异常、组件数据、总线)由 ComponentHost 处理。这里只有类型，不导入 electron。
 
 import type { Kind, KindOf, PartName, Received, ToProcess } from '../../shared/host-protocol.ts';

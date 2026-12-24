@@ -130,7 +130,7 @@ export class FakeVr extends Recorder implements Vr {
   readonly overlays: FakeOverlay[] = [];          // 建过和找回的全部悬浮窗口(含已销毁的)
   // 求交的结果：悬浮窗口、所在空间里的射线 → 落点
   hit: (overlay: FakeOverlay, source: Vec3, dir: Vec3) => NativeHit | null = () => null;
-  // 空间配置：生效的和工作副本(原始空间里)
+  // 空间配置：生效的和工作副本(原点在原始空间里，安全边界相对原点)
   live: { standing: Mat34; bounds: Quad[] } = { standing: IDENTITY, bounds: [] };
   working: { standing: Mat34; bounds: Quad[] } | null = null;
   previewing = false;

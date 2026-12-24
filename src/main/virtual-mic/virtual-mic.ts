@@ -16,7 +16,7 @@ import type { VirtualMicPort } from './port.ts';
 import { Router } from './router.ts';
 
 const SCAN_MS = 3000;         // 查询各支麦克风的间隔(毫秒)
-const IDLE_MS = 500;          // 无声音排队时续写的间隔(毫秒)：仅检查是否有程序在录
+const IDLE_MS = 500;          // 无声音排队时续写的间隔(毫秒)：检查是否有程序在录，并使后端在声音取空后停止流
 const PUMP_MS = 20;           // 有声音排队时续写的间隔(毫秒)，远小于领先量 250 毫秒
 
 export interface VirtualMicDeps {

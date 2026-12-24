@@ -224,7 +224,7 @@ test('生效信号：提供方的进程退出不往它那里发；排在最前�
   assert.deepEqual(second.actives().slice(1), ['keyboard b.ime on']);
 });
 
-test('登记：同名提供者仅组件顺序最前且已启用者生效；其停止、停用或顺序变化时，由后续已登记者接替', () => {
+test('登记：同名提供者中生效的以 serving 为准；serving 给出的组件变化时，由该组件已有的登记接替', () => {
   const r = rig();
   const first = fakeHost('a.ime');
   const second = fakeHost('b.ime');

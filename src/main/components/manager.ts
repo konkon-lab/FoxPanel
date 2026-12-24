@@ -377,7 +377,7 @@ export class ComponentManager {
 
   // 安装或卸载组件(已重新读过磁盘)之后，保存一次、发布一次。before 是读磁盘之前 sample 给的，按最终的设置登记选用项；
   // added 为已安装的组件：其中新安装的(fresh)只能开一个的类别或清单写了不开的默认停用；
-  // gone 为已卸载的组件：删除其设置、secret 和数据，别的组件里选中它们的 provider 设置项清空，经总线通知各组件；
+  // gone 为已卸载的组件：删除其设置、secret、数据和选用它们的记录，经总线通知各组件；
   // 市场组件已卸载时，组件来源和安装脚本恢复默认
   private settle(before: Before, added: readonly Manifest[], fresh: (id: string) => boolean, gone: readonly string[] = []): void {
     for (const id of gone) {

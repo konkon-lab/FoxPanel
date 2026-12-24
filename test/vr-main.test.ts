@@ -628,7 +628,7 @@ test('无可显示的面板：照样连着，总开关键不起作用；此后�
 
 // ---------- 生效和等着 ----------
 
-test('处于待命的显示方(其他显示方优先)：不取用运行时、不打开面板页面，状态栏显示未连接；生效后才取用并按布局显示', async t => {
+test('处于待命的显示方：不取用运行时、不打开面板页面，状态栏显示未连接；生效后才取用并按布局显示', async t => {
   const rig = await mounted(t, r => { r.active = false; });
   rig.wait(PROBE * 4);
   assert.deepEqual([rig.served, rig.bench.acquired, rig.connects, rig.opened], [['panels'], [], 0, []]);

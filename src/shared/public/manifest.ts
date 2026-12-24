@@ -131,7 +131,7 @@ export interface Manifest {
   bugs?: string;                                  // 问题反馈地址(http / https)
   page?: string;                                  // 面板页面里的代码的入口(ES 模块)，组件包内的相对路径
   media?: string;                                 // 媒体页面入口：运行于隐藏的媒体页面中(播放声音、使用麦克风)
-  panel?: PanelDecl;                              // 提供的面板(panel 组件必须写，别的类别也能写)
+  panel?: PanelDecl;                              // 提供的面板；写了它的组件形式为面板
   window?: string;                                // 主窗口入口：登记页面、给主窗口提供服务、往插槽放内容
   main?: string;                                  // 主进程入口
   process?: string;                               // main 运行的进程：own = 独立进程；其他名称 = 填写同一名称的组件共用一个进程；未填写 = 运行于公共进程

@@ -1,6 +1,6 @@
 // 远程服务 panels 的实现和布局的持有者：调用收窄成命令后作用到布局上(共用的状态机)，发布 PanelsState，把布局存进组件数据。
 // 布局的改动暂存：已连接 SteamVR 时在每帧循环末尾统一发布一次(同一帧内的改动合并)，未连接时立即发布。
-// 远程服务登记是否生效(在同名提供者中排序靠后时处于待命)由此处读取。
+// 远程服务登记是否生效(选用的是别的显示方，或有几个显示方而尚未选用时处于待命)由此处读取。
 
 import type { ControllerKind, LogLevel, PanelInfo, PanelsCalls, PanelsState, Served, Serving, StorageService, Text } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, serveCalls, type LayoutCommand } from '../../_shared/panels/calls.ts';

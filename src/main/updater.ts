@@ -1,4 +1,4 @@
-// 检查和安装更新(electron-updater，GitHub Releases)：按设置启动后检查一次、后台下载、接收测试版，下载完成后等待用户点击「重启更新」。
+// 检查和安装更新(electron-updater，GitHub Releases)：按设置启动后检查一次、后台下载、接收测试版，下载完成后等待用户点击「重启并安装」。
 // 开发版(未打包)和没配置更新源的版本不检查。有新版本时状态中包含其发布说明(整理为条目)、发布日期和发布页，主窗口的新版本弹窗用。
 // 更新源(electron-updater 的 autoUpdater)是注入项，这里不导入 electron。
 
