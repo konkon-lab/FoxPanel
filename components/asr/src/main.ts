@@ -31,14 +31,12 @@ export default {
       ctx.bus.send(MIC, open);
     };
 
-    // 所选识别服务的状态；不可用时为 null
-    const chosenState = (): unknown => (chosen.running() ? recognizer.state : null);
-
-    // 语音输入按钮按下：所选识别服务不可用或状态不符合约定(记录警告)时通知键盘语音输入结束；该服务需要音频时才打开麦克风
+    // 语音输入按钮按下，仅在登记为语音输入期间(所选识别服务可用)调用。所选识别服务的状态不符合约定时记录警告，
+    // 通知键盘语音输入结束；该服务需要音频时才打开麦克风
     const start = (): void => {
-      const state = readState(chosenState());
+      const state = readState(recognizer.state);
       if (!state) {
-        if (chosen.running()) ctx.log(`${provider}: the published state does not follow the recognizer contract`, 'warn');
+        ctx.log(`${provider}: the published state does not follow the recognizer contract`, 'warn');
         kb.tell('dictationEnded');
         return;
       }
@@ -64,9 +62,9 @@ export default {
       floor = session + 1;
     };
 
-    // 读取所选识别服务的状态，按计算出的步骤执行
+    // 读取所选识别服务的状态(不可用时为 null)，按计算出的步骤执行
     const look = (): void => {
-      for (const step of results.read(chosenState(), { session, floor, on, autoSend })) {
+      for (const step of results.read(chosen.running() ? recognizer.state : null, { session, floor, on, autoSend })) {
         switch (step.kind) {
           case 'dictated': kb.tell('dictated', step.text, step.final); break;
           case 'insert': kb.tell('insert', step.text); break;
