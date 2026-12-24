@@ -10,13 +10,13 @@ const { chosenNameIn, listedNameIn, mainOf } = await import('../src/shared/names
 type SelectDef = Extract<SettingDef, { type: 'select' }>;
 const voice = (optionsFrom?: SelectDef['optionsFrom']): SettingDef => ({
   key: 'voice', type: 'select', label: '音色', default: 'a',
-  options: [{ value: 'a', label: '甲 · 女声' }, { value: 'b', label: { 'zh-Hans': '乙', en: 'B' } }],
+  options: [{ value: 'a', label: '甲', sub: { 'zh-Hans': '女声', en: 'Female' } }, { value: 'b', label: { 'zh-Hans': '乙 · 二', en: 'B' } }],
   ...(optionsFrom ? { optionsFrom } : {}),
 });
 const VOICES = [{ id: 'x1', name: '自定义一', model: 'm-1' }, { id: 'x2', name: '', model: '' }, { id: '', name: '没填 ID' }, { id: 'a', name: '和预置重复' }];
 
-test('下拉选项：清单里的标签按「 · 」分出小字，没有自定义时不分组', () => {
-  const preset = [{ value: 'a', label: '甲', sub: '女声' }, { value: 'b', label: '乙' }];
+test('下拉选项：名字和小字各按界面语言取自清单，名字整段显示；没有自定义时不分组', () => {
+  const preset = [{ value: 'a', label: '甲', sub: '女声' }, { value: 'b', label: '乙 · 二' }];
   assert.deepEqual(selectOptions(voice(), {}), preset);
   assert.deepEqual(selectOptions(voice({ setting: 'voices', value: 'id', label: 'name' }), { voices: [] }), preset);
   assert.deepEqual(selectOptions(voice({ setting: 'voices', value: 'id', label: 'name' }), { voices: '不是表格' }), preset);
@@ -30,7 +30,7 @@ test('下拉选项：表格里的各行是自定义一组，排在预置前面�
     { value: 'x1', label: '自定义一', group: 'core.customGroup' },
     { value: 'x2', label: 'x2', group: 'core.customGroup' },
     { value: 'a', label: '甲', sub: '女声', group: 'core.presetGroup' },
-    { value: 'b', label: '乙', group: 'core.presetGroup' },
+    { value: 'b', label: '乙 · 二', group: 'core.presetGroup' },
   ]);
 });
 

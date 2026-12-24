@@ -12,6 +12,13 @@ export interface SettingBase {
   expose?: true;                                // 此项供清单 requires 中声明了本组件所提供服务的主进程组件读取(meta.expose)
 }
 
+// 下拉、分段按钮的一个选项
+export interface SettingOption {
+  value: string;
+  label: Text;   // 名字(meta.description)，未填写时为 value
+  sub?: Text;    // 名字旁的小字(meta.sub)，仅下拉的选项可填写
+}
+
 // 下拉的选项另外取自一个 list 设置的各行：value / label / sub 为该表格中的列，sub 列显示为选项旁的小字
 export interface OptionsFrom {
   setting: string;
@@ -23,7 +30,7 @@ export interface OptionsFrom {
 export type SettingDef =
   | SettingBase & { type: 'toggle'; default: boolean }
   | SettingBase & {
-    type: 'select'; default: string; options: { value: string; label: Text }[];
+    type: 'select'; default: string; options: SettingOption[];
     custom?: boolean;             // 也能直接输入选项以外的值
     radio?: boolean;              // role: radio，画成分段按钮
     optionsFrom?: OptionsFrom;

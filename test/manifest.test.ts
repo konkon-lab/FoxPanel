@@ -195,6 +195,25 @@ test('config：有设置项写了 expose 的清单要有 provides，报错里写
   assert.deepEqual(errorsOf({}, { note: dict.note }), []);
 });
 
+test('config：下拉选项的小字写在 meta.sub，可省略、可按语言分写；格式不对时报出是第几项，分段按钮的选项不能写', () => {
+  const sub = { 'zh-Hans': '女声', en: 'Female' };
+  const list = (value: unknown): object[] => [{ type: 'const', value: 'a', meta: { description: '甲 · 一' } }, { type: 'const', value: 'b', meta: { description: '乙', sub: value } }];
+  const parse = (value: unknown, meta: object = {}): ReturnType<typeof parseManifest> =>
+    parseManifest({ ...base, config: section({ voice: { type: 'union', list: list(value), meta: { description: '音色', default: 'a', ...meta } } }) });
+  for (const value of ['女声', sub]) {
+    const r = parse(value);
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+    const voice = r.manifest.settings[0];
+    assert.deepEqual(voice?.type === 'select' && voice.options, [{ value: 'a', label: '甲 · 一' }, { value: 'b', label: '乙', sub: value }]);
+  }
+  for (const value of ['', 1, null, {}, ['女声'], { 'zh-Hans': 1 }]) {
+    const r = parse(value);
+    assert.deepEqual(r.ok ? [] : r.errors, ['config.dict.voice.list[1].meta.sub 格式不对'], JSON.stringify(value));
+  }
+  const radio = parse(sub, { role: 'radio' });
+  assert.deepEqual(radio.ok ? [] : radio.errors, ['config.dict.voice 的 role: radio 的选项不能填写 sub']);
+});
+
 test('config：optionsFrom 的 sub(选项旁的小字取自表格的哪一列)可省略，填写时须为标识符', () => {
   const rows = { type: 'array', inner: { type: 'object', dict: { name: { type: 'string', meta: { description: '名字' } }, id: { type: 'string', meta: { description: 'ID' } }, model: { type: 'string', meta: { description: '模型' } } } }, meta: { description: '自定义' } };
   const parse = (optionsFrom: object): ReturnType<typeof parseManifest> => parseManifest({
@@ -213,6 +232,12 @@ test('config：optionsFrom 的 sub(选项旁的小字取自表格的哪一列)�
     assert.ok(!r.ok, JSON.stringify(sub));
     assert.deepEqual(r.errors, ['config.dict.voice.meta.optionsFrom 应为 { setting, value, label, sub? }']);
   }
+  // 分段按钮没有位置显示小字
+  const radio = parseManifest({
+    ...base,
+    config: section({ voice: { type: 'union', list: options('a'), meta: { description: '音色', default: 'a', role: 'radio', optionsFrom: { setting: 'rows', value: 'id', label: 'name', sub: 'model' } } }, rows }),
+  });
+  assert.deepEqual(radio.ok ? [] : radio.errors, ['config.dict.voice 的 role: radio 的 optionsFrom 不能填写 sub']);
   // 指向的设置要是表格
   assert.ok(!parse({ setting: 'voice', value: 'id', label: 'name' }).ok);
 });

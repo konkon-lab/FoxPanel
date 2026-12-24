@@ -36,14 +36,16 @@
             "type": "const",
             "value": "stella",
             "meta": {
-              "description": "海星 · 女声"
+              "description": "海星",
+              "sub": "女声"
             }
           },
           {
             "type": "const",
             "value": "tide",
             "meta": {
-              "description": "暗潮 · 男声"
+              "description": "暗潮",
+              "sub": "男声"
             }
           }
         ],

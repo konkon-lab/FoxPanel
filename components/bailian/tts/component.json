@@ -80,140 +80,160 @@
             "type": "const",
             "value": "longhuhu_v3",
             "meta": {
-              "description": "龙呼呼 · 天真烂漫女童"
+              "description": "龙呼呼",
+              "sub": "天真烂漫女童"
             }
           },
           {
             "type": "const",
             "value": "longling_v3",
             "meta": {
-              "description": "龙铃 · 稚气呆板女"
+              "description": "龙铃",
+              "sub": "稚气呆板女"
             }
           },
           {
             "type": "const",
             "value": "longxian_v3",
             "meta": {
-              "description": "龙仙 · 豪放可爱女"
+              "description": "龙仙",
+              "sub": "豪放可爱女"
             }
           },
           {
             "type": "const",
             "value": "longdaiyu_v3",
             "meta": {
-              "description": "龙黛玉 · 娇率才女音"
+              "description": "龙黛玉",
+              "sub": "娇率才女音"
             }
           },
           {
             "type": "const",
             "value": "longfeifei_v3",
             "meta": {
-              "description": "龙菲菲 · 甜美娇气女"
+              "description": "龙菲菲",
+              "sub": "甜美娇气女"
             }
           },
           {
             "type": "const",
             "value": "longhua_v3",
             "meta": {
-              "description": "龙华 · 元气甜美女"
+              "description": "龙华",
+              "sub": "元气甜美女"
             }
           },
           {
             "type": "const",
             "value": "longanhuan_v3",
             "meta": {
-              "description": "龙安欢 · 欢脱元气女"
+              "description": "龙安欢",
+              "sub": "欢脱元气女"
             }
           },
           {
             "type": "const",
             "value": "longantai_v3",
             "meta": {
-              "description": "龙安台 · 嗲甜台湾女"
+              "description": "龙安台",
+              "sub": "嗲甜台湾女"
             }
           },
           {
             "type": "const",
             "value": "longanqin_v3",
             "meta": {
-              "description": "龙安亲 · 亲和活泼女"
+              "description": "龙安亲",
+              "sub": "亲和活泼女"
             }
           },
           {
             "type": "const",
             "value": "longanling_v3",
             "meta": {
-              "description": "龙安灵 · 思维灵动女"
+              "description": "龙安灵",
+              "sub": "思维灵动女"
             }
           },
           {
             "type": "const",
             "value": "longanrou_v3",
             "meta": {
-              "description": "龙安柔 · 温柔闺蜜女"
+              "description": "龙安柔",
+              "sub": "温柔闺蜜女"
             }
           },
           {
             "type": "const",
             "value": "longxing_v3",
             "meta": {
-              "description": "龙星 · 温婉邻家女"
+              "description": "龙星",
+              "sub": "温婉邻家女"
             }
           },
           {
             "type": "const",
             "value": "longwan_v3",
             "meta": {
-              "description": "龙婉 · 细腻柔声女"
+              "description": "龙婉",
+              "sub": "细腻柔声女"
             }
           },
           {
             "type": "const",
             "value": "longyingxiao_v3",
             "meta": {
-              "description": "龙应笑 · 清甜推销女"
+              "description": "龙应笑",
+              "sub": "清甜推销女"
             }
           },
           {
             "type": "const",
             "value": "longyumi_v3",
             "meta": {
-              "description": "YUMI · 正经青年女"
+              "description": "YUMI",
+              "sub": "正经青年女"
             }
           },
           {
             "type": "const",
             "value": "longxiaochun_v3",
             "meta": {
-              "description": "龙小淳 · 知性积极女"
+              "description": "龙小淳",
+              "sub": "知性积极女"
             }
           },
           {
             "type": "const",
             "value": "loongriko_v3",
             "meta": {
-              "description": "Riko · 二次元霓虹女(日语)"
+              "description": "Riko",
+              "sub": "二次元霓虹女(日语)"
             }
           },
           {
             "type": "const",
             "value": "loongyuuna_v3",
             "meta": {
-              "description": "Yuuna · 日语女"
+              "description": "Yuuna",
+              "sub": "日语女"
             }
           },
           {
             "type": "const",
             "value": "longanhuan",
             "meta": {
-              "description": "龙安欢 · 欢脱元气女"
+              "description": "龙安欢",
+              "sub": "欢脱元气女"
             }
           },
           {
             "type": "const",
             "value": "longanyang",
             "meta": {
-              "description": "龙安洋 · 阳光大男孩"
+              "description": "龙安洋",
+              "sub": "阳光大男孩"
             }
           }
         ],

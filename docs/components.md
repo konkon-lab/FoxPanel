@@ -230,8 +230,8 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `string` + `role: "audioOutput"` / `"audioInput"` | 音频设备下拉，值是 deviceId，空 = 系统默认 | |
 | `string` + `role: "provider"` | 选用一个组件：下拉里是装着的、清单 `provides` 里有 `service` 那个服务的组件(不列这个组件自己)，值是组件 id，空 = 没选。值不存在这个组件自己的设置里：读写的是 `service` 那个服务的选用记录(配置文件里的「服务名 → 选用的提供者」)，一个服务选用的提供者全程序只有一个，几个组件各有 `service` 相同的这种设置项时(预装的翻译组件和截图翻译组件都有「翻译服务」)，显示和保存的是同一个值，在一处改，别处随之改变；组件拿到的值是选用记录里的组件，没有记录时是那个服务生效的提供者，都没有时是空，即使填写 `default` 也不生效。选中的组件算这个组件的依赖：这个组件开着时在主窗口保存这一项，选中的组件连同它必需的服务在同一次保存里启用；停用时仅写入选用记录，之后在主窗口打开它时一起启用。换了选中的组件，前一个不自动关；选中的组件被卸载时选用记录去掉。组件详情的提示条、依赖图都按选中的组件画(规则见 [组件管理](component-manager.md#改动)) | `service`(必填，服务名) |
 | `string` + `role: "directory"` | 「目录：名字」按钮，点开在数据文件夹里选文件夹(不用系统资源管理器)；值是相对数据文件夹的路径，`/` 分隔 | `default` |
-| `union`(成员都是 `const`) | 下拉，只收 `list` 里的值；`const` 的 `meta.description` 是选项名 | `default`；`custom: true` 也能直接输入别的值；`optionsFrom: { setting, value, label, sub? }` 选项另外取自一个表格的各行：`setting` 是那个表格设置的键，`value` / `label` 是当选项值和选项名的列，`sub`(可选)是显示成选项旁小字的列(那一格留空时小字显示「自动」) |
-| `union` + `role: "radio"` | 分段按钮 | 同上 |
+| `union`(成员都是 `const`) | 下拉，只收 `list` 里的值；`const` 的 `meta.description` 是选项名，`meta.sub`(可选)是显示在选项名旁的小字，两者均可按语言分写 | `default`；`custom: true` 也能直接输入别的值；`optionsFrom: { setting, value, label, sub? }` 选项另外取自一个表格的各行：`setting` 是那个表格设置的键，`value` / `label` 是当选项值和选项名的列，`sub`(可选)是显示成选项旁小字的列(那一格留空时小字显示「自动」) |
+| `union` + `role: "radio"` | 分段按钮；选项的 `meta.sub` 和 `optionsFrom` 的 `sub` 均不能写，写了时清单不合格 | 同上 |
 | `array`，`inner` 是 `object`(字段都是带 `meta.description` 的 `string`) | 多行表格，值是 `{ 字段: 文字 }[]` | `default` 行 |
 | `array`，`inner` 是 `number` / `string` | 标签列表：输入后回车添加，点叉删除，重复的不加 | `default`；`inner.meta` 的 `min` / `max` 限制数字 |
 

@@ -9,17 +9,11 @@ import type { SettingDef } from '../../shared/public/manifest.ts';
 import type { DropOption } from './drop-option.ts';
 import { chosenNameIn, listedNameIn, type NameSource } from '../../shared/names.ts';
 
-// 选项标签「名字 · 说明」分成名字和小字
-function split(label: string): { label: string; sub?: string } {
-  const at = label.indexOf(' · ');
-  return at < 0 ? { label } : { label: label.slice(0, at), sub: label.slice(at + 3) };
-}
-
 // 下拉选项：清单里的是「预置」，取自表格(config 里的 list 设置)的各行是「自定义」，有自定义时分两组。
 // optionsFrom 声明了 sub(表格里当小字的那一列)时自定义选项带小字，那一格留空的显示「自动」
 export function selectOptions(d: SettingDef, config: Record<string, unknown>): DropOption[] {
   if (d.type !== 'select') return [];
-  const preset: DropOption[] = d.options.map(o => ({ value: o.value, ...split(textOf(o.label, locale.value)) }));
+  const preset: DropOption[] = d.options.map(o => ({ value: o.value, label: textOf(o.label, locale.value), ...(o.sub === undefined ? {} : { sub: textOf(o.sub, locale.value) }) }));
   const from = d.optionsFrom;
   const rows = from ? config[from.setting] : undefined;
   const sub = from?.sub;

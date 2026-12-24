@@ -2,7 +2,7 @@
 // 这里校验它并转成一组设置项和分节。配置存成一层，各节的键合在一起。
 
 import type { Text } from './public/base.ts';
-import type { ConfigSection, OptionsFrom, SettingBase, SettingDef, SettingValue } from './public/manifest.ts';
+import type { ConfigSection, OptionsFrom, SettingBase, SettingDef, SettingOption, SettingValue } from './public/manifest.ts';
 import { isLocale, isObject } from './util.ts';
 
 export interface ParsedConfig {
@@ -91,11 +91,22 @@ function readString(base: SettingBase, meta: Node, at: string, errors: string[])
   return { ...base, type: role === 'directory' ? 'directory' : 'text', default: def };
 }
 
-// union 的一个选项：{ type: "const", value: 字符串 }，没写名字时显示值
-function readOption(o: unknown): { value: string; label: Text } | null {
-  if (!isObject(o) || o['type'] !== 'const' || typeof o['value'] !== 'string') return null;
-  const name = metaOf(o)['description'];
-  return { value: o['value'], label: isText(name) ? name : o['value'] };
+// union 的各选项：每项是 { type: "const", value: 字符串 }，名字(meta.description)未填写时显示值，小字(meta.sub)可省略；
+// 有一项不合格就报错并返回 null
+function readOptions(list: unknown, at: string, errors: string[]): SettingOption[] | null {
+  const items: unknown[] = Array.isArray(list) ? list : [];
+  const out: SettingOption[] = [];
+  for (const o of items) {
+    if (!isObject(o) || o['type'] !== 'const' || typeof o['value'] !== 'string') break;
+    const { description, sub } = metaOf(o);
+    const option: SettingOption = { value: o['value'], label: isText(description) ? description : o['value'] };
+    if (sub !== undefined) {
+      if (!isText(sub)) return fail(errors, `${at}.list[${out.length}].meta.sub 格式不对`);
+      option.sub = sub;
+    }
+    out.push(option);
+  }
+  return out.length && out.length === items.length ? out : fail(errors, `${at}.list 每项应为 { type: "const", value: 字符串 }`);
 }
 
 function readOptionsFrom(from: unknown): OptionsFrom | null {
@@ -105,22 +116,24 @@ function readOptionsFrom(from: unknown): OptionsFrom | null {
   return sub === undefined ? { setting, value, label } : { setting, value, label, sub };
 }
 
-// union：下拉；role: radio 是分段按钮
+// union：下拉；role: radio 是分段按钮，没有位置显示选项的小字
 function readUnion(base: SettingBase, node: Node, meta: Node, at: string, errors: string[]): SettingDef | null {
-  const list: unknown[] = Array.isArray(node['list']) ? node['list'] : [];
-  const options = list.map(readOption).filter(o => o !== null);
-  if (!options.length || options.length !== list.length) return fail(errors, `${at}.list 每项应为 { type: "const", value: 字符串 }`);
+  const options = readOptions(node['list'], at, errors);
+  if (!options) return null;
   const def = meta['default'];
   const custom = meta['custom'] === true;
   if (typeof def !== 'string' || (!custom && !options.some(o => o.value === def))) return fail(errors, `${at}.meta.default 应为 list 中的值`);
   const out: SettingDef = { ...base, type: 'select', default: def, options };
   if (custom) out.custom = true;
   const role = meta['role'];
-  if (role === 'radio') out.radio = true;
-  else if (role !== undefined) return fail(errors, `${at}.meta.role 应为 radio`);
+  if (role === 'radio') {
+    if (options.some(o => o.sub !== undefined)) return fail(errors, `${at} 的 role: radio 的选项不能填写 sub`);
+    out.radio = true;
+  } else if (role !== undefined) return fail(errors, `${at}.meta.role 应为 radio`);
   if (meta['optionsFrom'] !== undefined) {
     const from = readOptionsFrom(meta['optionsFrom']);
     if (!from) return fail(errors, `${at}.meta.optionsFrom 应为 { setting, value, label, sub? }`);
+    if (out.radio && from.sub !== undefined) return fail(errors, `${at} 的 role: radio 的 optionsFrom 不能填写 sub`);
     out.optionsFrom = from;
   }
   return out;
