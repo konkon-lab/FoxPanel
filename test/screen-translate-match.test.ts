@@ -25,7 +25,7 @@ test('窗口：沿每行文字均匀分布，每行至多 6 个，总数至多 3
   const many = Array.from({ length: 20 }, () => lines).flat();
   assert.equal(matcher.windows(many).length, 32);
   const { width } = shot.bitmap;
-  assert.deepEqual(matcher.windows([{ text: 'x', score: 1, rtl: false, quad: [2, 2, width - 2, 2, width - 2, 14, 2, 14] }]), []);
+  assert.deepEqual(matcher.windows([{ text: 'x', rtl: false, quad: [2, 2, width - 2, 2, width - 2, 14, 2, 14] }]), []);
 });
 
 test('首次匹配得到距离倒数，细化后更接近实际值', () => {

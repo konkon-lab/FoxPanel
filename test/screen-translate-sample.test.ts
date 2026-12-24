@@ -51,7 +51,7 @@ test('保存：由两张 PNG 和 shot.json 重算出的平面与原来的相同�
   assert.deepEqual([main, other].map(x => x.bitmap.rgba[3]), [255, 255]);
   assert.equal(saved.reason, s.reason);
   assert.equal(json.includes('"text"'), false);
-  const lines: Line[] = saved.quads.map(quad => ({ quad, text: '', score: 1, rtl: false }));
+  const lines: Line[] = saved.quads.map(quad => ({ quad, text: '', rtl: false }));
   assert.deepEqual(await textPlane(main, other, lines, saved.rect, PAUSE), await textPlane(s.main, s.pair, s.lines, s.rect, PAUSE));
 });
 

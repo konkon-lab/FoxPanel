@@ -94,11 +94,10 @@ function fakeNets(over: { detDims?: readonly number[]; closeError?: string } = {
 
 const yes = (): Promise<boolean> => Promise.resolve(true);
 
-test('流程：检测出的各行按先后给出文字、四边形、置信度；舍弃置信度不足的行；模型按批运行', async () => {
+test('流程：检测出的各行按先后给出文字、四边形；舍弃置信度不足的行；模型按批运行', async () => {
   const f = fakeNets();
   const out = await readText(f.nets, sheet(8), READER, PLAIN, yes) ?? assert.fail('cancelled');
   assert.deepEqual(out.lines.map(l => l.text), ['a', 'b', 'c', 'd', 'e', 'f', 'h']);
-  assert.ok(out.lines.every(l => Math.abs(l.score - 0.9) < 1e-6));
   // 各行按宽度排序后分批识别，输出时仍按检测顺序：每行文字对应其所在横条的四边形(原图像素，向外扩展一圈)
   const rows = [0, 1, 2, 3, 4, 5, 7];
   for (const [n, l] of out.lines.entries()) assert.ok(around(l.quad, rows[n] ?? -1, 20), `${l.text}: ${l.quad.join(',')}`);
@@ -475,7 +474,7 @@ function client(closeMs?: number) {
   return { ...l, port, logs, changes: () => changes };
 }
 const never = new AbortController().signal;
-const LINE = { quad: [0, 0, 9, 0, 9, 5, 0, 5], text: 'hi', score: 0.9, rtl: false } as const;
+const LINE = { quad: [0, 0, 9, 0, 9, 5, 0, 5], text: 'hi', rtl: false } as const;
 // promise 的最终状态；识别的结果只写各行
 const outcome = (p: Promise<unknown>): Promise<string> => p.then(
   v => `ok ${JSON.stringify(v !== null && typeof v === 'object' && 'lines' in v ? v.lines : v)}`,

@@ -106,7 +106,7 @@ export function linesOn(b: Board, rows: number, columns: number, size: number, s
       const p = toPixel(shot.view, add(b.center, add(scale(b.right, x), scale(b.up, y))));
       return [(p?.x ?? 0) - shot.box.left, (p?.y ?? 0) - shot.box.top];
     }) as unknown as Line['quad'];
-    return { quad, text: 'x'.repeat(columns), score: 1, rtl: false };
+    return { quad, text: 'x'.repeat(columns), rtl: false };
   });
 }
 

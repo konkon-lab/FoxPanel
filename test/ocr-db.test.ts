@@ -42,10 +42,9 @@ test('两个分开的矩形出两个框：各自向外扩 面积 × 1.5 ÷ 周�
   assert.equal(boxes.length, 2);
   const [a, b] = boxes;
   const da = grow(79, 19);
-  assert.deepEqual(a?.quad, [Math.round(20 - da), Math.round(20 - da), Math.round(99 + da), Math.round(20 - da), Math.round(99 + da), Math.round(39 + da), Math.round(20 - da), Math.round(39 + da)]);
+  assert.deepEqual(a, [Math.round(20 - da), Math.round(20 - da), Math.round(99 + da), Math.round(20 - da), Math.round(99 + da), Math.round(39 + da), Math.round(20 - da), Math.round(39 + da)]);
   const db = grow(119, 19);
-  assert.deepEqual(b?.quad, [Math.round(30 - db), Math.round(70 - db), Math.round(149 + db), Math.round(70 - db), Math.round(149 + db), Math.round(89 + db), Math.round(30 - db), Math.round(89 + db)]);
-  assert.ok(Math.abs((a?.score ?? 0) - 0.9) < 1e-6);
+  assert.deepEqual(b, [Math.round(30 - db), Math.round(70 - db), Math.round(149 + db), Math.round(70 - db), Math.round(149 + db), Math.round(89 + db), Math.round(30 - db), Math.round(89 + db)]);
 });
 
 test('坐标按比例换回原图，夹在图内', () => {
@@ -54,8 +53,8 @@ test('坐标按比例换回原图，夹在图内', () => {
   c.rect(0, 100, 60, 119);    // 贴着左下角
   const [a, b] = boxesOf(c.map, W, H, { width: W * 2, height: H * 3 });
   const d = grow(79, 19);
-  assert.deepEqual(a?.quad.slice(0, 4), [Math.round((20 - d) * 2), Math.round((20 - d) * 3), Math.round((99 + d) * 2), Math.round((20 - d) * 3)]);
-  const [x0, , , , , y2, x3, y3] = b?.quad ?? [];
+  assert.deepEqual(a?.slice(0, 4), [Math.round((20 - d) * 2), Math.round((20 - d) * 3), Math.round((99 + d) * 2), Math.round((20 - d) * 3)]);
+  const [x0, , , , , y2, x3, y3] = b ?? [];
   assert.deepEqual([x0, x3, y2, y3], [0, 0, H * 3, H * 3]);
 });
 
@@ -63,7 +62,7 @@ test('斜 20° 的矩形出斜的四边形：四条边的长度是外扩后的�
   const c = canvas();
   c.tilted(100, 60, 100, 20, 20);
   const [box] = boxesOf(c.map, W, H, SAME);
-  const [x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0, x3 = 0, y3 = 0] = box?.quad ?? [];
+  const [x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0, x3 = 0, y3 = 0] = box ?? [];
   const top = Math.hypot(x1 - x0, y1 - y0);
   const side = Math.hypot(x3 - x0, y3 - y0);
   const d = grow(100, 20);
@@ -102,7 +101,7 @@ test('斜向相邻的像素视为同一区域；带孔的区域仅输出外轮�
   c.rect(100, 40, 101, 41);    // 只有角挨着的一小块
   const joined = boxesOf(c.map, W, H, SAME);
   assert.equal(joined.length, 1);
-  assert.ok((joined[0]?.quad[2] ?? 0) > 101 + grow(79, 19));
+  assert.ok((joined[0]?.[2] ?? 0) > 101 + grow(79, 19));
   const ring = canvas();
   ring.rect(20, 10, 119, 49);
   ring.rect(40, 20, 99, 39, 0);
@@ -141,15 +140,15 @@ test('高而窄的区域无论向哪侧倾斜，四边形的上边均为其靠�
     const c = canvas(SIDE, SIDE);
     c.tilted(100, 100, 12, 120, degrees);
     const box = boxesOf(c.map, SIDE, SIDE, source)[0] ?? assert.fail(`${degrees}°: 没有框`);
-    const [x0, y0, x1, y1, x2, y2, x3, y3] = box.quad;
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = box;
     const top = Math.hypot(x1 - x0, y1 - y0);
     const side = Math.hypot(x3 - x0, y3 - y0);
     assert.ok(side > 3 * top, `${degrees}°: 上边 ${top}，侧边 ${side}`);
     // 上边朝右，与水平方向的夹角等于倾斜角度，位于下边之上；四角按顺时针排列
-    assert.ok(x1 > x0 && Math.abs(Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI - degrees) < 3, `${degrees}°: ${box.quad.join(',')}`);
+    assert.ok(x1 > x0 && Math.abs(Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI - degrees) < 3, `${degrees}°: ${box.join(',')}`);
     assert.ok(y0 + y1 < y2 + y3 && (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1) > 0);
     // 竖长的一行逆时针旋转 90° 后提取：左端对应原图中靠上的一端
-    const strip = warp(source, box.quad) ?? assert.fail('warp');
+    const strip = warp(source, box) ?? assert.fail('warp');
     assert.ok(strip.width > 3 * strip.height);
     const green = (x: number): number => strip.rgba[(Math.floor(strip.height / 2) * strip.width + x) * 4 + 1] ?? 0;
     assert.ok(green(2) < 60 && green(strip.width - 3) > 140, `${degrees}°: ${green(2)} → ${green(strip.width - 3)}`);
@@ -161,7 +160,7 @@ test('横向区域倾斜不超过 45° 时，上边均为其长边', () => {
     const c = canvas(200, 200);
     c.tilted(100, 100, 120, 12, degrees);
     const [box] = boxesOf(c.map, 200, 200, { width: 200, height: 200 });
-    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0, , , x3 = 0, y3 = 0] = box?.quad ?? assert.fail('没有框');
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0, , , x3 = 0, y3 = 0] = box ?? assert.fail('没有框');
     assert.ok(Math.hypot(x1 - x0, y1 - y0) > 3 * Math.hypot(x3 - x0, y3 - y0));
     assert.ok(Math.abs(Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI - degrees) < 3);
   }

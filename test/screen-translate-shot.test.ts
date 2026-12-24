@@ -23,7 +23,7 @@ const DONE: GrabResult = { kind: 'done', bitmap: BITMAP, box: BOX, view: VIEW, p
 // 位图中自上而下第 row 行的一行文字(各行间距较大，不会合并)
 const line = (text: string, row: number): Line => {
   const top = 10 + row * 1.5;
-  return { text, score: 1, rtl: false, quad: [10, top, 60, top, 60, top + 1, 10, top + 1] };
+  return { text, rtl: false, quad: [10, top, 60, top, 60, top + 1, 10, top + 1] };
 };
 
 // 一次还没结果的调用
@@ -182,7 +182,7 @@ test('识别出错视为失败(ocr)；未识别到文字时直接完成，不生
 
 test('合并段落使用设置中的条件：预设条件下无法合并的两行，在自定义放宽行距后合并为一段并翻译', async () => {
   // 两行高 10、之间空 20：行距是行高的 2 倍
-  const far: Line[] = [10, 40].map((top, i) => ({ text: i ? 'world' : 'hello', score: 1, rtl: false, quad: [10, top, 60, top, 60, top + 10, 10, top + 10] }));
+  const far: Line[] = [10, 40].map((top, i) => ({ text: i ? 'world' : 'hello', rtl: false, quad: [10, top, 60, top, 60, top + 10, 10, top + 10] }));
   const originals = async (config: Record<string, unknown>): Promise<string[]> => {
     const r = rig();
     r.settings = readSettings(config, 'zh-Hans');
@@ -379,8 +379,8 @@ test('切换：识别未完成或清空后不切换；重新截图、断开或�
 
 test('显示设置：对齐方式遵循设置，自动时按原文排列；指定的文字颜色和底色应用于每个区块', async () => {
   const lines = (): Line[] => [
-    { text: 'A longer line', score: 1, rtl: false, quad: [10, 10, 70, 10, 70, 14, 10, 14] },
-    { text: 'short', score: 1, rtl: false, quad: [30, 15, 50, 15, 50, 19, 30, 19] },
+    { text: 'A longer line', rtl: false, quad: [10, 10, 70, 10, 70, 14, 10, 14] },
+    { text: 'short', rtl: false, quad: [30, 15, 50, 15, 50, 19, 30, 19] },
   ];
   const drawn = async (config: Record<string, unknown>): Promise<unknown> => {
     const r = rig();

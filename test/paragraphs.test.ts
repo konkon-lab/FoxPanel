@@ -5,7 +5,7 @@ import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
 import { customThresholds, MERGES, paragraphsOf, PRESETS, SHAPE, type Custom, type Thresholds } from '../components/screen-translate/src/paragraphs.ts';
 
 // 不带旋转的一行：左上角 (x, y)，宽 w、高 h
-const line = (text: string, x: number, y: number, w: number, h: number): Line => ({ text, score: 1, rtl: false, quad: [x, y, x + w, y, x + w, y + h, x, y + h] });
+const line = (text: string, x: number, y: number, w: number, h: number): Line => ({ text, rtl: false, quad: [x, y, x + w, y, x + w, y + h, x, y + h] });
 // 绕原点转 degrees 度
 function tilt(l: Line, degrees: number): Line {
   const a = degrees * Math.PI / 180;

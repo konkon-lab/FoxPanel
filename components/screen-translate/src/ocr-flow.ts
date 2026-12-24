@@ -43,9 +43,9 @@ export async function readText(nets: Nets, original: Bitmap, reader: Reader, enh
   const dict = nets.dict(reader.dict);
   const rec = nets.net(reader.rec);
   const found: { at: number; quad: Quad; image: Bitmap }[] = [];
-  for (const [at, box] of boxes.entries()) {
-    const image = warp(bitmap, box.quad);
-    if (image) found.push({ at, quad: box.quad, image });
+  for (const [at, quad] of boxes.entries()) {
+    const image = warp(bitmap, quad);
+    if (image) found.push({ at, quad, image });
   }
   // 宽高比相近的排在一批里，补的空白少
   const queue = [...found].sort((a, b) => recWidth(a.image) - recWidth(b.image));
@@ -60,7 +60,7 @@ export async function readText(nets: Nets, original: Bitmap, reader: Reader, enh
     }
     for (const [n, item] of batch.entries()) {
       const { text, score } = decode(out.data.subarray(n * steps * classes, (n + 1) * steps * classes), steps, classes, dict, reader.rtl);
-      if (score >= REC_MIN_SCORE && text.trim()) lines[item.at] = { quad: item.quad, text: text.trim(), score, rtl: reader.rtl };
+      if (score >= REC_MIN_SCORE && text.trim()) lines[item.at] = { quad: item.quad, text: text.trim(), rtl: reader.rtl };
     }
     if (!await alive()) return null;
   }

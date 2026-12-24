@@ -24,8 +24,7 @@ export const cornersOf = (q: Quad): [number, number][] => [[q[0], q[1]], [q[2], 
 export interface Line {
   quad: Quad;
   text: string;
-  score: number;   // 各字的置信度的平均，0–1
-  rtl: boolean;    // 这一行的文字从右往左写
+  rtl: boolean;   // 这一行的文字从右往左写
 }
 
 // 一组模型：三个文件的绝对路径，和它认的文字的写法

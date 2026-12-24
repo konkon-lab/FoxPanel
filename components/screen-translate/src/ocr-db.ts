@@ -7,13 +7,8 @@ import type { Quad } from './ocr-protocol.ts';
 export const DB_THRESH = 0.3;        // 概率大于它的像素算文字(0–1)
 export const DB_BOX_THRESH = 0.6;    // 矩形内平均概率低于此值的予以舍弃(0–1)
 export const DB_UNCLIP = 1.5;        // 外扩的距离 = 矩形面积 × 它 ÷ 矩形周长
-export const DB_MIN_SIDE = 3;        // 外扩前矩形短边小于此值的予以舍弃(概率图像素)；外扩后小于此值加 2 的予以舍弃
+export const DB_MIN_SIDE = 3;        // 外扩前矩形短边小于此值的予以舍弃(概率图像素)
 export const DB_MAX_BOXES = 1000;    // 单张图输出框数的上限
-
-export interface Box {
-  quad: Quad;      // 原图的像素
-  score: number;   // 矩形里的平均概率
-}
 
 interface Point { x: number; y: number }
 
@@ -142,22 +137,19 @@ function* blobs(map: Float32Array, width: number, height: number): Generator<Poi
 }
 
 // map 是 width × height 的概率图(按行排)，source 是原图的宽高(像素)；返回的四边形是原图的像素，夹在图内
-export function boxesOf(map: Float32Array, width: number, height: number, source: { width: number; height: number }): Box[] {
+export function boxesOf(map: Float32Array, width: number, height: number, source: { width: number; height: number }): Quad[] {
   if (map.length !== width * height) throw new Error(`${map.length} values are not a ${width} × ${height} map`);
-  const boxes: Box[] = [];
+  const boxes: Quad[] = [];
   const sx = (x: number): number => Math.min(Math.max(Math.round(x * source.width / width), 0), source.width);
   const sy = (y: number): number => Math.min(Math.max(Math.round(y * source.height / height), 0), source.height);
   for (const edge of blobs(map, width, height)) {
     if (boxes.length >= DB_MAX_BOXES) break;
     const rect = minRect(edge);
     if (Math.min(rect.w, rect.h) < DB_MIN_SIDE) continue;
-    const score = scoreOf(map, width, height, rect);
-    if (score < DB_BOX_THRESH) continue;
+    if (scoreOf(map, width, height, rect) < DB_BOX_THRESH) continue;
     const grow = rect.w * rect.h * DB_UNCLIP / (2 * (rect.w + rect.h));
-    const grown = { ...rect, w: rect.w + 2 * grow, h: rect.h + 2 * grow };
-    if (Math.min(grown.w, grown.h) < DB_MIN_SIDE + 2) continue;
-    const [p0, p1, p2, p3] = cornersOf(grown);
-    boxes.push({ quad: [sx(p0.x), sy(p0.y), sx(p1.x), sy(p1.y), sx(p2.x), sy(p2.y), sx(p3.x), sy(p3.y)], score });
+    const [p0, p1, p2, p3] = cornersOf({ ...rect, w: rect.w + 2 * grow, h: rect.h + 2 * grow });
+    boxes.push([sx(p0.x), sy(p0.y), sx(p1.x), sy(p1.y), sx(p2.x), sy(p2.y), sx(p3.x), sy(p3.y)]);
   }
   return boxes;
 }

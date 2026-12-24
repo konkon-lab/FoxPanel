@@ -130,7 +130,7 @@ test('字号：取放得下的最大整数，问的次数是对数级的；都�
 // ---------- 译文页上的块 ----------
 
 const quadOf = (left: number, top: number, right: number, bottom: number): Quad => [left, top, right, top, right, bottom, left, bottom];
-const lineOf = (text: string, left: number, top: number, right: number, bottom: number): Line => ({ text, score: 1, rtl: false, quad: quadOf(left, top, right, bottom) });
+const lineOf = (text: string, left: number, top: number, right: number, bottom: number): Line => ({ text, rtl: false, quad: quadOf(left, top, right, bottom) });
 
 test('块的位置：位图里的框经眼睛的图像换到取景矩形上，落在译文页对应的位置；行高按同样的比例', () => {
   const rect = defaultRect();

@@ -338,7 +338,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
 
 const line = (text: string, row: number): Line => {
   const top = 12 + row * 3;
-  return { text, score: 1, rtl: false, quad: [12, top, 70, top, 70, top + 2, 12, top + 2] };
+  return { text, rtl: false, quad: [12, top, 70, top, 70, top + 2, 12, top + 2] };
 };
 
 test('加载：取用 VR 运行时(站立空间的姿态、眼睛图像)，第一帧后算连上；发布一份状态', async t => {
