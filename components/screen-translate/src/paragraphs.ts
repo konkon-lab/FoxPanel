@@ -5,6 +5,7 @@
 // 采用可与其相连且排向可判定的行中距离最近者的排向，不存在时按横排。横排和竖排的行不在同一段里。
 // 从右往左写的文字(Line.rtl)：横排的沿是从右到左，同一行里的几段、并排的几段也自右而左排。
 
+import { median } from './median.ts';
 import { cornersOf, type Line, type Quad } from './ocr-protocol.ts';
 
 // 设置 merge 能选的值：none 不并，narrow / standard / wide 是预设的三档，custom 的条件由设置给
@@ -58,10 +59,14 @@ export function customThresholds(custom: Custom): Thresholds {
   };
 }
 
+// 一段文字；长度均为输入图的像素
 export interface Paragraph {
-  quad: Quad;                 // 各行四个角的外接矩形(不带旋转)，输入图的像素
+  quad: Quad;                           // 各行四个角的外接矩形(不带旋转)
   text: string;
-  lines: readonly number[];   // 这一段的各行在传入的数组里的下标，按阅读的先后
+  vertical: boolean;                    // 竖排
+  rtl: boolean;                         // 从右往左书写
+  lineHeight: number;                   // 各行行高的中位数
+  rows: readonly (readonly Line[])[];   // 这一段的各行，按阅读的先后；位于同一行(竖排时为同一列)的几个框为一组
 }
 
 // 一行按一种排向看的位置：沿、跨两个方向的单位向量，行高
@@ -76,6 +81,12 @@ interface Way {
   flat: Placed;
   upright: Placed;
   vertical: boolean | null;   // 竖排、横排；只有一个字时是 null
+}
+
+// 一段里的一行
+interface Member {
+  line: Line;
+  way: Way;
 }
 
 function wayOf(line: Line, verticalRatio: number): Way {
@@ -163,19 +174,16 @@ function append(text: string, next: string): string {
   return TIGHT.test(before) && TIGHT.test(after) ? text + next : `${text} ${next}`;
 }
 
-// 一段里的各行按阅读的先后排：按这一段的排向和其中第一行的方向，跨方向上分成几行(与该行首项重叠充分者归入同一行，规则和 gapOf 的一样)，行里按沿方向排；
+// 一段里的各行按阅读的先后分组：按这一段的排向和其中第一行的方向，跨方向上分成几行(与该行首项重叠充分者归入同一行，规则和 gapOf 的一样)，行里按沿方向排；
 // 首行为从右往左书写的横排时，行内逆序排列
-function ordered(members: readonly number[], lines: readonly Line[], ways: readonly Way[], vertical: boolean, sameRow: number): number[] {
-  const first = ways[members[0] ?? 0];
-  if (!first) return [...members];
-  const frame = placed(first, vertical);
-  const at = members.flatMap(i => {
-    const line = lines[i];
-    const way = ways[i];
-    if (!line || !way) return [];
-    const along = span(line.quad, frame.ax, frame.ay);
-    const across = span(line.quad, frame.cx, frame.cy);
-    return { i, along: (along[0] + along[1]) / 2, across, size: placed(way, vertical).size };
+function rowsOf(members: readonly Member[], vertical: boolean, sameRow: number): Member[][] {
+  const [first] = members;
+  if (!first) return [];
+  const frame = placed(first.way, vertical);
+  const at = members.map(member => {
+    const along = span(member.line.quad, frame.ax, frame.ay);
+    const across = span(member.line.quad, frame.cx, frame.cy);
+    return { member, along: (along[0] + along[1]) / 2, across, size: placed(member.way, vertical).size };
   }).sort((a, b) => a.across[0] + a.across[1] - b.across[0] - b.across[1]);
   const rows: (typeof at)[] = [];
   for (const item of at) {
@@ -184,8 +192,8 @@ function ordered(members: readonly number[], lines: readonly Line[], ways: reado
     if (row && head && inRow(shared(head.across, item.across), Math.min(head.size, item.size), sameRow)) row.push(item);
     else rows.push([item]);
   }
-  const turn = !vertical && lines[members[0] ?? 0]?.rtl ? -1 : 1;
-  return rows.flatMap(row => row.sort((a, b) => turn * (a.along - b.along)).map(item => item.i));
+  const turn = !vertical && first.line.rtl ? -1 : 1;
+  return rows.map(row => row.sort((a, b) => turn * (a.along - b.along)).map(item => item.member));
 }
 
 // 各行四个角的外接矩形
@@ -221,27 +229,38 @@ export function paragraphsOf(lines: readonly Line[], rule: Thresholds | null): P
       }
     }
   }
-  const groups = new Map<number, number[]>();
-  for (const i of lines.keys()) {
+  const groups = new Map<number, Member[]>();
+  for (const [i, line] of lines.entries()) {
+    const way = ways[i];
+    if (!way) continue;
     const root = find(i);
-    groups.set(root, [...groups.get(root) ?? [], i]);
+    groups.set(root, [...groups.get(root) ?? [], { line, way }]);
   }
-  const paragraphs = [...groups.values()].map(members => {
-    const vertical = sharedWay(members.flatMap(i => ways[i] ?? []));
-    const order = ordered(members, lines, ways, vertical, sameRow);
-    const own = order.flatMap(i => lines[i] ?? []);
-    const head = ways[order[0] ?? 0];
-    return { quad: bounds(own.map(line => line.quad)), text: own.reduce((text, line) => append(text, line.text), ''), lines: order, size: head ? placed(head, vertical).size : 0, rtl: own[0]?.rtl ?? false };
-  }).sort((a, b) => a.quad[1] - b.quad[1]);
-  const rows: (typeof paragraphs)[] = [];
-  for (const p of paragraphs) {
-    const row = rows.at(-1);
+  // 各段和它头一行的行高(几段是否并排以它判断)
+  const found = [...groups.values()].map(members => {
+    const vertical = sharedWay(members.map(m => m.way));
+    const rows = rowsOf(members, vertical, sameRow);
+    const inOrder = rows.flat();
+    const sizes = inOrder.map(m => placed(m.way, vertical).size);
+    const paragraph: Paragraph = {
+      quad: bounds(inOrder.map(m => m.line.quad)),
+      text: inOrder.reduce((text, m) => append(text, m.line.text), ''),
+      vertical,
+      rtl: inOrder[0]?.line.rtl ?? false,
+      lineHeight: median(sizes),
+      rows: rows.map(row => row.map(m => m.line)),
+    };
+    return { paragraph, size: sizes[0] ?? 0 };
+  }).sort((a, b) => a.paragraph.quad[1] - b.paragraph.quad[1]);
+  const abreast: (typeof found)[] = [];
+  for (const item of found) {
+    const row = abreast.at(-1);
     const head = row?.[0];
-    if (row && head && p.quad[1] - head.quad[1] <= (1 - sameRow) * Math.min(head.size, p.size)) row.push(p);
-    else rows.push([p]);
+    if (row && head && item.paragraph.quad[1] - head.paragraph.quad[1] <= (1 - sameRow) * Math.min(head.size, item.size)) row.push(item);
+    else abreast.push([item]);
   }
-  return rows.flatMap(row => {
-    const turn = row[0]?.rtl ? -1 : 1;
-    return row.sort((a, b) => turn * (a.quad[0] - b.quad[0])).map(({ quad, text, lines: order }) => ({ quad, text, lines: order }));
+  return abreast.flatMap(row => {
+    const turn = row[0]?.paragraph.rtl ? -1 : 1;
+    return row.map(item => item.paragraph).sort((a, b) => turn * (a.quad[0] - b.quad[0]));
   });
 }

@@ -271,8 +271,8 @@ export class Shot {
       const [left, top, , , right, bottom] = p.quad;
       return {
         text: p.text.trim(),
-        spot: spotOf(p, lines, grabbed.box, grabbed.view, rect),
-        align: display.align === 'auto' ? sideOf(p, lines) : display.align,
+        spot: spotOf(p, grabbed.box, grabbed.view, rect),
+        align: display.align === 'auto' ? sideOf(p) : display.align,
         ...palette(grabbed.bitmap, { left, top, right, bottom }, display),
       };
     });

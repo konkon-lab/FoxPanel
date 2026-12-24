@@ -4,8 +4,7 @@
 import type { XrBox as Box } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 import { sheetPoint, sheetSize, toRect, type EyeView, type Rect } from './frame.ts';
-import { median } from './median.ts';
-import { cornersOf, type Line, type Quad } from './ocr-protocol.ts';
+import { cornersOf } from './ocr-protocol.ts';
 import type { Paragraph } from './paragraphs.ts';
 
 // 一段在译文页里占的位置(CSS 像素，从左上角起)；line 是原文一行的高(CSS 像素)，译文的字号不超过它
@@ -38,15 +37,10 @@ export interface Sheet {
   blocks: Block[];
 }
 
-// 一行的高度(像素)：四边形相邻两边中较短的一边(竖排时为行宽)
-function lineHeight(q: Quad): number {
-  return Math.min(Math.hypot(q[2] - q[0], q[3] - q[1]), Math.hypot(q[6] - q[0], q[7] - q[1]));
-}
-
-// 一段在译文页里占的位置。paragraph 和 lines 的像素是裁剪出的位图里的，box 是这张位图在眼睛图像里的区域，
+// 一段在译文页里占的位置。paragraph 的像素是裁剪出的位图里的，box 是这张位图在眼睛图像里的区域，
 // view 是取图时该眼的姿态和视锥，rect 是译文页覆盖的矩形(取景矩形，或文字所在平面上容纳各行文字的矩形)。四个角各自换到页面上再取外接矩形并限制在页面范围内；
 // 任一角无法换算(视线与矩形所在平面不相交)或裁剪后不足一个像素时为 null
-export function spotOf(paragraph: Paragraph, lines: readonly Line[], box: Box, view: EyeView, rect: Rect): Spot | null {
+export function spotOf(paragraph: Paragraph, box: Box, view: EyeView, rect: Rect): Spot | null {
   const page = sheetSize(rect);
   const xs: number[] = [];
   const ys: number[] = [];
@@ -65,34 +59,24 @@ export function spotOf(paragraph: Paragraph, lines: readonly Line[], box: Box, v
   const y = Math.max(0, top);
   const width = Math.min(page.width, Math.max(...xs)) - x;
   const height = Math.min(page.height, bottom) - y;
-  if (width < 1 || height < 1) return null;
-  const heights = paragraph.lines.flatMap(i => { const line = lines[i]; return line ? [lineHeight(line.quad)] : []; });
-  return { x, y, width, height, line: heights.length ? median(heights) * perPixel : height };
+  return width < 1 || height < 1 ? null : { x, y, width, height, line: paragraph.lineHeight * perPixel };
 }
 
 const SIDE_SLACK = 0.5;   // 各行左边(中线、右边)之差不超过行高的此倍数时视为对齐
 
 // 判断原文段落的对齐方式：依次检查各行左边、中线、右边，取首个对齐的一侧(从右往左书写的文字依次检查右边、中线、左边)。
 // 仅有一行、为竖排或均未对齐时无法判断，取书写起始边
-export function sideOf(paragraph: Paragraph, lines: readonly Line[]): Side {
-  const own = paragraph.lines.flatMap(i => { const line = lines[i]; return line ? [line] : []; });
-  const rtl = own.some(l => l.rtl);
+export function sideOf({ vertical, rtl, lineHeight, rows }: Paragraph): Side {
   const start = rtl ? 'right' : 'left';
-  // 将同一行中的多个框合并为一个范围：框的中心位于前一框的上下边之间时视为同一行
-  const rows: { top: number; bottom: number; left: number; right: number }[] = [];
-  const boxes = own.map(({ quad: q }) => ({
-    left: Math.min(q[0], q[6]), right: Math.max(q[2], q[4]), top: Math.min(q[1], q[3]), bottom: Math.max(q[5], q[7]),
-  })).sort((a, b) => a.top + a.bottom - b.top - b.bottom);
-  for (const box of boxes) {
-    const row = rows.at(-1);
-    const middle = (box.top + box.bottom) / 2;
-    if (!row || middle > row.bottom) rows.push(box);
-    else Object.assign(row, { left: Math.min(row.left, box.left), right: Math.max(row.right, box.right) });
-  }
-  if (rows.length < 2) return start;
-  const slack = SIDE_SLACK * median(own.map(l => lineHeight(l.quad)));
+  if (vertical || rows.length < 2) return start;
+  // 各行(含同一行中的多个框)左右两边的位置
+  const extents = rows.map(row => ({
+    left: Math.min(...row.flatMap(({ quad: q }) => [q[0], q[6]])),
+    right: Math.max(...row.flatMap(({ quad: q }) => [q[2], q[4]])),
+  }));
+  const slack = SIDE_SLACK * lineHeight;
   const even = (at: (row: { left: number; right: number }) => number): boolean => {
-    const edges = rows.map(at);
+    const edges = extents.map(at);
     return Math.max(...edges) - Math.min(...edges) <= slack;
   };
   const aligned: Readonly<Record<Side, boolean>> = { left: even(r => r.left), center: even(r => (r.left + r.right) / 2), right: even(r => r.right) };

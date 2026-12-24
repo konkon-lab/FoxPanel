@@ -143,12 +143,12 @@ test('块的位置：位图里的框经眼睛的图像换到取景矩形上，�
   const lines = [lineOf('上半行', inside.left, inside.top, inside.left + inside.width, inside.top + 10), lineOf('第二行', inside.left, inside.top + 10, inside.left + inside.width / 2, inside.top + 20)];
   const [whole] = paragraphsOf([lineOf('整块', inside.left, inside.top, inside.left + inside.width, inside.top + inside.height)], null);
   assert.ok(whole);
-  const spot = spotOf(whole, [lineOf('整块', inside.left, inside.top, inside.left + inside.width, inside.top + inside.height)], box, VIEW, rect);
+  const spot = spotOf(whole, box, VIEW, rect);
   assert.ok(spot);
   for (const [got, want] of [[spot.x, 0], [spot.y, 0], [spot.width, page.width], [spot.height, 853.33], [spot.line, 853.33]] as const) assert.ok(Math.abs(got - want) < 0.5, `${got} ≠ ${want}`);
   const [, second] = paragraphsOf(lines, null);
   assert.ok(second);
-  const part = spotOf(second, lines, box, VIEW, rect);
+  const part = spotOf(second, box, VIEW, rect);
   assert.ok(part);
   // 位图的一个像素在页面上是 1280 / 75 个像素
   const k = 1280 / 75;
@@ -162,7 +162,7 @@ test('块的位置：伸出取景矩形的夹进页面，整个在页面外的�
   const spotFor = (line: Line) => {
     const [p] = paragraphsOf([line], null);
     assert.ok(p);
-    return spotOf(p, [line], box, VIEW, rect);
+    return spotOf(p, box, VIEW, rect);
   };
   const edge = spotFor(lineOf('边上', 0, 20, 30, 30));
   assert.ok(edge);
@@ -171,14 +171,16 @@ test('块的位置：伸出取景矩形的夹进页面，整个在页面外的�
   assert.equal(spotFor(lineOf('外面', 0, 0, 5, 5)), null);
 });
 
+// 这些行并成的一段靠哪边排
+function sideOfLines(lines: readonly Line[], rule = PRESETS.standard): string {
+  const [p, ...rest] = paragraphsOf(lines, rule);
+  assert.ok(p && rest.length === 0);
+  return sideOf(p);
+}
+
 test('对齐：判断各行左侧、中线、右侧何者对齐，优先判断左侧；仅一行或均不对齐时左对齐', () => {
   // 各排的左右两边(像素)，一排高 10
-  const side = (...rows: [number, number][]): string => {
-    const lines = rows.map(([left, right], i) => lineOf(`第${i}排文字`, left, i * 12, right, i * 12 + 10));
-    const [p, ...rest] = paragraphsOf(lines, PRESETS.standard);
-    assert.ok(p && rest.length === 0);
-    return sideOf(p, lines);
-  };
+  const side = (...rows: [number, number][]): string => sideOfLines(rows.map(([left, right], i) => lineOf(`第${i}排文字`, left, i * 12, right, i * 12 + 10)));
   assert.equal(side([0, 100]), 'left');
   assert.equal(side([0, 100], [3, 60], [0, 80]), 'left');
   assert.equal(side([0, 100], [20, 80], [10, 91]), 'center');
@@ -190,16 +192,22 @@ test('对齐：判断各行左侧、中线、右侧何者对齐，优先判断�
 
 test('对齐：同一排里的几个框合起来算一排；从右往左写的先看右边，只有一排时靠右', () => {
   const split = [lineOf('左半', 0, 0, 45, 10), lineOf('右半', 50, 0, 100, 10), lineOf('下一排', 20, 12, 80, 22)];
-  const [p] = paragraphsOf(split, PRESETS.standard);
-  assert.ok(p);
-  assert.deepEqual([p.lines.length, sideOf(p, split)], [3, 'center']);
-  const rtl = (...rows: [number, number][]): string => {
-    const lines = rows.map(([left, right], i): Line => ({ ...lineOf('مرحبا بك', left, i * 12, right, i * 12 + 10), rtl: true }));
-    const [whole] = paragraphsOf(lines, PRESETS.standard);
-    assert.ok(whole);
-    return sideOf(whole, lines);
-  };
+  assert.equal(sideOfLines(split), 'center');
+  const rtl = (...rows: [number, number][]): string => sideOfLines(rows.map(([left, right], i): Line => ({ ...lineOf('مرحبا بك', left, i * 12, right, i * 12 + 10), rtl: true })));
   assert.deepEqual([rtl([0, 100]), rtl([0, 100], [0, 100]), rtl([0, 100], [0, 60])], ['right', 'right', 'left']);
+});
+
+test('对齐：竖排靠书写的起始边，不看各列的长短', () => {
+  // 三列宽 20、间隔 24，长度依次为各值
+  const columns = (...heights: number[]): string => sideOfLines(heights.map((height, i) => lineOf(`第${i}列`, i * 24, 0, i * 24 + 20, height)));
+  assert.deepEqual([columns(200, 40, 200), columns(200, 200, 200), columns(200, 200, 40), columns(200, 200)], ['left', 'left', 'left', 'left']);
+});
+
+test('对齐：几个框是否在同一排里和并成段落时的判断相同', () => {
+  // 上面两个框上下错开 14，重叠 6(0.3 行高)；下面一排和它们合起来的中线对齐
+  const lines = [lineOf('左半', 0, 0, 50, 20), lineOf('右半', 60, 14, 110, 34), lineOf('下一排文字', 20, 40, 90, 60)];
+  const rule = (sameRow: number) => customThresholds({ lineGap: 0.7, sameRow, tiltDegrees: 15, verticalRatio: 1.5 });
+  assert.equal(sideOfLines(lines, rule(0.2)), 'center');
 });
 
 test('底色的不透明度写成颜色的最后两位', () => {
