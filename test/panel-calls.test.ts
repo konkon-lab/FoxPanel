@@ -3,15 +3,16 @@ import assert from 'node:assert/strict';
 import type { Caller, PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, parseCall, readPatch, serveCalls, type LayoutCommand, type PanelsCommand } from '../components/_shared/panels/calls.ts';
 import {
-  DEFAULT_SETTINGS, emptyLayout, lockAll, place, reset, setOpen, setPanel, shownSet, summon, summonAll, toggleAll, withCatalog, type Layout, type Pose,
+  emptyLayout, lockAll, place, reset, setOpen, setPanel, shownSet, summon, summonAll, toggleAll, withCatalog, type Layout, type Pose,
 } from '../components/_shared/panels/layout.ts';
+import { displaySettings } from './display-settings.ts';
 
 const panel = (id: string, patch: Partial<PanelInfo> = {}): PanelInfo => ({
   id, name: id, width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
   anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [], ...patch,
 });
 const LIST = [panel('a.kb', { meters: 0.8, minMeters: 0.4, maxMeters: 1.6 }), panel('a.clock')];
-const SET = DEFAULT_SETTINGS;
+const SET = displaySettings();
 const POSE: Pose = [1, 0, 0, 0.1, 0, 1, 0, 1.3, 0, 0, 1, -0.6];
 const WHO: Caller = { component: 'a.list', where: 'panel' };
 

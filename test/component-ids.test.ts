@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readSettings } from '../components/_shared/panels/layout.ts';
-import { defaultConfig, isProviderOf, parseManifest } from '../src/shared/manifest.ts';
+import { sharedSettings } from '../components/_shared/panels/layout.ts';
+import { isProviderOf } from '../src/shared/manifest.ts';
 import { bundleEntry, componentCodes } from './component-bundles.ts';
+import { configOf } from './component-config.ts';
 
 // 用仓库里的文件查：组件的源码和清单里只出现自己的 id，核心的源码、SDK 和几个组件共用的代码里一个组件 id 都没有；
 // 例外逐条列在 ALLOWED 里。
@@ -96,9 +97,7 @@ test('组件不自己加载 OpenVR：源码和清单里没有 openvr_api；预�
 test('预装的 SteamVR 组件和开发用的显示方的设置默认值：1 号快捷位指向键盘面板，2 号是空位', () => {
   const keyboard = idOf(path.join(ROOT, 'components', 'shell-classic'));
   assert.equal(typeof keyboard, 'string');
-  for (const dir of [path.join(ROOT, 'components', 'steamvr'), path.join(ROOT, 'dev', 'display-desktop')]) {
-    const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-    if (!r.ok) assert.fail(r.errors.join('；'));
-    assert.deepEqual(readSettings(defaultConfig(r.manifest.settings)).quick, [keyboard, null], dir);
+  for (const folder of ['components/steamvr', 'dev/display-desktop']) {
+    assert.deepEqual(sharedSettings(configOf(folder)).quick, [keyboard, null], folder);
   }
 });

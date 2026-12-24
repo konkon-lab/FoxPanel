@@ -6,11 +6,9 @@
 // 显示方把布局、面板目录和设置合成远程服务 panels 的状态(PanelsState)发布出去，将 storedOf 返回的数据保存到组件数据。
 
 import type { ControllerKind, DisplayOptions, PanelAnchor, PanelInfo, PanelPatch, PanelsState, PanelView, Text } from '@konkon-lab/foxpanel-sdk';
+import { numberSetting, textSetting } from '../settings.ts';
 import { isObject } from '../util.ts';
 
-export const DISPLAY_LIMIT = 8;        // 同时显示的面板数上限的默认值(块)
-export const DISPLAY_LIMIT_MIN = 4;    // 上限能调到的最小值(块)
-export const DISPLAY_LIMIT_MAX = 12;   // 上限能调到的最大值(块)
 const METERS_GRAIN = 1000;             // 宽度取整到毫米：一米分成这么多格
 export const PAGE_LINGER_MS = 60_000;  // 面板未显示超过此时长(毫秒)且清单未声明 keep 时，显示方关闭其页面
 export const HAND_METERS = 0.3;        // 面板变成附着在手上时，宽度超过此值(米)的缩小至此值(不小于清单的最小宽度)
@@ -22,10 +20,6 @@ export const isAnchor = (v: unknown): v is PanelAnchor => (ANCHORS as readonly u
 
 // 附着在手上
 export const isHand = (anchor: PanelAnchor): anchor is 'left' | 'right' => anchor === 'left' || anchor === 'right';
-
-// 抓取延迟能选的值(秒)、恢复时的摆放能选的值
-const GRAB_DELAYS = [0, 0.15, 0.4] as const;
-const RECENTERS = ['never', 'away', 'always'] as const;
 
 // 面板 id 的格式(和组件 id 一样)
 const PANEL_ID = /^[a-z0-9-]+\.[a-z0-9-]+$/;
@@ -43,42 +37,13 @@ export interface DisplaySettings {
   quick: readonly [string | null, string | null];   // 1 号、2 号快捷位指向的面板 id；null = 空位
 }
 
-// 显示方的选项的默认值
-export const DEFAULT_OPTIONS: DisplayOptions = { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' };
-
-// 没写设置时的值：两个快捷位都是空位(显示方的快捷位默认指向哪块面板写在它的清单里)
-export const DEFAULT_SETTINGS: DisplaySettings = { options: DEFAULT_OPTIONS, limit: DISPLAY_LIMIT, quick: [null, null] };
-
-// 同时显示的上限：取整并夹在能调的范围里；不是有限数时为 undefined
-function readLimit(raw: unknown): number | undefined {
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
-  return Math.min(DISPLAY_LIMIT_MAX, Math.max(DISPLAY_LIMIT_MIN, Math.round(raw)));
-}
-
-// 一个快捷位的设置：合格的面板 id；别的值(空串、不合格的 id、不是字符串)是空位
-const readQuick = (raw: unknown): string | null => (isPanelId(raw) ? raw : null);
-
-// 显示方组件的设置(ctx.config) → DisplaySettings，无效项使用默认值；识别以下键：
-// blockInput、stretch、snap(布尔)，grabDelay(0 / 0.15 / 0.4，数字或写成字符串)，recenter(never / away / always)，
-// limit(数字)，quick1、quick2(面板 id，别的值 = 空位)
-export function readSettings(raw: unknown): DisplaySettings {
-  const config = isObject(raw) ? raw : {};
-  const flag = (key: 'blockInput' | 'stretch' | 'snap'): boolean => {
-    const v = config[key];
-    return typeof v === 'boolean' ? v : DEFAULT_OPTIONS[key];
+// 各显示方的清单都有的设置(ctx.config)：limit(取整)，quick1、quick2(任意文字，不是合格的面板 id 时为空位)；类型不符时抛出
+export function sharedSettings(config: Readonly<Record<string, unknown>>): Pick<DisplaySettings, 'limit' | 'quick'> {
+  const quick = (key: 'quick1' | 'quick2'): string | null => {
+    const id = textSetting(config, key);
+    return isPanelId(id) ? id : null;
   };
-  const delay = config['grabDelay'];
-  return {
-    options: {
-      blockInput: flag('blockInput'),
-      grabDelay: GRAB_DELAYS.find(v => v === delay || String(v) === delay) ?? DEFAULT_OPTIONS.grabDelay,
-      stretch: flag('stretch'),
-      snap: flag('snap'),
-      recenter: RECENTERS.find(v => v === config['recenter']) ?? DEFAULT_OPTIONS.recenter,
-    },
-    limit: readLimit(config['limit']) ?? DISPLAY_LIMIT,
-    quick: [readQuick(config['quick1']), readQuick(config['quick2'])],
-  };
+  return { limit: Math.round(numberSetting(config, 'limit')), quick: [quick('quick1'), quick('quick2')] };
 }
 
 // ---------- 布局 ----------

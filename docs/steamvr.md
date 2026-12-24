@@ -9,7 +9,7 @@
 | SteamVR 组件 | `components/steamvr/` | 清单 `provides: { "panels": {} }`，`process: own`(独占一个组件进程，见 [组件进程](component-process.md))。面板表、交互、指针、手柄输入、布局、状态栏都在这里；不调 OpenVR 和 D3D，不碰面板的帧 |
 | VR 运行时 | `src/xr/`(主进程的一个工作线程) | 和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成和贴图、手柄动作、应用登记；组件经 `ctx.xr` 用它(见 [SDK](sdk.md#vr-运行时ctxxr)、[组件进程](component-process.md#vr-运行时)) |
 | 面板页面 | `src/main/panels.ts` | 核心在 Electron 主进程里离屏渲染面板页面；组件把一块面板当作悬浮层的来源时，核心把它的帧直接交给运行时(接口见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)) |
-| 面板布局 | `components/_shared/panels/layout.ts`、`calls.ts` | 各显示方共用：布局的状态机(每块面板打开没有、常显、锁、宽度、附着在哪、抬手才显示、位置，总开关收起的那一组，同时显示的上限，出错停用)，显示方设置的收窄，合成远程服务 `panels` 的状态；`calls.ts` 把远程调用的参数收窄成命令，布局命令(`LayoutCommand`)作用到布局上，打开绑定界面(`bindings`)由各显示方处理。全是纯函数 |
+| 面板布局 | `components/_shared/panels/layout.ts`、`calls.ts` | 各显示方共用：布局的状态机(每块面板打开没有、常显、锁、宽度、附着在哪、抬手才显示、位置，总开关收起的那一组，同时显示的上限，出错停用)，各显示方都有的设置(上限、两个快捷位)的收窄(`sharedSettings`)，合成远程服务 `panels` 的状态；`calls.ts` 把远程调用的参数收窄成命令，布局命令(`LayoutCommand`)作用到布局上，打开绑定界面(`bindings`)由各显示方处理。全是纯函数 |
 | 动作和默认绑定 | `components/steamvr/vr/` | 动作清单和四种手柄(Index、Touch、PICO、Vive)的默认绑定(OpenVR 的格式)，运行时读取后和别的组件的合在一起(见「动作和绑定」) |
 | 指针圆点的图像 | `components/steamvr/pointer.png` | 组件读它、解码后上传给运行时 |
 
@@ -17,7 +17,8 @@
 
 | 文件 | 内容 |
 |---|---|
-| `src/main.ts` | 入口(`mount`)：读指针圆点的图像(`readPointer`)，读回布局，组装下列各部分，上报状态栏；远程服务 `panels` 的登记生效着才让会话取用运行时，转为待命时放掉并关闭全部面板；组件设置里只有这个组件读的几项的收窄(`readFollow`、`readHit`、`readEveryFrame`、`readAttach`) |
+| `src/main.ts` | 入口(`mount`)：读指针圆点的图像(`readPointer`)，读回布局，组装下列各部分，上报状态栏；远程服务 `panels` 的登记生效着才让会话取用运行时，转为待命时放掉并关闭全部面板 |
+| `src/settings.ts` | 组件设置的收窄(`readSettings`)，加载时读一次；值不合格时抛出，组件加载失败 |
 | `src/control.ts` | `Control`：布局的持有者和远程服务 `panels` 的实现。命令作用到布局上，发布状态(连着时一帧合成一次)，布局变了以后隔 500 毫秒存进组件数据；记录应显示但当前未显示的面板(`conceal`)；登记生效没有从这里看(`active`、`watch`) |
 | `src/session.ts` | `Session`：一次取用。取用和放掉运行时，跟着运行时的快照连上、断开，两只手的指尖和圆点，每帧做的事；头显和两只手柄这一帧的姿态交给面板表。动作的完整路径(`ACTIONS`、`PAD_KEYS`)也在这里 |
 | `src/xr.ts` | 和运行时之间的一层：`Vr` 包着把手(`XrHandle`)，读这一帧的姿态、手柄、按键，组件这边的悬浮层表(`Layers`)和动作集在帧末变了才写给运行时；图像、振动、绑定界面、SteamVR 的求交(问一次、用最近回来的结果) |
@@ -335,7 +336,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `textureSubmit` | `always` | 画面交给 SteamVR 的方式：`always` 每个显示帧都交 / `changed` 画面变了才交(悬浮层的 `everyFrame`) |
 | `attach` | `native` | 附着的面板怎么跟着设备：`native` 由运行时贴在设备上 / `js` 每帧自己算位置 |
 
-`followSpace`、`padPanel` 和四项排查用的(`hitTest`、`hitCheck`、`textureSubmit`、`attach`)只有这个组件读，`followSpace` 只有写了 `false` 才算关；其余八项由共用的 `readSettings` 收窄(无效值使用默认值；快捷位不是合格的面板 id 时是空位)，也出现在远程服务 `panels` 的状态里(`options`、`limit`、每块面板的 `quick`)。
+`limit` 和两个快捷位由各显示方共用的 `sharedSettings` 收窄(快捷位的文字不是合格的面板 id 时为空位)，其余由 `src/settings.ts` 的 `readSettings` 收窄；默认值和范围只写在清单里，值不合格时组件加载失败，原因显示在组件页并记进运行日志。`blockInput`、`grabDelay`、`stretch`、`snap`、`recenter`、`limit` 和两个快捷位也出现在远程服务 `panels` 的状态里(`options`、`limit`、每块面板的 `quick`)，别的设置只有这个组件读。
 
 ## 远程服务 panels
 

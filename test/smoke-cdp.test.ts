@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, type LayoutCommand } from '../components/_shared/panels/calls.ts';
-import { emptyLayout, readSettings, shownSet, withCatalog } from '../components/_shared/panels/layout.ts';
+import { emptyLayout, sharedSettings, shownSet, withCatalog } from '../components/_shared/panels/layout.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, ray, rayQuad } from '../components/steamvr/src/geometry.ts';
 import { axis, mul, position, type Mat34 } from '../components/_shared/mat.ts';
 import { aimPose, encodePng, parseScript, simEyeColor } from '../src/xr/sim.ts';
@@ -18,6 +18,8 @@ import {
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 import { sortByOrder } from '../src/main/components/settings.ts';
 import type { LogEntry } from '../src/shared/public/base.ts';
+import { configOf } from './component-config.ts';
+import { displaySettings } from './display-settings.ts';
 
 // 一条连接和它发出去的消息(已解析)
 function wire(timeoutMs?: number): { cdp: Cdp; sent: { id: number; method: string; params: unknown }[] } {
@@ -355,7 +357,7 @@ test('检查用的面板组件：三块均为合格的面板清单，仅一块�
 });
 
 test('窗口方式中收起按钮和总开关各步骤的预期结果：显示方上限为 4、1 号快捷位为键盘；时钟经收起按钮收起、键盘关闭后，总开关恢复两者，原先关闭的第五块随之打开但排在上限之后不显示；再执行五块整组收起，恢复后显示前四块', () => {
-  const settings = readSettings(displayConfig());
+  const settings = { ...displaySettings(), ...sharedSettings(configOf('dev/display-desktop', displayConfig())) };
   assert.deepEqual([settings.limit, settings.quick], [4, ['yanuo.shell-classic', null]]);
   // 面板目录的顺序：键盘、检查面板、时钟、两块填充面板
   const ids = ['yanuo.shell-classic', 'smoke.probe', 'yanuo.panel-clock', 'zsmoke.fill-a', 'zsmoke.fill-b'];

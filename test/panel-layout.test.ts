@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import {
-  anchorOf, ANCHORS, DEFAULT_OPTIONS, DEFAULT_SETTINGS, DISPLAY_LIMIT, dropPanel, emptyLayout, errorOf, failPanel, glances, grabDelayOf, HAND_GRAB_DELAY, HAND_METERS,
-  isAnchor, isHand, isOpen, lockAll, metersOf, movable, place, quickKey, readLayout, readSettings, reset, retryAll, setOpen, setPanel, shownSet, storedOf, stowAll, summon,
+  anchorOf, ANCHORS, dropPanel, emptyLayout, errorOf, failPanel, glances, grabDelayOf, HAND_GRAB_DELAY, HAND_METERS,
+  isAnchor, isHand, isOpen, lockAll, metersOf, movable, place, quickKey, readLayout, reset, retryAll, setOpen, setPanel, sharedSettings, shownSet, storedOf, stowAll, summon,
   summonAll, toggleAll, viewOf, withCatalog, type DisplaySettings, type DisplayStatus, type Layout, type PanelRecord, type Pose,
 } from '../components/_shared/panels/layout.ts';
+import { displaySettings } from './display-settings.ts';
 
 // 面板目录的一项
 const panel = (id: string, patch: Partial<PanelInfo> = {}): PanelInfo => ({
@@ -20,7 +21,7 @@ const LIST = [KB, CLOCK, NOTES];
 const ALL = ['a.kb', 'a.clock', 'a.notes'];
 
 // 设置：上限 8，1 号快捷位指向 a.kb，2 号指向 a.clock
-const SET: DisplaySettings = { ...DEFAULT_SETTINGS, quick: ['a.kb', 'a.clock'] };
+const SET = displaySettings('a.kb', 'a.clock');
 // 第一次见到的面板的记录
 const FRESH: PanelRecord = { open: true, pinned: false, locked: false, meters: null, anchor: 'world', glance: false, pose: null };
 const POSE: Pose = [1, 0, 0, 0.1, 0, 1, 0, 1.3, 0, 0, 1, -0.6];
@@ -204,7 +205,7 @@ test('总开关：目录中存在已关闭的面板即视为有隐藏面板，�
 });
 
 test('总开关和同时显示的上限：已关闭的面板打开后，按目录顺序和上限决定显示哪几块；位于上限之后的视为已打开但未显示，再次按下时整组收起', () => {
-  const four: DisplaySettings = { ...DEFAULT_SETTINGS, limit: 4 };
+  const four: DisplaySettings = { ...displaySettings(), limit: 4 };
   const ids = ['a.p1', 'a.p2', 'a.p3', 'a.p4', 'a.p5', 'a.p6'];
   const list = ids.map(id => panel(id));
   const layout = withCatalog(emptyLayout(false), list);
@@ -388,7 +389,6 @@ test('同时显示的上限：已打开的面板超过上限时仅显示目录�
   // 总开关收起时仅显示常显面板
   const pinned = toggleAll(setPanel(layout, list, 'a.p5', { pinned: true }));
   assert.deepEqual(shownSet(pinned, four), ['a.p5']);
-  assert.deepEqual([DISPLAY_LIMIT, DEFAULT_SETTINGS.limit], [8, 8]);
 });
 
 test('出错停用：视为关闭并附原因，记录中的 open 和存档内容不变；再次打开、快捷位键、移至面前、总开关显示面板、重新连接时清除原因并重试', () => {
@@ -581,27 +581,13 @@ test('存档内容仅包含全局锁和各面板的记录，读取后记录相�
   assert.deepEqual(shown(toggleAll(ready)), ALL);
 });
 
-test('显示方的设置：无效项使用默认值；上限取整并限制在 4–12；抓取延迟接受数字及字符串形式的数字；快捷位不是合格的面板 id 时为空位', () => {
-  assert.deepEqual(DEFAULT_SETTINGS, {
-    options: { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' }, limit: 8, quick: [null, null],
-  });
-  assert.equal(DEFAULT_SETTINGS.options, DEFAULT_OPTIONS);
-  for (const raw of [undefined, null, 5, 'x', [], {}]) assert.deepEqual(readSettings(raw), DEFAULT_SETTINGS, JSON.stringify(raw));
-  assert.deepEqual(
-    readSettings({ blockInput: false, grabDelay: '0.4', stretch: false, snap: false, recenter: 'always', limit: 10, quick1: 'a.clock', quick2: 'a.kb', other: 1 }),
-    { options: { blockInput: false, grabDelay: 0.4, stretch: false, snap: false, recenter: 'always' }, limit: 10, quick: ['a.clock', 'a.kb'] },
-  );
-  assert.deepEqual(readSettings({ blockInput: 'no', stretch: 0, snap: null }).options, DEFAULT_OPTIONS);
-  const delay = (grabDelay: unknown): number => readSettings({ grabDelay }).options.grabDelay;
-  assert.deepEqual([0, '0', 0.15, '0.15', 0.4, '0.4', 0.2, '0.2', '', null, true].map(delay), [0, 0, 0.15, 0.15, 0.4, 0.4, 0.15, 0.15, 0.15, 0.15, 0.15]);
-  const recenter = (value: unknown): string => readSettings({ recenter: value }).options.recenter;
-  assert.deepEqual(['never', 'away', 'always', 'sometimes', 1, null].map(recenter), ['never', 'away', 'always', 'away', 'away', 'away']);
-  const limit = (value: unknown): number => readSettings({ limit: value }).limit;
-  assert.deepEqual([4, 12, 3, 0, -1, 13, 100, 6.4, 6.5, '6', NaN, Infinity, null].map(limit), [4, 12, 4, 4, 4, 12, 12, 6, 7, 8, 8, 8, 8]);
-  // 快捷位：空串、不合格的 id、不是字符串的都是空位
-  assert.deepEqual(readSettings({ quick1: '', quick2: '' }).quick, [null, null]);
-  assert.deepEqual(readSettings({ quick1: 'Bad Id', quick2: 'a.kb' }).quick, [null, 'a.kb']);
-  assert.deepEqual(readSettings({ quick1: 5, quick2: 5 }).quick, [null, null]);
+test('各显示方都有的设置：上限取整；快捷位的文字不是合格的面板 id 时为空位；类型不符时抛出', () => {
+  const read = (over: Record<string, unknown>) => sharedSettings({ limit: 8, quick1: 'a.clock', quick2: 'a.kb', ...over });
+  assert.deepEqual(read({}), { limit: 8, quick: ['a.clock', 'a.kb'] });
+  assert.deepEqual([6.4, 6.5].map(limit => read({ limit }).limit), [6, 7]);
+  assert.deepEqual([read({ quick1: '' }).quick, read({ quick1: 'Bad Id' }).quick], [[null, 'a.kb'], [null, 'a.kb']]);
+  assert.throws(() => read({ limit: '6' }), /setting "limit" is not a number: "6"/);
+  assert.throws(() => read({ quick2: 5 }), /setting "quick2" is not text: 5/);
 });
 
 test('发布的状态：按目录顺序每块面板一项，含实际宽度、清单的范围、快捷位；open 包含被总开关收起的面板，visible 表示当前是否正在显示；出错的附原因', () => {
@@ -610,7 +596,7 @@ test('发布的状态：按目录顺序每块面板一项，含实际宽度、�
   layout = setPanel(layout, list, 'a.kb', { meters: 1.2, locked: true });
   layout = setPanel(layout, list, 'a.clock', { pinned: true });
   layout = lockAll(toggleAll(failPanel(layout, 'a.wrist', 'page process gone')), true);
-  const settings: DisplaySettings = { options: { ...DEFAULT_OPTIONS, snap: false }, limit: 6, quick: ['a.kb', 'a.clock'] };
+  const settings: DisplaySettings = { options: { ...SET.options, snap: false }, limit: 6, quick: ['a.kb', 'a.clock'] };
   const state = viewOf(layout, list, settings, { ...LINKED, display: { en: 'Desktop' } });
   assert.deepEqual(state, {
     display: { en: 'Desktop' }, connected: true, stowed: true, locked: true, limit: 6,
@@ -688,7 +674,7 @@ test('附着的查询：附着在哪(没有记录算留在空间里)；抬手才
   assert.equal(glances(setPanel(layout, MIXED, 'a.palm', { glance: true }), 'a.palm'), true);
   assert.equal(HAND_GRAB_DELAY, 0.4);
   for (const grabDelay of [0, 0.15, 0.4] as const) {
-    const options = { ...DEFAULT_OPTIONS, grabDelay };
+    const options = { ...SET.options, grabDelay };
     assert.deepEqual(ids.map(id => grabDelayOf(layout, options, id)), [grabDelay, grabDelay, 0.4, grabDelay, 0.4, grabDelay]);
   }
   assert.deepEqual([...ANCHORS], ['world', 'head', 'left', 'right']);

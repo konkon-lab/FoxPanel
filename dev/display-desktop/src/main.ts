@@ -5,14 +5,17 @@
 // 远程服务 panels 的登记未生效时(其他显示方生效)不打开任何窗口，状态中视为未连接；生效时按布局打开，转为待命时全部关闭。
 // 只在带环境变量 FOXPANEL_PANELS=1 启动时由宿主加载，不出现在组件列表里。
 
-import type { MainContext, PanelFeed, Text } from '@konkon-lab/foxpanel-sdk';
+import type { DisplayOptions, MainContext, PanelFeed, Text } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, serveCalls, type PanelsCommand } from '../../../components/_shared/panels/calls.ts';
 import {
-  dropPanel, emptyLayout, failPanel, PAGE_LINGER_MS, plainPanels, readSettings, retryAll, setOpen, shownSet, viewOf, withCatalog, type Layout,
+  dropPanel, emptyLayout, failPanel, PAGE_LINGER_MS, plainPanels, retryAll, setOpen, sharedSettings, shownSet, viewOf, withCatalog,
+  type DisplaySettings, type Layout,
 } from '../../../components/_shared/panels/layout.ts';
 
 // 显示方的名字(远程服务 panels 的状态里的 display)
 const NAME: Text = { 'zh-Hans': '桌面显示', 'zh-Hant': '桌面顯示', ja: 'デスクトップ表示', en: 'Desktop display', ko: '데스크톱 표시' };
+// 显示方的选项：窗口没有手柄交互，清单里没有这些设置，固定的值只发布在状态里
+const OPTIONS: DisplayOptions = { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' };
 const REMOVED = 'core/component-removed';   // 核心 → 各组件：一个组件卸载完了，数据是它的 id
 
 // 一块开着页面的面板
@@ -33,7 +36,7 @@ export interface DisplayContext {
 }
 
 export function mount(ctx: DisplayContext): void {
-  const settings = readSettings(ctx.config);
+  const settings: DisplaySettings = { options: OPTIONS, ...sharedSettings(ctx.config) };
   let layout = withCatalog(emptyLayout(false), plainPanels(ctx.panels.list));
   const pages = new Map<string, Shown>();       // 面板 id → 它开着的页面
 

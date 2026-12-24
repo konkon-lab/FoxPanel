@@ -11,13 +11,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MainContext, PanelFeed, PanelInfo, Text } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { plainPanels, readLayout, readSettings, type Layout } from '../../_shared/panels/layout.ts';
-import { errorText, isObject } from '../../_shared/util.ts';
+import { plainPanels, readLayout, type Layout } from '../../_shared/panels/layout.ts';
+import { errorText } from '../../_shared/util.ts';
 import { Control, LAYOUT_KEY } from './control.ts';
 import { filterPose } from './geometry.ts';
 import { PadView } from './pad-view.ts';
 import { decodePng } from './png.ts';
-import { Session, type HitSettings } from './session.ts';
+import { Session } from './session.ts';
+import { readSettings } from './settings.ts';
 import { Stage } from './stage.ts';
 
 // 显示方的名字(远程服务 panels 的状态里的 display)
@@ -31,24 +32,6 @@ export interface Carry {
   layout: Layout | null;
 }
 const CARRY: Carry = { layout: null };
-
-// 组件的设置里求交的两条退路：hitCheck(布尔，默认关)、hitTest(js / native，默认 js)
-export function readHit(raw: unknown): HitSettings {
-  const config = isObject(raw) ? raw : {};
-  return { check: config['hitCheck'] === true, native: config['hitTest'] === 'native' };
-}
-
-// 组件设置中纹理提交给 SteamVR 的方式：textureSubmit 为 always(每个显示帧提交，默认)或 changed(画面变化时提交)；返回是否每帧提交
-export const readEveryFrame = (raw: unknown): boolean => !(isObject(raw) && raw['textureSubmit'] === 'changed');
-
-// 组件设置中附着面板随设备移动的方式：attach 为 native(由运行时贴在设备上，默认)或 js(每帧自行计算位置)；返回是否由运行时贴
-export const readAttach = (raw: unknown): boolean => !(isObject(raw) && raw['attach'] === 'js');
-
-// 组件设置中固定于空间的面板是否随游玩空间移动：followSpace 为布尔值，默认跟随，仅显式设为 false 时不跟随
-export const readFollow = (raw: unknown): boolean => !(isObject(raw) && raw['followSpace'] === false);
-
-// 组件设置中的手柄输入面板：padPanel 为面板 id，其他值表示不使用手柄输入
-export const readPadPanel = (raw: unknown): string => (isObject(raw) && typeof raw['padPanel'] === 'string' ? raw['padPanel'] : '');
 
 // 面板目录中 id 对应的手柄输入面板(清单须声明 panel.pieces)；不存在时为 null
 export const padPanelOf = (list: readonly PanelInfo[], id: string): PanelInfo | null => list.find(p => p.id === id && p.pieces.length > 0) ?? null;
@@ -71,6 +54,7 @@ export interface MountOptions {
 
 // 装配：读取布局(或沿用保留的布局)后登记远程服务 panels；登记生效时取用 VR 运行时
 export function mount(ctx: MainContext, options: MountOptions = {}): void {
+  const { display, hit, everyFrame, native, follow, padPanel } = readSettings(ctx.config);
   const dir = options.dir ?? path.dirname(fileURLToPath(import.meta.url));
   const carry = options.carry ?? CARRY;
   const log: MainContext['log'] = (text, level) => ctx.log(text, level);
@@ -94,7 +78,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       storage: ctx.storage,
       log,
       display: NAME,
-      settings: readSettings(ctx.config),
+      settings: display,
       list: () => plainPanels(ctx.panels.list),
       connected: () => live.connected,
       controller: () => live.controller,
@@ -103,20 +87,16 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       headset: () => live.headset,
       report,
     }, layout);
-    const everyFrame = readEveryFrame(ctx.config);
     const open = (id: string): PanelFeed => ctx.panels.open(id, 'frames');
-    const stage = new Stage({ board, open, log, everyFrame, native: readAttach(ctx.config) });
+    const stage = new Stage({ board, open, log, everyFrame, native });
     const pad = new PadView({ open, log, everyFrame });
-    const padId = readPadPanel(ctx.config);
     const live: Session = new Session({
-      xr: ctx.xr, log, stage, board,
-      hit: readHit(ctx.config),
-      follow: readFollow(ctx.config),
+      xr: ctx.xr, log, stage, board, hit, follow,
       smooth: filterPose,
       changed: () => board.link(),
       pointer,
       pad,
-      padPanel: () => padPanelOf(ctx.panels.list, padId),
+      padPanel: () => padPanelOf(ctx.panels.list, padPanel),
     });
     control = board;
     session = live;

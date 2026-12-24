@@ -7,6 +7,7 @@ import { PAGE_LINGER_MS } from '../components/_shared/panels/layout.ts';
 import { mount, type DisplayContext } from '../dev/display-desktop/src/main.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
+import { configOf } from './component-config.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -39,8 +40,9 @@ const CALLER: Caller = { component: 'a.list', where: 'panel' };
 // 已经换成假计时的测试
 const timed = new WeakSet<TestContext>();
 
-// 装上显示方；使用模拟计时(由 t.mock.timers.tick 推进)。waiting 为真时登记还没生效，否则安装后宿主即通知其已生效
-function rig(t: TestContext, list: PanelInfo[], config: Record<string, unknown> = {}, waiting = false): Rig {
+// 装上显示方；使用模拟计时(由 t.mock.timers.tick 推进)。over 是设置里与清单的默认值不同的项，快捷位未给出时为空位；
+// waiting 为真时登记还没生效，否则安装后宿主即通知其已生效
+function rig(t: TestContext, list: PanelInfo[], over: Record<string, unknown> = {}, waiting = false): Rig {
   if (!timed.has(t)) t.mock.timers.enable({ apis: ['setTimeout'] });
   timed.add(t);
   const steps: string[] = [];
@@ -68,7 +70,7 @@ function rig(t: TestContext, list: PanelInfo[], config: Record<string, unknown> 
     close: () => { steps.push(`${id} close ${mode}`); },
   });
   const ctx: DisplayContext = {
-    config,
+    config: configOf('dev/display-desktop', { quick1: '', ...over }),
     log: (text, level = 'info') => { logs.push(`${level} ${text}`); },
     panels: {
       get list() { return current; },
@@ -308,10 +310,12 @@ test('开发用的显示方：同时显示的上限和快捷位来自组件的�
   assert.deepEqual([r.steps, r.shown()], [['a.one hide', 'a.five open window'], ['a.two', 'a.three', 'a.four', 'a.five']]);
   // 快捷位指向排在上限之后的面板：它占一个位置
   assert.deepEqual(rig(t, ids.map(id => panel(id)), { limit: 4, quick1: 'a.five' }).shown(), ['a.one', 'a.two', 'a.three', 'a.five']);
-  // 设置里的上限夹在 4–12；不写时是 8
-  assert.equal(rig(t, [KB], { limit: 1 }).last().limit, 4);
-  assert.equal(rig(t, [KB], { limit: 99 }).last().limit, 12);
-  assert.equal(rig(t, [KB]).last().limit, 8);
+});
+
+test('开发用的显示方：清单的默认设置可加载，状态里的选项由它自己给出；上限不是数字时加载失败', t => {
+  const { limit, options } = rig(t, [KB]).last();
+  assert.deepEqual([limit, options], [8, { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' }]);
+  assert.throws(() => rig(t, [KB], { limit: '6' }), /setting "limit" is not a number: "6"/);
 });
 
 test('开发用的显示方：面板目录变化时随之更新：新来的面板都打开；不在目录里的关掉页面', t => {

@@ -5,10 +5,12 @@ import path from 'node:path';
 import type { Caller, MainContext, PanelInfo, PanelsCalls, PanelsState, Served } from '@konkon-lab/foxpanel-sdk';
 import { arrange } from '../components/steamvr/src/geometry.ts';
 import { IDENTITY } from '../components/_shared/mat.ts';
-import { mount, readAttach, readEveryFrame, readFollow, readHit, type Carry } from '../components/steamvr/src/main.ts';
+import { mount, type Carry } from '../components/steamvr/src/main.ts';
+import { readSettings } from '../components/steamvr/src/settings.ts';
 import { EVENT_QUIT } from '../src/xr/native/structs.ts';
 import { aimPose, squareHit } from '../src/xr/sim.ts';
 import type { FakeOverlay, FakeVr } from '../src/xr/fake.ts';
+import { configOf, optionsOf } from './component-config.ts';
 import { ACTION, at, Bench, CLOCK, DEVICE, DOT, HEAD, HUD, info, KB, layerKey, LEFT, near, Page, PROBE, RIGHT, ROLE, SOURCE, TICK, type Side } from './vr-helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -18,8 +20,8 @@ const POINTER_PNG = fs.readFileSync(path.join(DIR, 'pointer.png'));
 const EPS = 1e-5;
 const WHO: Caller = { component: 'a.list', where: 'panel' };
 const STEADY = 200;   // 手停住后等指尖的滤波收敛的帧数：静止时截止 2 Hz，2 秒后的偏差远小于一个像素
-// 组件的设置：默认值，1 号快捷位指向键盘
-const CONFIG = { quick1: 'a.kb', quick2: '', limit: 8, recenter: 'away', blockInput: true, grabDelay: '0.15', stretch: true, snap: true, hitTest: 'js', hitCheck: false };
+// 组件的设置：清单的默认值，1 号快捷位指向键盘，不使用手柄输入
+const CONFIG = configOf('components/steamvr', { quick1: 'a.kb', padPanel: '' });
 
 // 假的上下文(面板目录、远程服务、组件数据、总线、状态栏)和真的运行时(假后端)，组件加载于其上
 class Rig {
@@ -375,17 +377,30 @@ test('设置：挡游戏按键、快捷位、上限、求交方式照组件的�
   plain.unmount();
 });
 
-test('设置里求交的两条退路：hitCheck 是布尔，hitTest 是 js 或 native，别的值都当默认', () => {
-  assert.deepEqual(readHit({ hitCheck: true, hitTest: 'native' }), { check: true, native: true });
-  assert.deepEqual(readHit({ hitCheck: false, hitTest: 'js' }), { check: false, native: false });
-  assert.deepEqual(readHit({ hitCheck: 'yes', hitTest: 'NATIVE' }), { check: false, native: false });
-  assert.deepEqual(readHit({}), { check: false, native: false });
-  assert.deepEqual(readHit(null), { check: false, native: false });
+test('设置的收窄：清单的默认值和下拉的每个选项均可用', () => {
+  const read = (over: Record<string, unknown> = {}) => readSettings(configOf('components/steamvr', over));
+  assert.deepEqual(read(), {
+    display: { options: { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' }, limit: 8, quick: ['yanuo.shell-classic', null] },
+    hit: { check: false, native: false }, everyFrame: true, native: true, follow: true, padPanel: 'yanuo.pad-input',
+  });
+  const each = <T>(key: string, pick: (s: ReturnType<typeof read>) => T): T[] => optionsOf('components/steamvr', key).map(value => pick(read({ [key]: value })));
+  assert.deepEqual(each('grabDelay', s => s.display.options.grabDelay), [0, 0.15, 0.4]);
+  assert.deepEqual(each('recenter', s => s.display.options.recenter), ['never', 'away', 'always']);
+  assert.deepEqual(each('hitTest', s => s.hit.native), [false, true]);
+  assert.deepEqual(each('textureSubmit', s => s.everyFrame), [true, false]);
+  assert.deepEqual(each('attach', s => s.native), [true, false]);
+  assert.deepEqual([read({ hitCheck: true }).hit.check, read({ followSpace: false }).follow, read({ padPanel: '' }).padPanel], [true, false, '']);
 });
 
-test('设置里纹理怎么交：textureSubmit 是 changed 时悬浮层不要求每帧交，别的值都每个显示帧都交', async t => {
-  assert.deepEqual([readEveryFrame({ textureSubmit: 'changed' }), readEveryFrame({ textureSubmit: 'always' }), readEveryFrame({ textureSubmit: true }), readEveryFrame({}), readEveryFrame(null)],
-    [false, true, true, true, true]);
+test('设置的值不合格时加载失败，指出是哪一项', () => {
+  const load = (over: Record<string, unknown>) => (): void => mount({ config: { ...CONFIG, ...over } } as unknown as MainContext);
+  assert.throws(load({ limit: null }), /setting "limit" is not a number: null/);
+  assert.throws(load({ grabDelay: '0.2' }), /setting "grabDelay" is not one of 0, 0\.15, 0\.4: "0\.2"/);
+  assert.throws(load({ followSpace: 'no' }), /setting "followSpace" is not .*: "no"/);
+  assert.throws(load({ attach: 'JS' }), /setting "attach" is not one of native, js: "JS"/);
+});
+
+test('设置里纹理怎么交：textureSubmit 是 changed 时悬浮层仅在画面变化时提交', async t => {
   const rig = await mounted(t, r => {
     r.list = [KB];
     r.config = { ...CONFIG, textureSubmit: 'changed' };
@@ -637,8 +652,7 @@ test('生效的显示方转为待命：放掉运行时，拿掉悬浮层，关�
 
 // ---------- 附着的面板、跟着游玩空间 ----------
 
-test('设置里附着的面板怎么跟着设备：attach 是 js 时每帧自己设绝对位置，别的值都交给运行时贴在设备上', async t => {
-  assert.deepEqual([readAttach({ attach: 'js' }), readAttach({ attach: 'native' }), readAttach({ attach: 'JS' }), readAttach({}), readAttach(null)], [false, true, true, true, true]);
+test('设置里附着的面板怎么跟着设备：attach 是 native 时由运行时贴在设备上，是 js 时每帧设绝对位置', async t => {
   const stored = { locked: false, panels: { 'a.hud': { open: true, pinned: true, locked: false, meters: null, anchor: 'head', glance: false, pose: at(0, -0.2, -0.6) } } };
   const rig = await mounted(t, r => {
     r.list = [HUD];
@@ -663,9 +677,7 @@ test('设置里附着的面板怎么跟着设备：attach 是 js 时每帧自己
   plain.unmount();
 });
 
-test('面板是否跟随游玩空间的设置：仅当 followSpace 为 false 时不跟随；跟随时取用锚定空间，不跟随时取用站立空间', async t => {
-  assert.deepEqual([readFollow({ followSpace: false }), readFollow({ followSpace: true }), readFollow({ followSpace: 'no' }), readFollow({ followSpace: 0 }), readFollow({}), readFollow(null)],
-    [false, true, true, true, true, true]);
+test('面板是否跟随游玩空间的设置：跟随时取用锚定空间，不跟随时取用站立空间', async t => {
   const rig = await mounted(t);
   assert.deepEqual(rig.bench.acquired, [{ spaces: ['anchored'] }]);
   rig.unmount();

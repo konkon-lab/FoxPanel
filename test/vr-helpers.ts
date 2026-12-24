@@ -10,7 +10,7 @@ import type {
   PanelFeed, PanelFrame, PanelInfo, PanelInput, PanelPageState, PanelsCalls, PanelsState, Served, XrActionSet, XrBox, XrEvent, XrEye, XrEyeImage,
   XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrOptions, XrRoom, XrService, XrSession, XrSpace, XrVec3,
 } from '@konkon-lab/foxpanel-sdk';
-import { DEFAULT_SETTINGS, emptyLayout, type DisplaySettings, type Layout } from '../components/_shared/panels/layout.ts';
+import { emptyLayout, type DisplaySettings, type Layout } from '../components/_shared/panels/layout.ts';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import { Control } from '../components/steamvr/src/control.ts';
 import { filterPose, type PoseFilter } from '../components/steamvr/src/geometry.ts';
@@ -27,6 +27,7 @@ import { EYE_LIMITS } from '../src/xr/eyes.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { PROBE_MS, Runtime } from '../src/xr/runtime.ts';
 import { aimPose } from '../src/xr/sim.ts';
+import { displaySettings } from './display-settings.ts';
 import { FakeIpc, Side as Channel, WANTS } from './xr-runtime-helpers.ts';
 
 export type Side = 'left' | 'right';
@@ -154,8 +155,8 @@ export const POINTER: Bitmap = { width: 2, height: 2, rgba: Uint8Array.from({ le
 const STEAMVR_DIR = path.resolve(import.meta.dirname, '..', 'components', 'steamvr');
 export const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'steamvr-test-'));   // 运行时写合成的动作清单和应用清单的地方
 
-// 测试里显示方的设置：默认值，1 号快捷位指向键盘
-export const SETTINGS: DisplaySettings = { ...DEFAULT_SETTINGS, quick: ['a.kb', null] };
+// 测试里显示方的设置：清单的默认值，1 号快捷位指向键盘
+export const SETTINGS = displaySettings('a.kb');
 // 显示方的选项里改几项
 export const settingsWith = (options: Partial<DisplaySettings['options']>, rest: Partial<Omit<DisplaySettings, 'options'>> = {}): DisplaySettings => (
   { ...SETTINGS, ...rest, options: { ...SETTINGS.options, ...options } }
