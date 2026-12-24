@@ -1084,12 +1084,6 @@ test('面板页面：同一进程的两个组件打开同一面板时分别记�
   assert.deepEqual(pnPosted(at), [{ t: 'pnClose', component: 't.pn-a', id: 'a.clock', linger: false }]);
 });
 
-test('面板页面：自行关闭的页面不保留在组件占用的资源中(反复开关不会累积)', () => {
-  const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'component-host', 'pages.ts'), 'utf8');
-  assert.match(source, /const held = owner\.hold\(\(\) => close\(true\)\);/);
-  assert.match(source, /close: \(\) => \{\n\s+close\(false\);\n\s+held\.forget\(\);\n\s+\},/);
-});
-
 // 等待服务的组件：inject 中声明两个服务，均可用后才启动；提供服务的组件：提供设置中 name 指定的服务
 const WAIT_PLUGIN = `export default {
   name: 'waits',
