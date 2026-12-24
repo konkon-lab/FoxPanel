@@ -292,6 +292,16 @@ test('服务交出的设置：同一进程中的组件分别读取；读取失�
   assert.deepEqual([fixed.loaded, fixed.logs], [['t.need'], ['t.need key sk-9']]);
 });
 
+test('加载时抛出没有文字的错误：加载失败，原因是错误的名字和错误码', async () => {
+  fs.writeFileSync(path.join(dir, 'silent.mjs'), `export default {
+    name: 'silent',
+    apply() { throw Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' }); },
+  };`);
+  const during = await exchange({ t: 'apply', components: [comp('silent')] });
+  assert.deepEqual(during.flatMap(x => (x.t === 'loaded' && x.component !== END ? [[x.component, x.error]] : [])), [['t.silent', 'AggregateError (ECONNREFUSED)']]);
+  await apply([]);
+});
+
 // 把关句柄换成记录用的函数：每次记下句柄和当时已经发出的消息条数
 function recordCloses(t: TestContext): { handle: bigint; at: number }[] {
   const closes: { handle: bigint; at: number }[] = [];
@@ -453,7 +463,7 @@ test('远程服务(使用侧)：tell 不带 req、按发出的先后发给宿主
   at = posted.length;
   send({ t: 'reply', req: blank, value: null, error: '' });
   await tick();
-  assert.deepEqual(lines(posted.slice(at)), ['t.rv-a failed 请求失败']);
+  assert.deepEqual(lines(posted.slice(at)), ['t.rv-a failed ']);
 });
 
 test('远程服务(使用侧)：宿主发来的生效提供方记录在把手上，调用状态回调时已更新；状态未变但提供方变化时同样调用；非字符串值视为无', async () => {
@@ -625,7 +635,7 @@ test('远程服务(提供侧)：登记、发布、撤销均附带组件 id；宿
     [8, 'error', '该组件未提供 keyboard'],
     [9, 10n],
     [10, 'error', results[9]?.error],
-    [11, 'error', '出错'],
+    [11, 'error', 'Error'],
   ]);
   assert.match(results[9]?.error ?? '', /could not be cloned/);
 

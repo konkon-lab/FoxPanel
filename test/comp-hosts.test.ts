@@ -656,6 +656,11 @@ test('信封合格而内容不合格的日志、加载结果、总线消息：�
   assert.deepEqual([r.logged.length, [...r.hosts.errors], r.changed()], [1, [['a.x', 'boom']], changed]);
   say(shared, { t: 'loaded', component: 'a.x' });
   assert.deepEqual([[...r.hosts.errors], r.changed()], [[], changed + 1]);
+  // 成败由是否带 error 决定，和文字是否为空无关
+  say(shared, { t: 'loaded', component: 'a.x', error: '' });
+  assert.deepEqual([[...r.hosts.errors], r.logged.at(-1)], [[['a.x', '']], 'error a.x load failed: ']);
+  say(shared, { t: 'loaded', component: 'a.x' });
+  assert.equal(r.hosts.errors.size, 0);
 
   r.logged.length = 0;
   const sent = own?.sent.length;

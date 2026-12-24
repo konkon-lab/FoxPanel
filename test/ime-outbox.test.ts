@@ -260,7 +260,7 @@ test('翻译失败且错误没有文字：按原文发送；发送和实时内�
   r.box.send('hi');
   await flush();
   assert.deepEqual(r.sent, [{ payload: { text: 'hi', spoken: 'hi', notify: true }, live: false }]);
-  assert.deepEqual(r.logs, ['translate failed: ']);
+  assert.deepEqual(r.logs, ['translate failed: Error']);
 
   r.env.translate = text => Promise.resolve(text);
   r.box.send('one');

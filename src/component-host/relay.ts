@@ -179,12 +179,12 @@ export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo, 
     return relayOver(use, serve, every);
   }
 
-  // 宿主转来的一次远程调用：交给登记了的实现(调用者是第一个参数)；带 req 的把结果或错误回给宿主(错误没有文字时回「出错」)，
+  // 宿主转来的一次远程调用：交给登记了的实现(调用者是第一个参数)；带 req 的把结果或错误回给宿主，
   // 不带的出错只记日志，TELL_LOG_MS 内同一个组件的同一个服务只记一行
   function invoke(m: Extract<ToProcess, { t: 'rvInvoke' }>): void {
     const { req } = m;
     const failed = (e: unknown): void => {
-      if (req !== undefined) return post({ t: 'rvResult', req, error: errorText(e) || '出错' });
+      if (req !== undefined) return post({ t: 'rvResult', req, error: errorText(e) });
       const key = `${m.name}\n${m.component}`;
       const time = now();
       const last = tellLogged.get(key);

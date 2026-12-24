@@ -183,7 +183,7 @@ export class ComponentManager {
     const rows = componentRows(active, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
     for (const r of rows) {
       const error = errors.get(r.id) ?? pageErrors?.get(r.id);
-      if (error) r.error = error;
+      if (error !== undefined) r.error = error;
       const features = featuresOf(r, panels);
       if (features.length) r.features = features;
     }

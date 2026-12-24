@@ -10,8 +10,13 @@ export const isCount = (v: unknown): v is number => typeof v === 'number' && Num
 // 一段文字，或各界面语言各一段
 export const isText = (v: unknown): v is Text => typeof v === 'string' || (isObject(v) && Object.values(v).every(x => typeof x === 'string'));
 
-// 抛出的值 → 错误文字
-export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+// 抛出的值 → 错误文字，始终非空：没有 message 的错误用它的名字，有错误码时附上，如 AggregateError (ECONNREFUSED)
+export function errorText(e: unknown): string {
+  if (!(e instanceof Error)) return String(e) || 'unknown error';
+  if (e.message) return e.message;
+  const code = 'code' in e && typeof e.code === 'string' ? ` (${e.code})` : '';
+  return `${e.name || 'Error'}${code}`;
+}
 
 // 本地日期 YYYY-MM-DD
 export function dayOf(d: Date): string {

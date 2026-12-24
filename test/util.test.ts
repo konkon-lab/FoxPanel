@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { isComponentId } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import { isProxy, reactive } from 'vue';
-import { errorText, isLocale, isObject, matchLocale, plainApi, plainData } from '../src/shared/util.ts';
+import { errorText as componentErrorText } from '../components/_shared/util.ts';
+import { errorText, isLocale, isObject, matchLocale, plainApi, plainData, stringMap } from '../src/shared/util.ts';
 
 test('收窄：对象不含数组和 null；界面语言只认名单里的，组件 id 要是「作者.名字」', () => {
   assert.ok(isObject({}));
@@ -18,10 +19,22 @@ test('收窄：对象不含数组和 null；界面语言只认名单里的，组
   assert.ok(!isComponentId(null));
 });
 
-test('错误转文字：Error 取 message，别的转字符串', () => {
-  assert.equal(errorText(new Error('读不了')), '读不了');
-  assert.equal(errorText('x'), 'x');
-  assert.equal(errorText(undefined), 'undefined');
+test('文字表：值不是字符串的项忽略，不是对象时为空', () => {
+  assert.deepEqual(stringMap({ a: '1', b: 2, c: null, d: '' }), { a: '1', d: '' });
+  for (const v of [null, undefined, 'x', ['a']]) assert.deepEqual(stringMap(v), {});
+});
+
+test('错误转文字：Error 取 message，没有时用名字和错误码，别的转字符串；结果始终非空，核心和组件的两份一致', () => {
+  const refused = Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' });
+  for (const text of [errorText, componentErrorText]) {
+    assert.equal(text(new Error('无法读取')), '无法读取');
+    assert.equal(text('x'), 'x');
+    assert.equal(text(undefined), 'undefined');
+    assert.equal(text(new TypeError()), 'TypeError');
+    assert.equal(text(refused), 'AggregateError (ECONNREFUSED)');
+    assert.equal(text(Object.assign(new Error(''), { name: '', code: 5 })), 'Error');
+    assert.equal(text(''), 'unknown error');
+  }
 });
 
 test('系统语言 → 界面语言：繁体地区用繁体，其他中文用简体，不支持的用英语', () => {

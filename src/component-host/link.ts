@@ -17,7 +17,7 @@ export function stackOf(e: unknown): string {
   return e instanceof Error && typeof e.stack === 'string' ? e.stack.slice(0, STACK_MAX) : '';
 }
 
-// 经 post 发消息的连接；reply 交来宿主对一次请求的回复(error 有值是失败)
+// 经 post 发消息的连接；reply 交来宿主对一次请求的回复(带 error 的是失败)
 export function createLink(post: (m: FromProcess) => void): Link & { reply(req: number, value: unknown, error?: string): void } {
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();   // 等宿主回复的请求
   let nextReq = 0;
@@ -44,7 +44,7 @@ export function createLink(post: (m: FromProcess) => void): Link & { reply(req: 
     reply(req, value, error) {
       const p = pending.get(req);
       pending.delete(req);
-      if (error !== undefined) p?.reject(new Error(error || '请求失败'));
+      if (error !== undefined) p?.reject(new Error(error));
       else p?.resolve(value);
     },
   };

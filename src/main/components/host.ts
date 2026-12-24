@@ -211,11 +211,11 @@ export class ComponentHost implements PartHost {
     this.deps.log(text, level === 'warn' || level === 'error' ? level : 'info', component);
   }
 
-  // 一个组件的加载结果：仅接受本进程加载的组件发出的；error 为非空字符串时是加载失败，有值而不是字符串时丢弃
+  // 一个组件的加载结果：仅接受本进程加载的组件发出的；带 error 的是加载失败，error 不是字符串时丢弃
   private loaded({ component, error, stack }: Received<'loaded'>): void {
     if (!this.runs(component)) return;
     if (error !== undefined && typeof error !== 'string') return this.malformed('loaded');
-    if (error) {
+    if (error !== undefined) {
       this.deps.diagnostics.add({ type: 'load-failed', process: 'component', ...this.source(component), ...exceptionSummary(stack) });
       this.errors.set(component, error);
       this.deps.log(`load failed: ${error}`, 'error', component);

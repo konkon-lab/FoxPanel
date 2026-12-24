@@ -10,8 +10,13 @@ export const stringMap = (v: unknown): Record<string, string> =>
 
 export const isLocale = (v: unknown): v is Locale => (LOCALES as readonly unknown[]).includes(v);
 
-// 抛出的值 → 错误文字
-export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+// 抛出的值 → 错误文字，始终非空：没有 message 的错误用它的名字，有错误码时附上，如 AggregateError (ECONNREFUSED)
+export function errorText(e: unknown): string {
+  if (!(e instanceof Error)) return String(e) || 'unknown error';
+  if (e.message) return e.message;
+  const code = 'code' in e && typeof e.code === 'string' ? ` (${e.code})` : '';
+  return `${e.name || 'Error'}${code}`;
+}
 
 // 系统语言(BCP 47) → 界面语言：繁体地区用繁体，其他中文用简体，不支持的用英语
 export function matchLocale(tag: string): Locale {
