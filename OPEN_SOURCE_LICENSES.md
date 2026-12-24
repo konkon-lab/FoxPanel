@@ -84,9 +84,16 @@
 输入法引擎 `rime.dll` 包含 GPL-3.0 许可的 librime-octagram，再分发整个安装包时须遵守 GPL-3.0 的条件。
 
 本地的识别服务(`components/asr-local`)用 sherpa-onnx 和它带着的 ONNX Runtime 运行四个模型。sherpa-onnx 的原生库里静态带着
-kaldi-decoder、kaldifst、OpenFst、kaldi-native-fbank、kaldi_native_io、kaldi-hmm-gmm、simple-sentencepiece 和 JSON for Modern C++。模型随安装包分发(`vendor/asr/`)，
-来源写在 `vendor/asr/NOTICE.txt`，许可证全文在 `vendor/asr/licenses/`(静态链接的几个 Apache-2.0 的库沿用 sherpa-onnx 附带的许可证全文)。SenseVoiceSmall 由阿里巴巴集团的 FunASR 团队发布，
-按它的模型开源协议分发：注明来源和作者、保留模型名称。
+kaldi-decoder、kaldifst、OpenFst、kaldi-native-fbank、kaldi_native_io、kaldi-hmm-gmm、simple-sentencepiece 和 JSON for Modern C++。这几项的 npm 包里没有许可证文件，
+全文在 `vendor/sherpa-onnx/` 下：`LICENSE`(sherpa-onnx，静态链接的几个 Apache-2.0 的库同用这一份)、`LICENSE-onnxruntime`、`LICENSE-nlohmann-json`。
+模型不随安装包分发，由用户在程序里下载，用的是转成 ONNX 并量化的文件，下载时优先使用 ModelScope 上内容相同的镜像地址(各处的文件按同一份 sha256 核对)：
+
+| 模型 | 发布方 | 仓库 | 镜像 |
+|---|---|---|---|
+| Zipformer 中文流式识别模型 | k2-fsa | https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30 | https://modelscope.cn/models/manyeyes/k2transducer-zipformer-large-zh-onnx-online-yuekai-20250630 ，词表取自 https://modelscope.cn/models/liaowenbin/sherpa-onnx-streaming-zipformer-zh-int8 |
+| SenseVoiceSmall | 阿里巴巴集团 FunASR 团队 | https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 | https://modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue |
+| Fun-ASR-Nano(含 Qwen3-0.6B 分词器) | 阿里巴巴集团通义实验室 | https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30 | https://modelscope.cn/models/pengzhendong/Fun-ASR-Nano-int8 |
+| Silero VAD | Silero Team | https://huggingface.co/csukuangfj/vad | https://modelscope.cn/models/manyeyes/silero-vad-v5-onnx |
 
 本地的合成服务(`components/tts-local`)用 qwentts.cpp 和 ggml 编成的 `qwen.dll` 运行 Qwen3-TTS(阿里巴巴集团通义千问团队发布)。两份源码都有改动，
 修改内容见 `scripts/vendor-tts.*.patch`；引擎的来源写在 `vendor/tts/NOTICE.txt`，许可证全文在 `vendor/tts/licenses/`。模型不随安装包分发，由用户在程序里下载，
