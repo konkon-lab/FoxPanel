@@ -8,7 +8,7 @@ import { isInnerPath, needsOf, providesOf } from '../../shared/manifest.ts';
 import type { ComponentSettings } from '../../shared/public/components.ts';
 import type { CodeComponent } from '../../shared/public/fox.ts';
 import type { AppInfo, PanelInfo } from '../../shared/public/main.ts';
-import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
+import type { Manifest, Need, SettingDef } from '../../shared/public/manifest.ts';
 import type { CanvasPlan, MediaPlan, PageComponent, PanelPlan } from '../../shared/types.ts';
 import type { XrFragment } from '../../shared/xr-thread.ts';
 import { insideDir } from '../paths.ts';
@@ -35,6 +35,7 @@ export interface MainComponent extends SettingsPart {
   file: string;      // main 入口的绝对路径
   mtime: number;     // 入口文件的修改时间(毫秒)，读不到时 0
   group: string;     // 所在进程的键：空串表示共用进程，清单写 process: "own" 的为组件 id，指定了进程名的为该进程名
+  requires: Record<string, Need>;   // 清单里的 requires，没写时为空
   exposed: Record<string, SettingsPart>;
 }
 
@@ -97,7 +98,10 @@ export function mainComponents(a: Active): MainComponent[] {
       if (p && defs.length) exposed[name] = partOf(p, a.settings, defs);
     }
     const own = partOf(m, a.settings, m.settings);
-    return [{ id: m.id, file, mtime: mtimeOf(file), group: m.process === 'own' ? m.id : m.process ?? '', config: { ...own.config, ...a.pickValues(m) }, secrets: own.secrets, exposed }];
+    return [{
+      id: m.id, file, mtime: mtimeOf(file), group: m.process === 'own' ? m.id : m.process ?? '',
+      requires: m.requires ?? {}, config: { ...own.config, ...a.pickValues(m) }, secrets: own.secrets, exposed,
+    }];
   });
 }
 

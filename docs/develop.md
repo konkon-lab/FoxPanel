@@ -255,7 +255,7 @@ export default {
 
 此类组件安装后默认启用：翻译在同名的提供者里只有它一个在用时马上生效，发送的文字将交由它处理。要联网、要计费、要先填密钥的写 `"enabled": false`，安装后默认停用。
 
-自己的组件要让用户在几个实现里选一个时，在清单的 `config` 里放一个选用组件的设置项(`"role": "provider"`，`"service": "<服务名>"`)，代码里用 `ctx.relay.use('<服务名>')` 使用生效的提供方，即用户在这一项中选用的组件(见 [组件格式](components.md#设置config))。
+自己的组件要让用户在几个实现里选一个时，在清单的 `config` 里放一个选用组件的设置项(`"role": "provider"`，`"service": "<服务名>"`)，在 `requires` 里写这个服务名(没有它也能工作的写 `{ "optional": true }`)，代码里用 `ctx.relay.use('<服务名>')` 使用生效的提供方，即用户在这一项中选用的组件(见 [组件格式](components.md#设置config))。
 
 主进程组件要读键盘状态、往输入框送字时用远程服务 `keyboard`(预装的输入法组件提供)，清单写 `"requires": { "keyboard": { "optional": true } }`：
 

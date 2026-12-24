@@ -5,6 +5,7 @@ import type { RelayProvider, ToProcess } from '../shared/host-protocol.ts';
 import { everyServices } from '../shared/manifest.ts';
 import type { Caller } from '../shared/public/base.ts';
 import type { AppInfo } from '../shared/public/main.ts';
+import type { Need } from '../shared/public/manifest.ts';
 import type { RelayService, RemoteOptions, Serving } from '../shared/public/services.ts';
 import { errorText } from '../shared/util.ts';
 import type { Link } from './link.ts';
@@ -46,7 +47,8 @@ function keepWait(held: Held<unknown>, options: RemoteOptions | undefined): void
 const waitOf = (held: Held<unknown>): { wait?: number } => (held.wait === undefined ? {} : { wait: held.wait });
 
 export interface RelayPart {
-  serviceFor(id: string, owner: Owned): RelayService;               // 一个组件的 ctx.relay；owner 记录卸载时需释放的资源
+  // 一个组件的 ctx.relay：requires 是它的清单里的 requires，owner 记录卸载时需释放的资源
+  serviceFor(id: string, requires: Readonly<Record<string, Need>>, owner: Owned): RelayService;
   infoChanged(): void;                                               // 应用信息变了：重算本进程里的登记被用着没有
   state(name: string, state: unknown, provider: unknown): void;      // 宿主发来订阅着的名字的状态和生效的提供方
   list(name: string, list: readonly RelayProvider[]): void;          // 宿主发来订阅了全部提供方的名字的名单
@@ -61,8 +63,6 @@ export function relayPart({ post, ask, guard, logError }: Link, info: () => AppI
   const served = new ServedTable(info, guard);        // 提供侧：本进程里组件的登记
   const tellLogged = new Map<string, number>();       // 服务名加组件 id → 上次为不等结果的调用出错记日志的时间
 
-  // 组件 id 的清单在 requires 里给 name 写了 every
-  const declaresEvery = (id: string, name: string): boolean => info().components.some(c => c.id === id && c.manifest.requires?.[name]?.every === true);
   // 全部提供者都用的服务名
   const isEvery = (name: string): boolean => everyServices(info().components.map(c => c.manifest)).has(name);
 
@@ -102,10 +102,11 @@ export function relayPart({ post, ask, guard, logError }: Link, info: () => AppI
     post({ t: 'rvEvery', name, on: false });
   }
 
+  // requires 是组件 id 的清单里的 requires，没写在其中的名字不能使用，取把手时抛出异常。
   // use 读状态和生效的提供方、发调用(调用附带组件 id，宿主核对后将其记为调用者)，名字是全部提供者都用的服务时记一行警告(没有唯一的生效提供方)；
-  // every 读全部提供方的名单、指定组件发调用，本组件的清单没给这个名字写 every 时抛出异常；
+  // every 读全部提供方的名单、指定组件发调用，requires 里没给这个名字写 every 时抛出异常；
   // serve 登记成提供方，可通过把手读取该登记是否生效。同一个组件对同一个名字再 use、every 一次，用的是同一个内核
-  function serviceFor(id: string, owner: Owned): RelayService {
+  function serviceFor(id: string, requires: Readonly<Record<string, Need>>, owner: Owned): RelayService {
     const mine = new Map<string, Held<RemoteCore>>();   // 这个组件用着的远程服务
     const mineEvery = new Map<string, Held<EveryCore>>();   // 这个组件用着全部提供方的远程服务
     const every = (name: string, options?: RemoteOptions): EveryCore => {
@@ -114,7 +115,7 @@ export function relayPart({ post, ask, guard, logError }: Link, info: () => AppI
         keepWait(had, options);
         return had.core;
       }
-      if (!declaresEvery(id, name)) throw new Error(`使用 ${name} 的全部提供方，须在清单的 requires 中写 "${name}": { "every": true }`);
+      if (!requires[name]?.every) throw new Error(`使用 ${name} 的全部提供方，须在清单的 requires 中写 "${name}": { "every": true }`);
       const entry = subscribeEvery(name);
       owner.add(() => {
         mineEvery.delete(name);
@@ -143,6 +144,7 @@ export function relayPart({ post, ask, guard, logError }: Link, info: () => AppI
         keepWait(had, options);
         return had.core;
       }
+      if (!Object.hasOwn(requires, name)) throw new Error(`使用远程服务 ${name}，须在清单的 requires 中写 "${name}": {}`);
       if (isEvery(name)) post({ t: 'log', component: id, text: `uses ${name}, but all its providers are used: the state stays null`, level: 'warn' });
       const entry = subscribe(name);
       owner.add(() => {

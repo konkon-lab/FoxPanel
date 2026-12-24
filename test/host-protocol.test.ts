@@ -71,12 +71,13 @@ test('文档的两张消息表各列出全部种类，一种一次', () => {
   assert.deepEqual(tableKinds(doc, '\n核心 → 组件进程(`ToProcess`)').sort(), [...unionKinds('host-protocol.ts', 'ToProcess'), ...unionKinds('xr-thread.ts', 'XrToProcess')].sort());
 });
 
-test('组件条目的签名：内容相同的两份条目签名相同；设置、必需的服务交出的设置、入口文件的路径和修改时间变化时签名不同', () => {
-  const entry = (): HostComponent => ({ id: 'a.x', file: 'a.js', mtime: 1, config: { size: 1 }, exposed: { account: { key: 'k' } } });
+test('组件条目的签名：内容相同的两份条目签名相同；设置、必需的服务交出的设置、requires、入口文件的路径和修改时间变化时签名不同', () => {
+  const entry = (): HostComponent => ({ id: 'a.x', file: 'a.js', mtime: 1, requires: { account: {} }, config: { size: 1 }, exposed: { account: { key: 'k' } } });
   const sig = signatureOf(entry());
   assert.equal(signatureOf(entry()), sig);
   const changed: Partial<HostComponent>[] = [
     { config: { size: 2 } }, { config: {} }, { exposed: { account: { key: 'k2' } } }, { exposed: {} }, { mtime: 2 }, { file: 'b.js' },
+    { requires: {} }, { requires: { account: { optional: true } } },
   ];
   for (const over of changed) assert.notEqual(signatureOf({ ...entry(), ...over }), sig, JSON.stringify(over));
 });

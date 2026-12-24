@@ -2,6 +2,7 @@
 
 import type { Caller, LogEntry, LogLevel } from './public/base.ts';
 import type { AppInfo, Diagnostic, PanelInfo, PanelInput, PanelMode, PanelPageState, VirtualMicState } from './public/main.ts';
+import type { Need } from './public/manifest.ts';
 import type { StorageOp } from './public/services.ts';
 import { isObject } from './util.ts';
 import type { XrToProcess, XrRequest } from './xr-thread.ts';
@@ -11,12 +12,13 @@ export interface HostComponent {
   id: string;
   file: string;                       // main 入口的绝对路径
   mtime: number;                      // 入口文件的修改时间(毫秒)，读不到时 0
+  requires: Record<string, Need>;     // 清单里的 requires，没写时为空；没写在其中的远程服务不能使用
   config: Record<string, unknown>;    // 本组件的设置，含解密后的 secret
   // 清单 requires 里必需的服务交出的设置：服务名 → 设置项(含解密后的 secret)；提供者一项都没交出的服务名不在里面
   exposed: Record<string, Record<string, unknown>>;
 }
 
-// 一个组件条目的签名：条目的任一项有变化(设置、交出的设置、入口文件的修改时间等)时不同。组件进程据此重新加载组件，宿主据此得知哪些组件将重新加载
+// 一个组件条目的签名：条目的任一项有变化(设置、交出的设置、requires、入口文件的修改时间等)时不同。组件进程据此重新加载组件，宿主据此得知哪些组件将重新加载
 export const signatureOf = (c: HostComponent): string => JSON.stringify(c);
 
 // 主进程组件要宿主做的事(带 req 的要回 reply)：开关一个组件、读写系统剪贴板

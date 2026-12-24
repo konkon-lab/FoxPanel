@@ -162,7 +162,7 @@ test('加载媒体页面：窗口不在时不登记，由窗口建好时登记�
 
 test('加载组件进程：等待解密期间再次调用时只有最后一次生效；进入退出流程后不加载', async () => {
   const { coordinator, calls, secrets, state } = rig();
-  const list: HostsComponent[] = [{ id: 'a.osc', file: 'main.js', mtime: 1, group: '', config: {}, exposed: {} }];
+  const list: HostsComponent[] = [{ id: 'a.osc', file: 'main.js', mtime: 1, group: '', requires: {}, config: {}, exposed: {} }];
   void coordinator.loadHost();
   void coordinator.loadHost();
   secrets[0]?.([]);

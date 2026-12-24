@@ -18,7 +18,7 @@ import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/m
 import type { XrRequest, XrWants } from '../src/shared/xr-thread.ts';
 
 // 一个主进程组件；own 为真时独占一个进程，指定 group 时运行于同名进程
-const comp = (id: string, own = false, group = own ? id : ''): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, group });
+const comp = (id: string, own = false, group = own ? id : ''): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, requires: {}, config: {}, exposed: {}, group });
 const say = (p: FakeProcess | undefined, m: FromProcess): void => void p?.emit('message', m);
 const XR_WANTS: XrWants = { spaces: ['standing'], frames: true, eyes: false };   // 组件取用 VR 运行时时进程发来的选项
 const kinds = (p: FakeProcess | undefined): unknown[] => (p?.sent ?? []).map(m => (m as { t: string }).t);

@@ -101,7 +101,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     panels: pages.panelsFor(c.id, owned),
     canvas: pages.canvasFor(c.id, owned),
     xr: xr.serviceFor(c.id, owned),
-    relay: relay.serviceFor(c.id, owned),
+    relay: relay.serviceFor(c.id, c.requires, owned),
     app: app.serviceFor(c.id, owned),
     virtualMic: mic.serviceFor(c.id, owned),
   });

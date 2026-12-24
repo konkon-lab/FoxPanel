@@ -873,8 +873,9 @@ test('主进程组件的设置：提供者开放的设置连同解密后的 secr
     ['test.out-c', { n: 1, apiKey: 'sk-abcdefgh' }, cloud],
   ]);
   assert.equal(electron.decrypts, 1);
-  // 条目仅包含以下字段；声明同一进程名的 group 相同，未声明 process 的为空串
-  for (const c of list) assert.deepEqual(Object.keys(c).sort(), ['config', 'exposed', 'file', 'group', 'id', 'mtime'], c.id);
+  // 条目仅包含以下字段，requires 为清单里的；声明同一进程名的 group 相同，未声明 process 的为空串
+  for (const c of list) assert.deepEqual(Object.keys(c).sort(), ['config', 'exposed', 'file', 'group', 'id', 'mtime', 'requires'], c.id);
+  assert.deepEqual(list.map(c => c.requires), [{ cloud: {} }, { cloud: {} }, { cloud: {} }]);
   assert.deepEqual(list.map(c => c.group), ['outs', 'outs', '']);
 });
 

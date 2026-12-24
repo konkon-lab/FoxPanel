@@ -73,7 +73,7 @@ for (const name of ['a', 'b', 'end']) fs.writeFileSync(path.join(dir, `${name}.m
 
 // 一个监听总线的组件：id 为 t.<名字>，入口是临时目录里的 <名字>.mjs
 const comp = (name: string, config: Record<string, unknown> = {}, mtime = 1): HostComponent => (
-  { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime, config: { listen: true, ...config }, exposed: {} }
+  { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime, requires: {}, config: { listen: true, ...config }, exposed: {} }
 );
 
 // 位于列表末尾的组件：每次设置均不同，因此每次都会重载；其加载完成即表示列表中的其他组件已处理完毕
@@ -91,7 +91,7 @@ interface Settled {
 // 发一条带组件列表的消息，等组件进程把列表处理完(排在最后的 END 加载完)，给出这期间进程发的消息
 async function exchange(m: Extract<ToProcess, { components: HostComponent[] }>): Promise<FromProcess[]> {
   const from = posted.length;
-  send({ ...m, components: [...m.components, { id: END, file: path.join(dir, 'end.mjs'), mtime: 0, config: { round: ++round }, exposed: {} }] });
+  send({ ...m, components: [...m.components, { id: END, file: path.join(dir, 'end.mjs'), mtime: 0, requires: {}, config: { round: ++round }, exposed: {} }] });
   const end = await seen(x => x.t === 'loaded' && x.component === END, from);
   return posted.slice(from, end + 1);
 }
@@ -217,7 +217,7 @@ fs.writeFileSync(path.join(dir, 'state.mjs'), `export default {
 };
 `);
 const stateComp = (name: string, config: Record<string, unknown> = {}): HostComponent => (
-  { id: `t.${name}`, file: path.join(dir, 'state.mjs'), mtime: 1, config, exposed: {} }
+  { id: `t.${name}`, file: path.join(dir, 'state.mjs'), mtime: 1, requires: {}, config, exposed: {} }
 );
 const stateOf = (id: string): { set(value: unknown): void } | undefined => (globalThis as { stateOf?: Record<string, { set(value: unknown): void }> }).stateOf?.[id];
 // 进程发出的状态和总线消息
@@ -258,7 +258,7 @@ fs.writeFileSync(path.join(dir, 'late.mjs'), `export default {
   },
 };
 `);
-const lateComp = (n: number): HostComponent => ({ id: 't.late', file: path.join(dir, 'late.mjs'), mtime: 1, config: { n }, exposed: {} });
+const lateComp = (n: number): HostComponent => ({ id: 't.late', file: path.join(dir, 'late.mjs'), mtime: 1, requires: {}, config: { n }, exposed: {} });
 const lateHandles = (): Pick<MainContext, 'status' | 'relay' | 'panels' | 'canvas' | 'xr'>[] => (globalThis as { lateHandles?: ReturnType<typeof lateHandles> }).lateHandles ?? [];
 
 test('组件重载后，先前加载的把手上迟到的调用：状态栏、登记提供方、打开页面、取用 VR 运行时均不发消息，重新加载的正常发送', async () => {
@@ -297,7 +297,7 @@ const EXPOSED_PLUGIN = `export default {
 `;
 fs.writeFileSync(path.join(dir, 'exposed.mjs'), EXPOSED_PLUGIN);
 // 条目里带 exposed 的组件：自己的设置是 { n: 1 }
-const exposedComp = (exposed: HostComponent['exposed']): HostComponent => ({ id: 't.exposed', file: path.join(dir, 'exposed.mjs'), mtime: 1, config: { n: 1 }, exposed });
+const exposedComp = (exposed: HostComponent['exposed']): HostComponent => ({ id: 't.exposed', file: path.join(dir, 'exposed.mjs'), mtime: 1, requires: {}, config: { n: 1 }, exposed });
 
 test('服务交出的设置：组件在 ctx.exposed 读到条目里的 exposed，apply 收到的设置和 ctx.config 里只有自己的；只有 exposed 变了时重载这一个组件', async () => {
   const cloud = { cloud: { apiKey: 'sk-1', domain: 'a.com' } };
@@ -326,7 +326,7 @@ const NEED_PLUGIN = `export default {
 };
 `;
 fs.writeFileSync(path.join(dir, 'need.mjs'), NEED_PLUGIN);
-const needComp = (exposed: HostComponent['exposed']): HostComponent => ({ id: 't.need', file: path.join(dir, 'need.mjs'), mtime: 1, config: {}, exposed });
+const needComp = (exposed: HostComponent['exposed']): HostComponent => ({ id: 't.need', file: path.join(dir, 'need.mjs'), mtime: 1, requires: { cloud: {} }, config: {}, exposed });
 
 test('服务交出的设置：同一进程中的组件分别读取；读取失败即抛出的组件加载失败并附带原因，其他组件正常加载，提供设置后重载成功', async () => {
   await apply([]);
@@ -433,9 +433,15 @@ const APP_PLUGIN = `export default {
 `;
 for (const name of ['app-a', 'app-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), APP_PLUGIN);
 
-// 一个用远程服务的组件：id 为 t.<名字>
-const rvComp = (name: string, config: Record<string, unknown>): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
-const appComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
+// 设置里要用的远程服务在清单 requires 里的写法：use 的名字为 {}，every 的名字为 { every: true }
+const declared = ({ use, every }: Record<string, unknown>): Record<string, Need> => ({
+  ...(typeof use === 'string' ? { [use]: {} } : {}), ...(typeof every === 'string' ? { [every]: { every: true } } : {}),
+});
+// 一个用远程服务的组件：id 为 t.<名字>；requires 是它的清单里的，不给时写明设置里要用的名字
+const rvComp = (name: string, config: Record<string, unknown>, requires = declared(config)): HostComponent => (
+  { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, requires, config, exposed: {} }
+);
+const appComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, requires: {}, config, exposed: {} });
 
 // 应用信息里的一个组件：requires 是它的清单里的
 const infoRow = (id: string, requires: Record<string, Need> = {}): AppInfo['components'][number] => ({
@@ -539,9 +545,7 @@ test('远程服务(使用侧)：宿主发来的生效提供方记录在把手上
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider null']);
 });
 
-test('远程服务(使用侧)：获取把手时给出的 waitMs 附带在该把手等待结果的调用中，未给出的不附带；再次获取时以后给出的为准，未给出或非数值时沿用；use 与 every 的把手分别记录', async t => {
-  declareEvery();
-  t.after(() => send({ t: 'info', info: BOOT_INFO }));
+test('远程服务(使用侧)：获取把手时给出的 waitMs 附带在该把手等待结果的调用中，未给出的不附带；再次获取时以后给出的为准，未给出或非数值时沿用；use 与 every 的把手分别记录', async () => {
   await start([rvComp('rv-a', { use: 'keyboard', every: 'clock', wait: 45_000 }), rvComp('rv-b', { use: 'keyboard', every: 'clock' })]);
   // run 期间发出的调用：发它的组件、指定的提供方、等不等结果、带的 wait(没带为 none)
   const callsOf = (run: () => void): unknown[][] => {
@@ -581,9 +585,7 @@ test('远程服务(使用侧)：获取把手时给出的 waitMs 附带在该把�
   assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), ['none', 'none', 'none', 'none']);
 });
 
-test('远程服务(全部提供方)：本进程首个使用的组件订阅一次，最后一个停止使用后才退订；名单到达时调用每个组件的回调；调用附带指定的组件', async t => {
-  declareEvery();
-  t.after(() => send({ t: 'info', info: BOOT_INFO }));
+test('远程服务(全部提供方)：本进程首个使用的组件订阅一次，最后一个停止使用后才退订；名单到达时调用每个组件的回调；调用附带指定的组件', async () => {
   await apply([]);
   let at = posted.length;
   await apply([rvComp('rv-a', { every: 'clock' }), rvComp('rv-b', { every: 'clock' })]);
@@ -616,21 +618,44 @@ test('远程服务(全部提供方)：本进程首个使用的组件订阅一次
   assert.deepEqual(rvPosted(at), [{ t: 'rvEvery', name: 'clock', on: false }]);
 });
 
-test('远程服务(全部提供方)：本组件的清单没给这个名字写 every 时抛出异常，组件加载失败且不订阅；其他组件写了不算，写了才能用', async t => {
-  t.after(() => send({ t: 'info', info: BOOT_INFO }));
+// 组件 t.rv-a 以清单 requires 加载，同一进程里的 t.rv-b 的清单写了 clock、keyboard；给出 t.rv-a 的加载错误和进程发出的订阅
+async function useWith(config: Record<string, unknown>, requires: Record<string, Need>): Promise<{ error: string | undefined; subscribed: FromProcess[] }> {
   await apply([]);
-  for (const rows of [[], [infoRow('t.rv-a', { clock: {} }), infoRow('t.rv-b', { clock: { every: true } })], [infoRow('t.rv-a', { keyboard: { every: true } })]]) {
-    send({ t: 'info', info: { ...BOOT_INFO, components: rows } });
-    const during = await exchange({ t: 'apply', components: [rvComp('rv-a', { every: 'clock' })] });
-    const errors = during.flatMap(m => (m.t === 'loaded' && m.component === 't.rv-a' ? [m.error] : []));
-    assert.match(errors[0] ?? '', /使用 clock 的全部提供方，须在清单的 requires 中写 "clock": \{ "every": true \}/);
-    assert.deepEqual(during.filter(m => m.t === 'rvEvery'), []);
-    await apply([]);
+  const during = await exchange({ t: 'apply', components: [rvComp('rv-a', config, requires), rvComp('rv-b', {}, { keyboard: {}, clock: { every: true } })] });
+  const errors = during.flatMap(m => (m.t === 'loaded' && m.component === 't.rv-a' ? [m.error] : []));
+  return { error: errors[0], subscribed: during.filter(m => m.t === 'rvUse' || m.t === 'rvEvery') };
+}
+
+test('远程服务(使用侧)：use 的名字没写进本组件清单的 requires 时抛出异常，组件加载失败且不订阅；其他组件写了不算，自己提供的名字也要写，写成可选的能用', async () => {
+  const cases: [Record<string, unknown>, Record<string, Need>][] = [
+    [{ use: 'keyboard' }, {}], [{ use: 'keyboard' }, { clock: {} }], [{ use: 'keyboard', serve: 'keyboard' }, {}], [{ use: 'constructor' }, {}],
+  ];
+  for (const [config, requires] of cases) {
+    const { error, subscribed } = await useWith(config, requires);
+    assert.equal(error, `使用远程服务 ${String(config['use'])}，须在清单的 requires 中写 "${String(config['use'])}": {}`);
+    assert.deepEqual(subscribed, []);
   }
-  declareEvery();
-  const at = posted.length;
-  await apply([rvComp('rv-a', { every: 'clock' })]);
-  assert.deepEqual(rvPosted(at), [{ t: 'rvEvery', name: 'clock', on: true }]);
+  const allowed: Need[] = [{}, { optional: true }];
+  for (const need of allowed) {
+    assert.deepEqual(await useWith({ use: 'keyboard' }, { keyboard: need }), { error: undefined, subscribed: [{ t: 'rvUse', name: 'keyboard', on: true }] });
+  }
+});
+
+test('远程服务(使用侧)：清单的 requires 变了时组件重载，按新的 requires 判断', async () => {
+  await start([rvComp('rv-a', { use: 'keyboard' })]);
+  const during = await exchange({ t: 'apply', components: [rvComp('rv-a', { use: 'keyboard' }, {})] });
+  assert.match(during.flatMap(m => (m.t === 'loaded' && m.component === 't.rv-a' ? [m.error ?? ''] : []))[0] ?? '', /使用远程服务 keyboard/);
+  assert.deepEqual((await apply([rvComp('rv-a', { use: 'keyboard' })])).loaded, ['t.rv-a']);
+});
+
+test('远程服务(全部提供方)：本组件的清单没给这个名字写 every 时抛出异常，组件加载失败且不订阅；其他组件写了不算，写了才能用', async () => {
+  const cases: Record<string, Need>[] = [{}, { clock: {} }, { clock: { optional: true } }, { keyboard: { every: true } }];
+  for (const requires of cases) {
+    const { error, subscribed } = await useWith({ every: 'clock' }, requires);
+    assert.equal(error, '使用 clock 的全部提供方，须在清单的 requires 中写 "clock": { "every": true }');
+    assert.deepEqual(subscribed, []);
+  }
+  assert.deepEqual(await useWith({ every: 'clock' }, { clock: { every: true } }), { error: undefined, subscribed: [{ t: 'rvEvery', name: 'clock', on: true }] });
 });
 
 test('远程服务(使用侧)：use 全部提供者都用的名字时记一行警告，照常订阅；同一个组件再次获取不重复记录', async t => {
@@ -875,7 +900,7 @@ const PN_PLUGIN = `export default {
 `;
 for (const name of ['pn-a', 'pn-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), PN_PLUGIN);
 
-const pnComp = (name: string, open: [string, string?][], frames = true): HostComponent => ({ id: `t.pn-${name}`, file: path.join(dir, `pn-${name}.mjs`), mtime: 1, config: { open, frames }, exposed: {} });
+const pnComp = (name: string, open: [string, string?][], frames = true): HostComponent => ({ id: `t.pn-${name}`, file: path.join(dir, `pn-${name}.mjs`), mtime: 1, requires: {}, config: { open, frames }, exposed: {} });
 // 第 from 条起组件进程发出的面板页面消息
 const pnPosted = (from: number): FromProcess[] => posted.slice(from).filter(m => m.t.startsWith('pn'));
 // 经总线让一个组件对它开的面板页面做一件事
@@ -1080,8 +1105,8 @@ const PROVIDE_PLUGIN = `export default {
 `;
 fs.writeFileSync(path.join(dir, 'wait.mjs'), WAIT_PLUGIN);
 fs.writeFileSync(path.join(dir, 'provide.mjs'), PROVIDE_PLUGIN);
-const waitComp: HostComponent = { id: 't.wait', file: path.join(dir, 'wait.mjs'), mtime: 1, config: {}, exposed: {} };
-const provideComp = (name: string): HostComponent => ({ id: `t.${name}`, file: path.join(dir, 'provide.mjs'), mtime: 1, config: { name }, exposed: {} });
+const waitComp: HostComponent = { id: 't.wait', file: path.join(dir, 'wait.mjs'), mtime: 1, requires: {}, config: {}, exposed: {} };
+const provideComp = (name: string): HostComponent => ({ id: `t.${name}`, file: path.join(dir, 'provide.mjs'), mtime: 1, requires: {}, config: { name }, exposed: {} });
 const WAIT_MS = 5000;   // 组件加载之后过这么久还在等服务才记日志(毫秒)
 
 // 等待排队的 promise 依次完成：最多等待 turns 轮事件循环，done() 为真时停止
@@ -1166,7 +1191,7 @@ const CV_PLUGIN = `export default {
 for (const name of ['cv-a', 'cv-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), CV_PLUGIN);
 
 const SHEET_SHAPE = { width: 640, height: 360, scale: 1.5, fps: 24 };
-const cvComp = (name: string, open: [string, object][], frames = true): HostComponent => ({ id: `t.cv-${name}`, file: path.join(dir, `cv-${name}.mjs`), mtime: 1, config: { open, frames }, exposed: {} });
+const cvComp = (name: string, open: [string, object][], frames = true): HostComponent => ({ id: `t.cv-${name}`, file: path.join(dir, `cv-${name}.mjs`), mtime: 1, requires: {}, config: { open, frames }, exposed: {} });
 // 经总线让一个组件对它开的画布页面做一件事
 const cv = (who: string, op: string, arg?: unknown): void => send({ t: 'bus', channel: 'cv', data: { who, op, arg } });
 
@@ -1251,7 +1276,7 @@ const VM_PLUGIN = `export default {
 };
 `;
 for (const name of ['vm-a', 'vm-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), VM_PLUGIN);
-const vmComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
+const vmComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, requires: {}, config, exposed: {} });
 
 // 组件最近一次加载时拿到的 ctx.virtualMic
 function micOf(id: string): VirtualMicService {

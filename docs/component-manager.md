@@ -214,7 +214,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | 运行环境 | 取哪些组件 | 每个组件给什么 |
 |---|---|---|
 | 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是清单 `slot` 等于这个名字的组件(有 `page` 入口的，或没有 `page` 但清单写了 `data` 和 `renderer` 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口、不是部件的提供者 | 每个组件 `id`、`name`、`icon`、`config`，加上入口地址 `url`，或数据文件的内容 `data` 和画它的服务名 `renderer`；计划里另有面板 id、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable`、页面是否切成几块显示 `pieced` |
-| 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(自己的设置，含 secret)、`exposed`(必需的服务交出的设置) |
+| 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、清单的 `requires`、`config`(自己的设置，含 secret)、`exposed`(必需的服务交出的设置) |
 | 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的 | `id`、`name`、`config`、`url`；计划里另有 `remotes` |
 | 主窗口 | 清单的 `window` 入口 | `id`、`name`、`config`、`url` |
 

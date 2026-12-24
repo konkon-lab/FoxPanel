@@ -104,7 +104,7 @@ export interface PageRelayService {
   use<N extends keyof RemoteMap>(name: N): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
 }
 
-// 主进程组件的 ctx.relay
+// 主进程组件的 ctx.relay。use 和 every 的名字要写在本组件清单的 requires 里(没有它也能工作的写成可选的)，没写时抛出异常
 export interface RelayService extends PageRelayService {
   // 同一个组件对同一个名字再取一次时，后一次给的 waitMs 对这个名字起作用，没给时沿用之前给的
   use<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;

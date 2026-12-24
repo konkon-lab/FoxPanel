@@ -5,7 +5,7 @@
 // 全局服务(overlay、i18n，以及组件提供的服务如 kb、keys、osc)要在插件的 inject 里声明；其余挂在 ctx 上的直接可用。
 // 服务组件用 ctx.provide(名字, 对象) 提供服务，名字写进清单的 provides；用它的组件在清单写 requires、在插件写 inject。
 // 跨进程、跨页面用的服务走远程服务(ctx.relay)：提供方是主进程组件，名字同样写进清单的 provides；
-// 页面里的组件要用，清单的 requires 里要有这个名字(没有提供者也能工作的写 { "optional": true })。
+// 组件要用，清单的 requires 里要有这个名字(没有提供者也能工作的写 { "optional": true })。
 
 // ---------- 宿主 ----------
 
