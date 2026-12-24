@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
-import { downloadFault } from '../../_shared/download-fault.ts';
+import { faultOf } from '../../_shared/fault.ts';
 import { freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { ownName } from '../../_shared/own-name.ts';
 import { NOT_LISTENING, serveRecognizer } from '../../_shared/recognition.ts';
@@ -48,7 +48,7 @@ export function localRecognizer(deps: Deps): { name: string; apply(ctx: MainCont
 
       const state = (): LocalState => ({
         tier, packs: TIERS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading,
-        downloadFault: downloadFault(library.error), engineFault: port?.fault ?? null,
+        downloadFault: library.error && faultOf('disk', library.error), engineFault: port?.fault ?? null,
       });
 
       // 状态栏的一项：下载的进度

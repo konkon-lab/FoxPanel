@@ -8,7 +8,7 @@ import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { downloadFault } from '../../_shared/download-fault.ts';
+import { faultOf } from '../../_shared/fault.ts';
 import { loadLib } from '../../_shared/ffi.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ownName } from '../../_shared/own-name.ts';
@@ -76,7 +76,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       reader: settings.reader,
       packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })),
       downloading: library.downloading,
-      downloadFault: downloadFault(library.error),
+      downloadFault: library.error && faultOf('disk', library.error),
       engineFault: port?.fault ?? (fs.existsSync(runtime) ? null : `${runtime} is missing`),
       prompt,
       promptIsDefault: prompt === DEFAULT_PROMPT,

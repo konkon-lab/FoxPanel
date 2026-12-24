@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Locale, MainContext, StatusItem, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
-import { downloadFault } from '../../_shared/download-fault.ts';
+import { faultOf } from '../../_shared/fault.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ModelRunner, type ModelPack } from '../../_shared/model-runner.ts';
 import { ownName } from '../../_shared/own-name.ts';
@@ -18,11 +18,8 @@ import type { Line, LoadModel, Model, Timbre } from './engine.ts';
 import { windowsGpu, type Gpu } from './gpu.ts';
 import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
-import { loadModel, LowMemory, runningOut, sharedSpeaker, type Plan, type Speaker } from './speaker.ts';
-import {
-  DESCRIPTION_CHARS, isPack, PACKS, readPlaying, SIZES, TAKES,
-  type LocalState, type MemoryFault, type Pack, type Playing, type Size, type Voice,
-} from './state.ts';
+import { loadModel, runningOut, sharedSpeaker, type Plan, type Speaker } from './speaker.ts';
+import { DESCRIPTION_CHARS, isPack, PACKS, readPlaying, SIZES, TAKES, type LocalState, type Pack, type Playing, type Size, type Voice } from './state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
 import { nameOf, Voices } from './voices.ts';
 import { audible, concat, fromWav, level, toWav } from './wav.ts';
@@ -76,10 +73,6 @@ export function folderSetting(raw: unknown, data: string): string {
   if (!path.isAbsolute(chosen)) throw new Error(`the model folder has to be a full path: ${chosen}`);
   return chosen;
 }
-
-// 加载、设计出错的原因 → 状态里的写法
-export const memoryFault = (e: Error): MemoryFault =>
-  (e instanceof LowMemory ? { kind: 'memory', free: e.free, need: e.need } : { kind: 'other', text: e.message });
 
 // 合成一段；无声时更换随机种子重试一次，仍无声则报错
 async function speakPiece(speaker: Speaker, text: string, language: Language, voice: Timbre): Promise<Float32Array> {
@@ -159,9 +152,10 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         const list = voices.list();
         const { loading, fault } = models.state;
         return {
-          size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
-          loading, engineFault: fault && { pack: fault.pack, fault: memoryFault(fault.error) },
-          voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: design.error && memoryFault(design.error), playing,
+          size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading,
+          downloadFault: library.error && faultOf('disk', library.error),
+          loading, engineFault: fault && { pack: fault.pack, fault: faultOf('memory', fault.error) },
+          voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: design.error && faultOf('memory', design.error), playing,
         };
       };
 

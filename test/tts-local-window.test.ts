@@ -38,6 +38,8 @@ test('主窗口部分：读本组件的状态，校验通过后才更新，不�
   listener({ ...state, takes: '3' });
   listener({ ...state, packs: [{ pack: 'speak', total: 2, have: 1, ready: false }] });
   for (const engineFault of [{ fault: { kind: 'other', text: 'x' } }, { pack: 'speak', fault: null }, 'x']) listener({ ...state, engineFault });
+  listener({ ...state, designFault: { kind: 'disk', free: 1, need: 2 } });
+  listener({ ...state, downloadFault: 'x' });
   listener(null);
   assert.deepEqual(view.local.value, state);
   const failed: LocalState = {

@@ -537,7 +537,7 @@
 |---|---|
 | `components/_shared/download.ts` | 下载单个大文件：依次尝试各下载源，连接中断或 30 秒无响应时切换至下一个下载源继续下载；未完成部分保存在 `.part` 文件中，字节数和 sha256 均校验通过后才移至最终位置 |
 | `components/_shared/model-library.ts` | 一个文件夹里的几组模型文件：哪些组已下载齐全、下载进度，下载、取消、删除 |
-| `components/_shared/download-fault.ts` | 下载失败的原因在状态里的写法(磁盘空间不足时附带剩余与所需的字节数)，主进程部分和主窗口部分都用 |
+| `components/_shared/fault.ts` | 失败的原因在状态里的写法：空间不足(`LowSpace`，下载时是磁盘，本地的合成服务加载模型时是显存)附带剩余与所需的字节数，其他情况为错误文字；主进程部分和主窗口部分都用 |
 | `components/_shared/window/ModelFiles.vue`、`model-files.ts` | 「模型文件」一节的界面和文案 |
 | `components/_shared/window/remote-state.ts` | 主进程部分经 `ctx.state` 发布的状态的收窄(`keptState`)：收窄失败或为 `null` 时保留上一份；各组件的 `view.ts` 用 |
 

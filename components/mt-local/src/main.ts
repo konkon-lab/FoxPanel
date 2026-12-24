@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
-import { downloadFault } from '../../_shared/download-fault.ts';
+import { faultOf } from '../../_shared/fault.ts';
 import { textWeight } from '../../_shared/language.ts';
 import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { ModelRunner } from '../../_shared/model-runner.ts';
@@ -57,7 +57,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
 
       const state = (): LocalState => ({
         ...library.progress(PACK), downloading: library.downloading !== null,
-        downloadFault: downloadFault(library.error), engineFault: models.state.fault?.error.message ?? null,
+        downloadFault: library.error && faultOf('disk', library.error), engineFault: models.state.fault?.error.message ?? null,
       });
 
       // 状态栏的一项：下载的进度

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PART } from '../components/_shared/download.ts';
-import { DiskFull, downloadFault, readDownloadFault } from '../components/_shared/download-fault.ts';
+import { faultOf, LowSpace, readFault } from '../components/_shared/fault.ts';
 import { bytesOf, fileAt, hasBytes, Library, type ModelFile } from '../components/_shared/model-library.ts';
 
 const GB = 1024 ** 3;
@@ -130,7 +130,7 @@ test('磁盘空间不足时不开始下载；下载失败时保留原因，再�
   const dir = tempDir(t);
   const full = libraryIn(dir, { free: 1 });
   await full.library.download('first');
-  assert.ok(full.library.error instanceof DiskFull);
+  assert.ok(full.library.error instanceof LowSpace && full.library.error.kind === 'disk');
   assert.deepEqual([full.asked, full.library.downloading], [[], null]);
   const broken = libraryIn(dir);
   const running = broken.library.download('first');
@@ -220,10 +220,14 @@ test('删除一组时保留另一组的文件，另一组正在下载时亦然�
   assert.deepEqual(fs.readdirSync(dir).sort(), [`${A.name}${PART}`, SHARED.name].sort());
 });
 
-test('下载失败的原因：空间不足时包含剩余空间和所需空间，其他情况为错误文字；收到的不是这两种格式时为空', () => {
-  assert.deepEqual([null, new DiskFull(3, 4), new Error('x')].map(downloadFault), [null, { kind: 'disk', free: 3, need: 4 }, { kind: 'other', text: 'x' }]);
-  assert.deepEqual(
-    [{ kind: 'disk', free: 3, need: 4 }, { kind: 'other', text: 'x' }, { kind: 'disk', free: '3' }, { kind: 'other' }, {}, null, 'x'].map(readDownloadFault),
-    [{ kind: 'disk', free: 3, need: 4 }, { kind: 'other', text: 'x' }, null, null, null, null, null],
-  );
+test('失败的原因：磁盘、显存空间不足时包含剩余和所需字节数，其他情况为错误文字；没有失败时为 null，收到的格式不对或不是该类空间时为 undefined', () => {
+  for (const [kind, other] of [['disk', 'memory'], ['memory', 'disk']] as const) {
+    const low = { kind, free: 3, need: 4 };
+    const text = { kind: 'other', text: 'x' };
+    const errors = [new LowSpace(kind, 3, 4, 'low'), new Error('x'), new LowSpace(other, 3, 4, 'x')];
+    assert.deepEqual(errors.map(e => faultOf(kind, e)), [low, text, text]);
+    assert.deepEqual([low, text, null].map(v => readFault(kind, v)), [low, text, null]);
+    const bad = [{ ...low, kind: other }, { kind, free: '3' }, { kind: 'other' }, {}, undefined, 'x'];
+    assert.deepEqual(bad.map(v => readFault(kind, v)), bad.map(() => undefined));
+  }
 });

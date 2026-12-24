@@ -1,7 +1,7 @@
 // 主进程部分发给结果面板和主窗口部分的状态：格式和收到之后的收窄。多端共用，本模块不依赖 Node。
 
 import type { Text } from '@konkon-lab/foxpanel-sdk';
-import { readDownloadFault, type DownloadFault } from '../../_shared/download-fault.ts';
+import { readFault, type Fault } from '../../_shared/fault.ts';
 import { readPacks, type PackState } from '../../_shared/pack-state.ts';
 import { isObject, isText } from '../../_shared/util.ts';
 import { PACKS, type Pack } from './ocr-models.ts';
@@ -55,7 +55,7 @@ export interface Shared {
   reader: Pack;                          // 设置中选定的识别模型组
   packs: PackState<Pack>[];
   downloading: Pack | null;
-  downloadFault: DownloadFault | null;   // 最近一次下载失败的原因
+  downloadFault: Fault<'disk'> | null;   // 最近一次下载失败的原因
   engineFault: string | null;            // 识别用的运行库不能用的原因；能用时为 null
   prompt: string;                        // 当前使用的提示词
   promptIsDefault: boolean;              // 当前使用的是默认提示词
@@ -98,11 +98,9 @@ export function readState(v: unknown): Shared | null {
   const { connected, reader, downloading, engineFault, prompt, promptIsDefault } = v;
   const shot = readShot(v['shot']);
   const packs = readPacks(v['packs'], isPack);
+  const downloadFault = readFault('disk', v['downloadFault']);
   const translator = readTranslator(v['translator']);
-  if (typeof connected !== 'boolean' || !shot || !isPack(reader) || !packs || !translator) return null;
+  if (typeof connected !== 'boolean' || !shot || !isPack(reader) || !packs || downloadFault === undefined || !translator) return null;
   if ((downloading !== null && !isPack(downloading)) || !textOrNull(engineFault) || typeof prompt !== 'string' || typeof promptIsDefault !== 'boolean') return null;
-  return {
-    connected, shot, reader, packs, downloading, downloadFault: readDownloadFault(v['downloadFault']),
-    engineFault, prompt, promptIsDefault, translator,
-  };
+  return { connected, shot, reader, packs, downloading, downloadFault, engineFault, prompt, promptIsDefault, translator };
 }

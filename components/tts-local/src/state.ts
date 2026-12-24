@@ -1,7 +1,7 @@
 // 主进程部分发给主窗口部分的状态：格式及接收后的收窄。两侧共用，本文件不依赖 Node。
 
 import type { Text } from '@konkon-lab/foxpanel-sdk';
-import { readDownloadFault, type DownloadFault } from '../../_shared/download-fault.ts';
+import { readFault, type Fault } from '../../_shared/fault.ts';
 import { readPacks, type PackState } from '../../_shared/pack-state.ts';
 import { isCount, isObject, isText } from '../../_shared/util.ts';
 
@@ -24,27 +24,24 @@ export interface Voice {
   preset: boolean;         // 组件内置，不可重命名或删除
 }
 
-// 显卡任务的失败原因：显存不足时包含剩余和所需字节数，其他情况为错误文本
-export type MemoryFault = { kind: 'memory'; free: number; need: number } | { kind: 'other'; text: string };
-
 // 加载失败的一组模型及原因
 export interface EngineFault {
   pack: Pack;
-  fault: MemoryFault;
+  fault: Fault<'memory'>;
 }
 
 export interface LocalState {
   size: Size;                             // 说话用的模型的大小(设置 size)
   packs: PackState<Pack>[];
   downloading: Pack | null;
-  downloadFault: DownloadFault | null;    // 最近一次下载失败的原因
+  downloadFault: Fault<'disk'> | null;    // 最近一次下载失败的原因
   loading: boolean;                       // 正在加载模型
   engineFault: EngineFault | null;        // 最近一次加载失败的组及原因
   voices: Voice[];
   voice: string;                          // 选用的音色的 id；一个音色都没有时为空
   designing: boolean;
   takes: number;                          // 已生成但未保存的候选音色数
-  designFault: MemoryFault | null;        // 最近一次设计失败的原因
+  designFault: Fault<'memory'> | null;    // 最近一次设计失败的原因
   playing: Playing | null;                // 当前试听的音频
 }
 
@@ -64,17 +61,12 @@ export function samePlaying(a: Playing | null, b: Playing): boolean {
   return 'voice' in a ? 'voice' in b && a.voice === b.voice : 'take' in b && a.take === b.take;
 }
 
-function readMemoryFault(v: unknown): MemoryFault | null {
-  if (!isObject(v)) return null;
-  if (v['kind'] === 'memory' && typeof v['free'] === 'number' && typeof v['need'] === 'number') return { kind: 'memory', free: v['free'], need: v['need'] };
-  if (v['kind'] === 'other' && typeof v['text'] === 'string') return { kind: 'other', text: v['text'] };
-  return null;
-}
-
-function readEngineFault(v: unknown): EngineFault | null {
-  if (!isObject(v) || !isPack(v['pack'])) return null;
-  const fault = readMemoryFault(v['fault']);
-  return fault && { pack: v['pack'], fault };
+// 没有失败(null)时为 null，格式不对时为 undefined
+function readEngineFault(v: unknown): EngineFault | null | undefined {
+  if (v === null) return null;
+  if (!isObject(v) || !isPack(v['pack'])) return undefined;
+  const fault = readFault('memory', v['fault']);
+  return fault ? { pack: v['pack'], fault } : undefined;
 }
 
 function readVoice(v: unknown): Voice | null {
@@ -87,17 +79,17 @@ export function readState(v: unknown): LocalState | null {
   if (!isObject(v) || !isSize(v['size']) || !Array.isArray(v['voices'])) return null;
   const packs = readPacks(v['packs'], isPack);
   const voices = v['voices'].map(readVoice);
+  const downloadFault = readFault('disk', v['downloadFault']);
   const engineFault = readEngineFault(v['engineFault']);
+  const designFault = readFault('memory', v['designFault']);
   const { downloading, voice, takes } = v;
   if (!packs || voices.includes(null) || typeof voice !== 'string' || !isCount(takes)) return null;
   if (downloading !== null && !isPack(downloading)) return null;
-  if (v['engineFault'] !== null && !engineFault) return null;
+  if (downloadFault === undefined || engineFault === undefined || designFault === undefined) return null;
   if (typeof v['loading'] !== 'boolean' || typeof v['designing'] !== 'boolean') return null;
   return {
-    size: v['size'], packs, voices: voices.filter(x => x !== null),
-    downloading, downloadFault: readDownloadFault(v['downloadFault']),
-    loading: v['loading'], engineFault,
-    voice, designing: v['designing'], takes, designFault: readMemoryFault(v['designFault']),
+    size: v['size'], packs, downloading, downloadFault, loading: v['loading'], engineFault,
+    voices: voices.filter(x => x !== null), voice, designing: v['designing'], takes, designFault,
     playing: readPlaying(v['playing']),
   };
 }

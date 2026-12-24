@@ -2,8 +2,9 @@
 // 系统接口使用模拟实现；实际的系统库在 tts-local-native.test.ts 里调用。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { LowSpace } from '../components/_shared/fault.ts';
 import { gpuOn, type GpuSystem } from '../components/tts-local/src/gpu.ts';
-import { loadModel, LowMemory } from '../components/tts-local/src/speaker.ts';
+import { loadModel } from '../components/tts-local/src/speaker.ts';
 
 const GB = 1024 ** 3;
 const BIG = { total: 16 * GB, instance: 'luid_0x00000000_0x0000aaaa_' };
@@ -39,7 +40,7 @@ test('显存：各显卡均无专用显存时总量为 0，加载模型按显存
     const g = gpusOn({ adapters: () => adapters });
     assert.deepEqual(g.first.memory(), { total: 0, used: 0 });
     const plan = { talker: 'talker', codec: 'codec', memory: 2 * GB, warm: never };
-    await assert.rejects(loadModel(never, g.first, plan, new AbortController().signal), (e: unknown) => e instanceof LowMemory && e.free === 0 && e.need === 2.5 * GB);
+    await assert.rejects(loadModel(never, g.first, plan, new AbortController().signal), (e: unknown) => e instanceof LowSpace && e.kind === 'memory' && e.free === 0 && e.need === 2.5 * GB);
     assert.deepEqual(g.logs, []);
   }
 });

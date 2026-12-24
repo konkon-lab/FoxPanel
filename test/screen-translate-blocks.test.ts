@@ -334,7 +334,7 @@ test('状态：合格的原样使用，任一项格式不合格时整份不予�
   for (const bad of [null, {}, { ...state, connected: 1 }, { ...state, reader: 'latin' }, { ...state, downloading: 'latin' }, { ...state, prompt: null }, { ...state, promptIsDefault: 0 },
     { ...state, shot: { ...state.shot, phase: 'paused' } }, { ...state, shot: { ...state.shot, original: 'yes' } }, { ...state, shot: { ...state.shot, fault: 'gpu' } }, { ...state, shot: { ...state.shot, items: [{ ...item, status: 'ok' }] } },
     { ...state, shot: { ...state.shot, items: [{ ...item, translated: 5 }] } }, { ...state, packs: [{ pack: 'standard' }] }, { ...state, translator: { id: 5, name: null, prompt: null } },
-    { ...state, translator: { id: 'x', name: null, prompt: 'yes' } }, { ...state, engineFault: 5 }]) {
+    { ...state, translator: { id: 'x', name: null, prompt: 'yes' } }, { ...state, engineFault: 5 }, { ...state, downloadFault: { kind: 'memory', free: 1, need: 2 } }]) {
     assert.equal(readState(bad), null, JSON.stringify(bad));
   }
 });

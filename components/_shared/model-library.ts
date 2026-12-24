@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { StorageService } from '@konkon-lab/foxpanel-sdk';
 import { discard, download, partial, type Wanted } from './download.ts';
-import { DiskFull } from './download-fault.ts';
+import { LowSpace } from './fault.ts';
 import { errorText, isObject } from './util.ts';
 
 const REPORT_MS = 500;               // 下载进度的最短上报间隔(毫秒)
@@ -141,7 +141,7 @@ export class Library<P extends string> {
       await fs.promises.mkdir(dir, { recursive: true });
       const need = bytesOf(missing) - this.half(missing) + SPACE;
       const free = await deps.space(dir);
-      if (free < need) throw new DiskFull(free, need);
+      if (free < need) throw new LowSpace('disk', free, need, `not enough disk space: ${free} bytes free, ${need} needed`);
       let before = bytesOf(deps.packs[pack]) - bytesOf(missing);
       let reported = 0;
       for (const [i, file] of missing.entries()) {

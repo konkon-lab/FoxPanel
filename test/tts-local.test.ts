@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
+import { LowSpace } from '../components/_shared/fault.ts';
 import { Design } from '../components/tts-local/src/design.ts';
 import { RATE, type Line, type Model, type Timbre } from '../components/tts-local/src/engine.ts';
 import type { Gpu, Memory } from '../components/tts-local/src/gpu.ts';
 import { CODEC, DESIGNER, packsOf, SOURCES, SPEAKERS } from '../components/tts-local/src/models.ts';
-import { loadModel, LowMemory, runningOut, sharedSpeaker, type Plan, type Speaker } from '../components/tts-local/src/speaker.ts';
+import { loadModel, runningOut, sharedSpeaker, type Plan, type Speaker } from '../components/tts-local/src/speaker.ts';
 import { SIZES } from '../components/tts-local/src/state.ts';
 import { clean, framesFor, languageOf, LANGUAGES, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
 import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
@@ -300,7 +301,8 @@ test('加载模型：加载和预热期间不降低显卡优先级，之后降�
 
 test('加载模型：剩余显存不足模型所需加 0.5 GB 时不加载，错误带剩余和所需字节数；无法读取显存时仍加载', async () => {
   const full = gpuWith({ memory: () => ({ total: 16 * GB, used: 13 * GB }) });
-  await assert.rejects(full.load(), (e: unknown) => e instanceof LowMemory && e.free === 3 * GB && e.need === 3.5 * GB);
+  await assert.rejects(full.load(), (e: unknown) => e instanceof LowSpace && e.kind === 'memory' && e.free === 3 * GB && e.need === 3.5 * GB
+    && e.message === 'not enough GPU memory: 3.0 GB free, 3.5 GB needed');
   assert.deepEqual(full.events, []);
   const blind = gpuWith({ memory: () => null });
   assert.equal(await blind.load(), blind.model);

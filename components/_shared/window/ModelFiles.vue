@@ -3,13 +3,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { NButton } from 'naive-ui';
-import type { DownloadFault } from '../download-fault.ts';
+import type { Fault } from '../fault.ts';
 import { gb, t, type ModelPack } from './model-files.ts';
 import AskDialog from './AskDialog.vue';
 import DetailSection from './DetailSection.vue';
 import Notice from './Notice.vue';
 
-const props = defineProps<{ packs: readonly ModelPack[]; downloading: string | null; fault: DownloadFault | null; engineFault: string }>();
+const props = defineProps<{ packs: readonly ModelPack[]; downloading: string | null; fault: Fault<'disk'> | null; engineFault: string }>();
 const emit = defineEmits<{ download: [id: string]; cancel: []; remove: [id: string] }>();
 
 const percent = (p: ModelPack): number => Math.floor((100 * p.have) / p.total);
