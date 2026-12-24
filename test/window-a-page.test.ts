@@ -5,10 +5,9 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
 import type {
-  ComponentResult, ComponentRow, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowContext, WindowEntry, WindowPage, WindowSettings,
-  WindowSettingsService, WindowTable,
+  ComponentResult, ComponentRow, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowPage, WindowServices, WindowSettings, WindowSettingsService,
 } from '@konkon-lab/foxpanel-sdk';
-import { loadWindow } from './component-context.ts';
+import { loadWindow, type LoadedComponent, type Parts } from './component-context.ts';
 import { componentRow as row, offer } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { addTo } from '../src/renderer/table.ts';
@@ -31,6 +30,7 @@ registerHooks({
 });
 
 const toggle = (key: string): SettingDef => ({ key, type: 'toggle', label: key, default: false });
+const off = (): void => undefined;   // 不起作用的撤销函数
 
 // 打开组件页，选中 at 这个组件
 async function open(rows: ComponentRow[], at: string): Promise<FakeNode> {
@@ -44,24 +44,23 @@ const shown = (root: FakeNode): Record<string, unknown> => Object.fromEntries<un
 const field = (root: FakeNode, key: string): FakeNode => byTag(root, 'setting-control').find(n => n.props['field'] === key) ?? assert.fail(`没有设置项 ${key}`);
 const button = (root: FakeNode, title: string): FakeNode => byTag(root, 'button').find(n => n.props['title'] === title) ?? assert.fail(`没有按钮 ${title}`);
 
-test('组件管理：开发者模式由宿主保存，没有设置组件时显示在自己的详情里，有设置组件时登记到设置页「常规」', async () => {
+test('组件管理：开发者模式由宿主保存，没有设置组件时显示在自己的详情里，有设置组件时登记到设置页「常规」', async t => {
   const SELF = 'yanuo.window-components';
   const { default: plugin } = await import('../components/window-components/src/window.ts');
-  // 设置组件给出的服务；登记到设置页的各节
-  const section = (id: string): WindowSettingsService['sections']['general'] => ({ id, title: '', order: 0 });
-  const settings: WindowSettingsService = { sections: { general: section('general'), look: section('look'), about: section('about') }, edits: () => false };
-  const registered: WindowSettings[] = [];
-  let withSettings: (() => void) | null = null;
-  const window = {
-    page() { /* 不使用 */ }, settings: (s: WindowSettings) => registered.push(s),
-    add: (table: WindowTable, e: WindowEntry) => addTo(table, { owner: SELF, component: e.component, order: e.order ?? 0, index: 0, area: '' }),
-  };
-  const ctx = {
-    id: SELF, config: {}, window, settings, provide() { /* 不使用 */ }, i18n: { define() { /* 文案由 t 原样返回键 */ } }, effect: (run: () => unknown) => run(),
-    inject: (names: string[], fn: (inner: unknown) => void) => { if (names.includes('settings')) withSettings = () => fn(ctx); },
-  };
+  const registered: WindowSettings[] = [];   // 登记到设置页的各节
+  let remove = off;                          // 撤销组件详情里的一节
+  undo.push(() => { remove(); });
+  // 加载组件管理；provided 是设置组件给出的服务
+  const start = (provided: Parts<WindowServices>): Promise<LoadedComponent> => loadWindow(t, plugin, {
+    i18n: { define: off },
+    window: {
+      page: () => off,
+      settings: s => { registered.push(s); return off; },
+      add: (table, e) => remove = addTo(table, { owner: SELF, component: e.component, order: e.order ?? 0, index: 0, area: '' }) ?? assert.fail('登记表不存在'),
+    },
+  }, { provided });
   store.settings.components.devMode = true;
-  plugin.apply(ctx as unknown as WindowContext);
+  const alone = await start({});
 
   const root = await open([row(SELF), row('x.demo')], SELF);
   assert.deepEqual(patches, []);
@@ -74,7 +73,12 @@ test('组件管理：开发者模式由宿主保存，没有设置组件时显�
   assert.deepEqual(shown(root), {});
 
   nav.at = SELF;
-  (withSettings as (() => void) | null)?.();
+  await flush();
+  assert.deepEqual([shown(root), registered], [{ devMode: true }, []]);
+  await alone.unload();
+  remove();
+  const section = (id: string): WindowSettingsService['sections']['general'] => ({ id, title: '', order: 0 });
+  await start({ settings: { sections: { general: section('general'), look: section('look'), about: section('about') }, edits: () => false } });
   await flush();
   assert.deepEqual(shown(root), {});
   assert.deepEqual(registered.map(s => [s.id, s.order, s.rows?.map(r => [r.def.key, r.get()])]), [['general', 3, [['devMode', true]]]]);
@@ -251,7 +255,6 @@ test('组件页：侧栏的标题与页内标题在每种语言下相同', async
   const { default: plugin } = await import('../components/window-components/src/window.ts');
   const { default: texts } = await import('../components/window-components/src/locales.ts');
   const pages: WindowPage[] = [];
-  const off = (): void => undefined;
   await loadWindow(t, plugin, {
     i18n: { define: () => undefined },
     window: { page: page => { pages.push(page); return off; }, add: () => off },
