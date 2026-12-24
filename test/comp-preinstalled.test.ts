@@ -213,10 +213,11 @@ test('预装组件：第一次装时，依赖清单里已经有同一个包的�
   npmBundle(r.dir, 'yanuo.old', '1.0.0');
   npmBundle(r.dir, 'yanuo.new', '2.0.0');
   fs.writeFileSync(path.join(r.dir, 'package.json'), JSON.stringify({ dependencies: { [pkgName('yanuo.old')]: '1.0.0', [pkgName('yanuo.new')]: '2.0.0', 'foxpanel-component-other': '1.0.0' } }));
-  // 不支持 npm 包的旧版程序存放于组件目录中的副本
+  // 0.1.0-beta 存放于组件目录中的副本
   fs.mkdirSync(path.join(r.dir, 'yanuo.old'), { recursive: true });
   fs.mkdirSync(path.join(r.dir, 'test.zip-installed'), { recursive: true });
   assert.deepEqual(r.install(['yanuo.old', 'yanuo.new']), []);
+  assert.deepEqual(r.logs, ['info yanuo.old updated to 1.5.0', `info yanuo.old component folder replaced by ${pkgName('yanuo.old')}`]);
   assert.deepEqual([r.installed('yanuo.old'), r.installed('yanuo.new')], ['1.5.0', '2.0.0']);
   assert.deepEqual(r.deps(), { [pkgName('yanuo.new')]: '2.0.0', [pkgName('yanuo.old')]: '1.5.0', 'foxpanel-component-other': '1.0.0' });
   assert.ok(!fs.existsSync(path.join(r.dir, 'yanuo.old')));

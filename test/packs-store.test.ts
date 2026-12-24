@@ -334,7 +334,7 @@ test('预装的组合包：整个文件夹安装为一个包并记录一项，�
   assert.deepEqual(preinstall(r, order), ['test.asr', 'test.solo', 'test.tts']);
   assert.deepEqual(deps(r.dir), { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
   assert.deepEqual(record(r.dir), { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
-  assert.deepEqual(r.logs, ['info x installed 1.0.0', 'info test.solo installed 1.0.0']);
+  assert.deepEqual(r.logs, ['info x installed 1.0.0', `info test.main component folder replaced by ${PACK}`, 'info test.solo installed 1.0.0']);
   assert.equal(readPackage(moduleDir(r.dir, PACK))?.version, '1.0.0');
   // 组件目录中同 id 的文件夹已删除
   assert.equal(fs.existsSync(path.join(r.dir, 'test.main')), false);

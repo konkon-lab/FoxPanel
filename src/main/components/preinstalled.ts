@@ -129,7 +129,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
         // 装着的版本不比程序带的旧：保持不变。清单里写的版本和装着的不同时(换好文件夹之后、保存清单之前中断)以装着的为准
         wanted[unit.name] = cur.version;
       } else if (fresh || listed || unusable) {
-        // 组合包里的组件在组件项目里由其他包提供时，由组合包取代这些包
+        // 组合包里的组件在组件项目里由其他包提供时，由组合包取代这些包；从 0.2、0.3 升级时必需：这些版本的各预装组件单独成包
         const others = unit.pack ? Object.keys(wanted).filter(name => name !== unit.name && packageIds(project.folderOf(name)).some(id => unit.ids.includes(id))) : [];
         // 装上之前已有的组件不计为新装上的：装着的这个包里的(无法读出 id 时视为全部已有)，被取代的包里的，组件目录里有同 id 文件夹的
         const own = listed ? packageIds(dest) : [];
@@ -154,8 +154,13 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
         const why = unusable ? ` (the installed copy cannot be used: ${reasonLog(unusable)})` : '';
         deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}${why}`, 'info', unit.label);
       }
-      // 组件目录里同 id 的文件夹删掉：预装组件只以包的形式装着，若保留该文件夹，卸载包后它会被视为仍已安装的组件
-      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(project.dir, id), { recursive: true, force: true });
+      // 用于从 0.1.0-beta 升级：该版本的预装组件是组件目录里的文件夹。预装组件只以包的形式安装，
+      // 若保留同 id 的文件夹，卸载包后它会被视为仍已安装的组件，更新组合包时会被判为和已安装的组件重复
+      const folders = fresh ? unit.ids.map(id => ({ id, dir: path.join(project.dir, id) })).filter(({ dir }) => fs.existsSync(dir)) : [];
+      for (const { id, dir } of folders) {
+        deps.log(`component folder replaced by ${unit.name}`, 'info', id);
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
       record[unit.name] = unit.version;
     } catch (e) {
       // 没有记录新的版本，下次启动时重试
