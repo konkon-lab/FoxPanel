@@ -49,17 +49,15 @@ export class HangulEngine implements InputEngine {
     if (jamo) {
       const done = this.ko.letter(jamo);
       this.show();
-      return done ? host.insert(done) : host.emit();
+      if (done) host.insert(done);
+      return;
     }
     if (m?.digit && host.candidates.length) return this.select(candidateIndex(m.char));
     if (m) return host.insert(this.flush() + m.char);
-    if (code === 'Backspace' && this.ko.backspace()) {
-      this.show();
-      return host.emit();
-    }
+    if (code === 'Backspace' && this.ko.backspace()) return this.show();
     if (code === 'Enter' && host.composing) return host.insert(this.flush());
     const pending = this.flush();
-    if (pending) host.insert(pending, false);
+    if (pending) host.insert(pending);
     return host.editKey(code);
   }
 

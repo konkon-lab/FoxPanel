@@ -150,8 +150,7 @@ export class RimeEngine implements InputEngine {
   private apply(r: ImeResult): void {
     const katakana = this.katakana;
     this.host.show(katakana ? toKatakana(r.composition) : r.composition, r.compositionCaret, this.kana ? [] : r.candidates);
-    if (r.commit) this.host.insert(katakana ? toKatakana(r.commit) : r.commit, false);
-    this.host.emit();
+    if (r.commit) this.host.insert(katakana ? toKatakana(r.commit) : r.commit);
   }
 
   // 发请求并应用结果，返回结果；rime 不能用或出错返回 null

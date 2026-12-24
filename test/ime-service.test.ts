@@ -863,6 +863,34 @@ test('语音输入：键盘服务停下(组件卸载)时正在语音输入就让
   assert.ok(r.ime.stopped);
 });
 
+test('发布：一个操作改了状态时仅在结束时发布一次；没改状态的操作不发布', async () => {
+  const r = await ready('ja', { ja: 'hiragana' });
+  // 执行一个操作，返回其间发布的次数
+  const published = async (op: () => Promise<unknown>): Promise<number> => {
+    const before = r.states.length;
+    await op().catch(() => undefined);
+    return r.states.length - before;
+  };
+  // 输入框为空时的退格：记入 idleKey，输入框也处理一次
+  assert.equal(await published(() => r.key('Backspace')), 1);
+  // 假名上屏、符号交给 rime、rime 不处理时插入符号
+  r.ime.input = 'かな';
+  await r.type('a');
+  assert.equal(await published(() => r.key('Slash')), 1);
+  assert.deepEqual([r.last.text, r.last.composition], ['かなa/', '']);
+  assert.equal(await published(() => r.kb.act({ kind: 'lang', lang: 'zh' })), 1);
+  await r.type('ni');
+  assert.equal(await published(() => r.kb.act({ kind: 'send' })), 1);
+  assert.deepEqual([r.last.text, r.sent.at(-1)?.payload.text], ['', 'かなa/[ni]']);
+
+  // 粘贴时读取剪贴板出错：没有改动
+  r.clipboard.broken = true;
+  for (const kind of ['copy', 'clearOutputs', 'hidden', 'paste'] as const) assert.equal(await published(() => r.kb.act({ kind })), 0, kind);
+  assert.equal(await published(() => r.kb.act({ kind: 'output', id: 'x.none', on: true })), 0);
+  assert.equal(await published(() => r.kb.candidateSlice(0, 20)), 0);
+  await r.kb.stop();
+});
+
 test('复制、选区、清空', async () => {
   const r = await ready('zh');
   await r.kb.act({ kind: 'text', text: 'hello' });

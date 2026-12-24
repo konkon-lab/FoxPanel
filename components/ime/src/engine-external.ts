@@ -35,8 +35,7 @@ export class ExternalEngine implements InputEngine {
     if (result.revision <= (this.used.get(pack) ?? 0)) return;
     this.used.set(pack, result.revision);
     this.host.show(result.composition, result.compositionCaret, result.candidates, result.next);
-    if (result.commit) this.host.insert(result.commit, false);
-    this.host.emit();
+    if (result.commit) this.host.insert(result.commit);
   }
 
   // 发出调用并采用其结果，返回结果；提供方不存在、出错或返回格式不正确时返回 null

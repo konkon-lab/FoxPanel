@@ -1,7 +1,8 @@
 // VR 键盘的输入：键盘面板发来的键位交给当前语言和模式的输入引擎(engine.ts：直接打字母、rime、内置韩文、外接输入引擎)，
 // 引擎给出的输入串和候选放进键盘状态，上屏文字插入输入框。发送、自动送出、PIN 在 outbox.ts。
 // 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、rime 引擎部署前后和工作线程终止后的切换)
-// 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)。
+// 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)；
+// 它们只改状态并以 touch 标明，一个操作结束时由队列发布一次。
 
 import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
@@ -60,6 +61,7 @@ export class KeyboardService {
   private dictation = '';
   private heldOutside = false;                // 本次按住的退格或方向键始于输入框为空时
   private idleKey: IdleKeyNotice | null = null;   // 输入框为空时最近一次按下的退格或方向键
+  private touched = false;                    // 正在执行的操作改了状态，结束时需要发布
   private ops: Promise<unknown> = Promise.resolve();   // 操作队列的末尾
 
   constructor(deps: KeyboardDeps) {
@@ -93,9 +95,21 @@ export class KeyboardService {
 
   // 加入操作队列末尾执行，返回其结果；前面的操作失败不影响后续操作
   private enqueue<T>(op: () => T | Promise<T>): Promise<T> {
-    const p = this.ops.then(op);
+    const p = this.ops.then(() => this.run(op));
     this.ops = p.catch(() => undefined);
     return p;
+  }
+
+  // 执行一个操作；它改了状态时(中途出错的同样)结束时发布一次
+  private async run<T>(op: () => T | Promise<T>): Promise<T> {
+    try {
+      return await op();
+    } finally {
+      if (this.touched) {
+        this.touched = false;
+        this.deps.broadcast(this.snapshot());
+      }
+    }
   }
 
   // 排队执行、不等结果的操作：出错记日志
@@ -116,8 +130,9 @@ export class KeyboardService {
     };
   }
 
-  private emit(): void {
-    this.deps.broadcast(this.snapshot());
+  // 状态有变(含从依赖项读取的语言列表、设置、发送目标等)：操作结束时发布
+  private touch(): void {
+    this.touched = true;
   }
 
   // 语言开关、顺序、界面语言、发送目标或语音输入变化时：重新确定当前语言(已停用时使用第一个已启用的语言)，并发布新状态
@@ -162,10 +177,10 @@ export class KeyboardService {
         this.compositionCaret = caret;
         this.candidates = candidates.filter(c => !hasEmoji(c.text));
         this.candidatesNext = next;
+        this.touch();
       },
-      insert: (text, emit) => this.insert(text, emit),
+      insert: text => this.insert(text),
       editKey: code => this.editKey(code),
-      emit: () => this.emit(),
       log: this.deps.log,
     };
   }
@@ -180,11 +195,12 @@ export class KeyboardService {
     await this.useCurrent();
   }
 
-  // 按设置确定当前语言包、模式和处理它们的引擎：语言包或引擎变化时，前一个引擎释放资源并丢弃未完成的输入；最后发布一次状态
+  // 按设置确定当前语言包、模式和处理它们的引擎：语言包或引擎变化时，前一个引擎释放资源并丢弃未完成的输入
   private async useCurrent(): Promise<void> {
     const { lang, modes } = this.deps.settings();
     const pack = currentPack(this.deps.packs(), lang);
     const engine = this.engineOf(pack, modeOf(pack, modes));
+    this.touch();
     if (pack.id !== this.lang || engine !== this.active) {
       await this.active.release();
       await this.active.discard();
@@ -192,7 +208,6 @@ export class KeyboardService {
       this.active = engine;
     }
     await this.active.use();
-    this.emit();
   }
 
   // 外接输入引擎自身发生的变化：仅处理属于当前语言的变化
@@ -217,9 +232,9 @@ export class KeyboardService {
 
   // ---------- 文字 ----------
 
-  private insert(s: string, emit = true): void {
+  private insert(s: string): void {
     this.buf.insert(s);
-    this.changed(emit);
+    this.changed();
   }
 
   // 不经过输入引擎的一段文字：输入中的内容上屏后插入
@@ -230,9 +245,9 @@ export class KeyboardService {
   }
 
   // 输入框的文字变了
-  private changed(emit = true): void {
+  private changed(): void {
     this.outbox.textChanged();
-    if (emit) this.emit();
+    this.touch();
   }
 
   private async clean(): Promise<void> {
@@ -263,10 +278,10 @@ export class KeyboardService {
       case 'select': return this.active.select(a.index);
       case 'caret':
         this.buf.moveTo(a.position);
-        break;
+        return this.touch();
       case 'range':
         this.buf.select(a.start, a.end);
-        break;
+        return this.touch();
       case 'paste': {
         const text = await this.deps.clipboard.read();
         if (text) this.insert(text.replace(/\r?\n/g, ' '));
@@ -276,15 +291,13 @@ export class KeyboardService {
         this.deps.clipboard.write(this.buf.hasSelection ? this.buf.selected : this.buf.text);
         return;
       case 'clear': return this.clean();
-      case 'hidden':
-        await this.active.release();
-        break;
+      case 'hidden': return this.active.release();
       case 'send': return this.send();
       case 'dictate':
         this.dictating = !this.dictating && this.deps.canDictate();
         this.deps.dictate(this.dictating);
         this.dictation = '';
-        break;
+        return this.touch();
       case 'clearOutputs':
         this.deps.clearOutputs();
         return;
@@ -295,16 +308,15 @@ export class KeyboardService {
       case 'lang': return this.setLang(a.lang, a.mode);
       case 'settings': return this.updateSettings(a.patch);
     }
-    this.emit();
   }
 
-  // 输入框为空时的退格、方向键记入状态(序号加 1)并发布一次；按下时仍有文字的，即使本次长按将其删空也不记录
+  // 输入框为空时的退格、方向键记入状态(序号加 1)；按下时仍有文字的，即使本次长按将其删空也不记录
   private idlePressed(key: IdleKey, repeat: boolean): void {
     const empty = !this.buf.text && !this.composing && !this.dictation;
     if (!repeat || !empty) this.heldOutside = empty;
     if (!empty || !this.heldOutside) return;
     this.idleKey = { seq: (this.idleKey?.seq ?? 0) + 1, key, repeat };
-    this.emit();
+    this.touch();
   }
 
   // 一个键：Tab 是四个空格，输入中的内容上屏后插入；别的交给当前语言的引擎
@@ -326,7 +338,7 @@ export class KeyboardService {
       case 'ArrowDown': this.buf.moveTo(this.buf.text.length); break;
       default: return;
     }
-    this.emit();
+    this.touch();
   }
 
   // 修改一种语言的模式(主窗口的语言详情)：在队列中执行时才读取各语言的模式，避免覆盖先前的模式改动
@@ -337,9 +349,9 @@ export class KeyboardService {
   private async updateSettings(patch: Partial<KeyboardSettings>): Promise<void> {
     this.deps.save(patch);
     this.outbox.settingsChanged(patch);
+    this.touch();
     // 当前语言或某个语言的模式变了
     if (patch.modes !== undefined || patch.lang !== undefined) await this.useCurrent();
-    else this.emit();
   }
 
   // ---------- 语音输入 ----------
@@ -350,11 +362,12 @@ export class KeyboardService {
       if (!final) {
         if (!this.dictating) return;
         this.dictation = text;
-        return this.emit();
+        return this.touch();
       }
       this.dictation = '';
+      this.touch();
       const sentence = text.trim();
-      return sentence ? this.typeText(sentence) : this.emit();
+      if (sentence) return this.typeText(sentence);
     });
   }
 
@@ -364,7 +377,7 @@ export class KeyboardService {
       if (!this.dictating) return;
       this.dictating = false;
       this.dictation = '';
-      this.emit();
+      this.touch();
     });
   }
 
@@ -390,7 +403,6 @@ export class KeyboardService {
       } finally {
         // 导入之后(出错时同样)线程里是新会话：重新选择当前语言的方案
         await this.active.use();
-        this.emit();
       }
     });
   }

@@ -4,18 +4,17 @@
 import type { CandidateItem, CandidateSlice, ImePack, KeyboardStatus, KeyCode, MainContext, PackMode } from '@konkon-lab/foxpanel-sdk';
 import type { KeyMeaning } from './keys.ts';
 
-// 键盘流程给引擎用的部分
+// 键盘流程给引擎用的部分。引擎只改状态，一个操作结束时由操作队列统一发布
 export interface EngineHost {
   readonly pack: ImePack;                          // 当前语言
   readonly mode: PackMode;                         // 当前语言的模式
   readonly composition: string;                    // 显示着的输入串
   readonly candidates: readonly CandidateItem[];   // 显示着的候选
   readonly composing: boolean;                     // 存在未完成的输入
-  // 替换显示的输入串和候选，不发布状态；next = 候选未完整提供时继续获取的起始位置
+  // 替换显示的输入串和候选；next = 候选未完整提供时继续获取的起始位置
   show(composition: string, caret: number, candidates: CandidateItem[], next?: number | null): void;
-  insert(text: string, emit?: boolean): void;      // 文字插入输入框；emit 为 false 时不推状态
+  insert(text: string): void;                      // 文字插入输入框
   editKey(code: KeyCode): Promise<void> | void;    // 输入框里的编辑键
-  emit(): void;                                    // 推状态
   log: MainContext['log'];
 }
 
