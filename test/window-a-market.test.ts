@@ -42,18 +42,23 @@ test('市场卡片：单组件包按同 id 的组件算状态，没从 npm 装�
   assert.equal(cardOf(item('foxpanel-component-two', summary('a.two', 'service', true)), src()).desc, 'npm 上的简介');
 });
 
-test('市场卡片：列出的版本不适用于当前程序时，已安装的包不算可更新', () => {
+test('市场卡片：列出的版本不适用于当前程序时，未安装的带原因；已安装并能使用的不算可更新，也不带原因', () => {
   const reason = { kind: 'appOld', needs: '0.6.0' } as const;
   const one = { ...item('foxpanel-component-one', summary('a.one', 'skin', false)), reason };
-  assert.equal(cardOf(one, src()).state, 'notInstalled');
-  assert.equal(cardOf(one, src([row('a.one', { npm: one.name, version: '1.0.0' })])).state, 'installed');
-  assert.equal(cardOf({ ...PACK, reason }, src(packRows('1.1.0'), [{ ...INFO, version: '1.1.0' }])).state, 'installed');
+  const card = (i: MarketItem, from: Parameters<typeof cardOf>[1]) => {
+    const c = cardOf(i, from);
+    return [c.state, c.broken, c.reason];
+  };
+  assert.deepEqual(card(one, src()), ['notInstalled', false, reason]);
+  assert.deepEqual(card(one, src([row('a.one', { npm: one.name, version: '1.0.0' })])), ['installed', false, null]);
+  assert.deepEqual(card({ ...PACK, reason }, src(packRows('1.1.0'), [{ ...INFO, version: '1.1.0' }])), ['installed', false, null]);
 });
 
-test('市场卡片：装着而不能使用的包算已安装，能直接更换为适用的版本，「打开」去组件页的「不能使用」', () => {
+test('市场卡片：装着而不能使用的包算已安装，能直接更换为适用的版本，没有适用的版本时带原因，「打开」去组件页的「不能使用」', () => {
   const one = item('foxpanel-component-one', summary('a.one', 'skin', false));
   const card = (more: Partial<MarketItem>, version: string | null, rows: ComponentRow[] = []) => {
     const c = cardOf({ ...one, ...more }, src(rows, [], [broken(one.name, ['a.one'], version)]));
+    assert.deepEqual([c.broken, c.reason], [true, more.reason ?? null]);
     return [c.state, c.installed, c.open];
   };
   const open = { group: BROKEN_KEY };

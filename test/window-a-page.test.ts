@@ -297,7 +297,7 @@ test('市场页的安装确认框：标题、替换的版本、含代码的提�
   const content: MarketItem['content'] = { kind: 'component', component: { id: 'x.new', form: 'service', name: 'new', code: true } };
   const item: MarketItem = { name: 'foxpanel-component-new', version: '2.0.0', reason: null, description: '', date: '', publisher: 'someone', downloads: 0, repository: '', content };
   Object.assign(store.comps, { rows: [row('x.new', { npm: item.name })], packs: [], unusable: [] });
-  Object.assign(market, { items: [item], pkg: { name: item.name, version: '2.0.0', blocked: null, versions: [], content, license: 'MIT', readme: '' } });
+  Object.assign(market, { items: [item], info: () => ({ name: item.name, version: '2.0.0', blocked: null, versions: [], content, license: 'MIT', readme: '' }) });
   npmOps.length = 0;
   const root = mount(await load('../components/window-market/src/MarketPage.vue'));
   await flush();
@@ -306,7 +306,7 @@ test('市场页的安装确认框：标题、替换的版本、含代码的提�
   const dialog = byTag(root, 'n-modal')[0] ?? assert.fail('没有确认框');
   const buttons = byTag(dialog, 'n-button');
   assert.deepEqual([byTag(dialog, 'h2').map(textOf), byClass(dialog, 'meta').map(textOf), byClass(dialog, 'warn').map(textOf), buttons.map(textOf)],
-    [['comp.installTitle'], ['mk.from', 'comp.replaces'], ['comp.codeWarn'], ['comp.cancel', 'comp.confirmInstall']]);
+    [['mk.installTitle'], ['mk.from', 'comp.replaces'], ['comp.codeWarn'], ['comp.cancel', 'comp.confirmInstall']]);
   fire(buttons[1]!, 'onClick');
   await flush();
   assert.deepEqual([byTag(root, 'n-modal').length, npmOps], [0, [{ op: 'add', name: item.name, version: '2.0.0' }]]);

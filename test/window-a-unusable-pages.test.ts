@@ -4,10 +4,10 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h } from 'vue';
-import type { MarketItem, Messages, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
+import type { MarketItem, MarketPackage, MarketVersion, Messages, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 import { componentRow as row } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
-import { define, market, nav, patches, removedFolders, store } from './window-a-stub.ts';
+import { define, market, nav, npmOps, patches, removedFolders, store } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -35,9 +35,10 @@ define({ 'zh-Hans': texts } as Messages);
 beforeEach(() => {
   Object.assign(store.comps, { rows: [], packs: [], unusable: [] });
   store.settings.components.groups = [];
-  Object.assign(market, { items: [], pkg: null });
+  Object.assign(market, { items: [], info: undefined });
   patches.length = 0;
   removedFolders.length = 0;
+  npmOps.length = 0;
 });
 
 const itemOf = (name: string, more: Partial<MarketItem> = {}): MarketItem => ({
@@ -208,4 +209,87 @@ test('市场页：带包名打开时搜索框填入包名、只列出该包，�
   service.open();
   const all = await view();
   assert.deepEqual([all.search.value, all.names()], ['', ['lyrics', 'clock']]);
+});
+
+// 打开市场页，搜索框为空
+async function openMarket(): Promise<FakeNode> {
+  Object.assign(nav, { page: 'market', at: null });
+  const root = mount(await load('../components/window-market/src/MarketPage.vue'));
+  await flush();
+  return root;
+}
+
+test('市场页：没有适用版本的包在卡片上写明原因、不能安装；装着而不能使用的包标「不能使用」，能更新时按钮是「更新」，否则写明原因并可打开', async () => {
+  const { comps } = await import('../components/_shared/window/components-service.ts');
+  comps.value = {} as NonNullable<typeof comps.value>;
+  undo.push(() => { comps.value = null; });
+  const appOld = { kind: 'appOld', needs: '0.7.0' } as const;
+  const appNew = { kind: 'appNew', range: '^0.4.0' } as const;
+  store.comps.rows = [row('x.clock', { npm: 'foxpanel-component-clock', version: '1.0.0' })];
+  store.comps.unusable = [brokenOf('lyrics', appNew), brokenOf('beat', appNew)];
+  market.items = [itemOf('fresh'), itemOf('old', { reason: { kind: 'missing' } }), itemOf('lyrics'), itemOf('beat', { reason: appOld }), itemOf('clock', { reason: appOld })];
+  const root = await openMarket();
+  const seen = byClass(root, 'card').map(card => {
+    const [button] = byTag(card, 'n-button');
+    return [textOf(byTag(card, 'h2')[0]!), byClass(card, 'warn').map(textOf).join(), textOf(button!), button!.props['disabled'] === true];
+  });
+  assert.deepEqual(seen, [
+    ['fresh', '', '安装', false],
+    ['old', '没有写明适用的程序版本，不能使用。', '安装', true],
+    ['lyrics不能使用', '', '更新', false],
+    ['beat不能使用', '至少需要程序 0.7.0，当前为 0.5.0。', '打开', false],
+    ['clock已安装', '', '打开', false],
+  ]);
+  assert.match(textOf(byClass(root, 'card')[2]!), /alice · 1\.0\.0 → 2\.0\.0 · /);
+});
+
+test('安装确认框：列出仓库的各版本，不适用的附原因、不能选；改选后按该版本重新取详情，读取期间不能安装，前一次的结果不用', async () => {
+  const appOld = { kind: 'appOld', needs: '0.7.0' } as const;
+  const versions: MarketVersion[] = [{ version: '4.0.0', reason: appOld }, { version: '3.4.0', reason: null }, { version: '3.3.0', reason: null }, { version: '3.2.0', reason: null }];
+  const item = itemOf('lyrics', { version: '3.4.0' });
+  market.items = [item];
+  const asked: unknown[] = [];
+  const answers: ((pkg: MarketPackage) => void)[] = [];
+  const pkgAt = (version: string, license: string): MarketPackage => ({ name: item.name, version, versions, license, readme: '', content: item.content, blocked: null });
+  market.info = (name, version) => {
+    asked.push([name, version]);
+    return new Promise(r => { answers.push(r); });
+  };
+  const root = await openMarket();
+  await click(byTag(byClass(root, 'card')[0]!, 'n-button')[0]);
+  answers[0]?.(pkgAt('3.4.0', 'MIT'));
+  await flush();
+  const dialog = (): FakeNode => byTag(root, 'n-modal')[0] ?? assert.fail('没有确认框');
+  const select = (): FakeNode => byTag(dialog(), 'n-select')[0] ?? assert.fail('没有版本下拉');
+  const ok = (): FakeNode => byTag(dialog(), 'n-button')[1]!;
+  const seen = (): unknown[] => [select().props['value'], ok().props['disabled'], /许可证 (\S+)/.exec(textOf(dialog()))?.[1], byClass(dialog(), 'warn').map(textOf)];
+  const earlier = (v: string): string => `最新的 4.0.0 至少需要程序 0.7.0，当前为 0.5.0。已选择适用的 ${v}。`;
+  assert.equal(textOf(byTag(dialog(), 'h2')[0]!), '安装 lyrics');
+  assert.deepEqual(select().props['options'], [
+    { value: '4.0.0', label: '4.0.0 · 至少需要程序 0.7.0，当前为 0.5.0。', disabled: true },
+    ...['3.4.0', '3.3.0', '3.2.0'].map(v => ({ value: v, label: v, disabled: false })),
+  ]);
+  assert.deepEqual(seen(), ['3.4.0', false, 'MIT', [earlier('3.4.0')]]);
+
+  const pick = async (version: string): Promise<void> => {
+    fire(select(), 'onUpdate:value', version);
+    await flush();
+  };
+  await pick('3.3.0');
+  await pick('3.2.0');
+  assert.deepEqual(seen(), ['3.2.0', true, 'MIT', [earlier('3.4.0')]]);
+  answers[1]?.(pkgAt('3.3.0', 'ISC'));
+  await flush();
+  assert.deepEqual(seen(), ['3.2.0', true, 'MIT', [earlier('3.4.0')]]);
+  answers[2]?.(pkgAt('3.2.0', 'GPL'));
+  await flush();
+  assert.deepEqual(seen(), ['3.2.0', false, 'GPL', [earlier('3.2.0')]]);
+  assert.deepEqual(asked, ['3.4.0', '3.3.0', '3.2.0'].map(v => [item.name, v]));
+
+  // 无法读取改选的版本：显示错误，仍为此前的版本
+  market.info = undefined;
+  await pick('3.3.0');
+  assert.deepEqual(seen(), ['3.2.0', false, 'GPL', ['not found', earlier('3.2.0')]]);
+  await click(ok());
+  assert.deepEqual(npmOps, [{ op: 'add', name: item.name, version: '3.2.0' }]);
 });

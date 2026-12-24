@@ -52,8 +52,11 @@ export const removed: string[] = [];
 export const removedFolders: string[] = [];
 export const npmOps: NpmOp[] = [];
 export const reply: { next: ComponentResult | Promise<ComponentResult> } = { next: { ok: true } };
-// 市场的包：搜索列出的各项，和 fox.marketInfo 答复的详情
-export const market = { items: [] as MarketItem[], pkg: null as MarketPackage | null };
+// 市场的包：搜索列出的各项，和 fox.marketInfo 对一个包的一个版本的答复(没有给出时答复没有这个包)
+export const market = {
+  items: [] as MarketItem[],
+  info: undefined as ((name: string, version?: string) => MarketPackage | Promise<MarketPackage>) | undefined,
+};
 // 查看密钥明文(fox.compSecretReveal)的下一次答复
 export const verified: { next: SecretReveal } = { next: { ok: false, error: 'canceled' } };
 export const fox = {
@@ -74,8 +77,8 @@ export const fox = {
     return Promise.resolve(reply.next);
   },
   marketSearch: (): Promise<{ ok: true; items: MarketItem[] }> => Promise.resolve({ ok: true, items: market.items }),
-  marketInfo: (): Promise<{ ok: true; pkg: MarketPackage } | { ok: false; error: string }> =>
-    Promise.resolve(market.pkg ? { ok: true, pkg: market.pkg } : { ok: false, error: 'not found' }),
+  marketInfo: async (name: string, version?: string): Promise<{ ok: true; pkg: MarketPackage } | { ok: false; error: string }> =>
+    (market.info ? { ok: true, pkg: await market.info(name, version) } : { ok: false, error: 'not found' }),
   compSecretReveal: (): Promise<SecretReveal> => Promise.resolve(verified.next),
 };
 

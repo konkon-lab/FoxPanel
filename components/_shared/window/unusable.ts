@@ -1,7 +1,7 @@
-// 不能使用的组件包的说明：包的名称和版本、原因；安装失败时显示的文字；装着的包能否更新到一个版本。
+// 不能使用的组件包的说明：包的名称和版本、原因；版本下拉里各版本的文字；安装失败时显示的文字；装着的包能否更新到一个版本。
 
 import { compareVersions, locale, store, textOf } from '@konkon-lab/foxpanel-window';
-import type { InstallResult, UnusablePackage, UnusableReason } from '@konkon-lab/foxpanel-sdk';
+import type { InstallResult, MarketVersion, UnusablePackage, UnusableReason } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 
 export const BROKEN_KEY = 'd:broken';   // 组件页列出不能使用的包的「不能使用」一段的 key
@@ -19,6 +19,9 @@ export function reasonText(reason: UnusableReason): string {
     case 'invalid': return t('comp.unusable.invalid', { errors: reason.errors.join('；') });
   }
 }
+
+// 版本下拉里一项的文字：版本号，不能用于当前程序的附原因
+export const versionLabel = ({ version, reason }: MarketVersion): string => (reason === null ? version : `${version} · ${reasonText(reason)}`);
 
 // 操作失败时显示的文字：包不能使用时是包名和原因，其他失败是主进程给的错误
 export const failureText = (r: Exclude<InstallResult, { ok: true }>): string =>

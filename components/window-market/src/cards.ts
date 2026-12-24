@@ -2,7 +2,7 @@
 // 左栏类别的计数和筛选，安装确认框里的成员表和被替换的版本。
 
 import { textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled, UnusableReason } from '@konkon-lab/foxpanel-sdk';
 import { formNameIn } from '../../_shared/window/i18n.ts';
 import { packKey } from '../../_shared/window/packs.ts';
 import { BROKEN_KEY, canUpdate } from '../../_shared/window/unusable.ts';
@@ -45,6 +45,8 @@ export interface Card {
   installed: string | null;              // 从 npm 装的这个包的版本；未安装、版本无法读取时为 null
   open: Target | null;                   // 未安装时为 null
   state: State;
+  broken: boolean;                       // 装着而不能使用
+  reason: UnusableReason | null;         // 列出的版本不适用于当前程序的原因；装着并能使用的包为 null
 }
 
 // 生成卡片所需的数据：组件列表、已安装的组合包、不能使用的包和界面语言
@@ -70,12 +72,15 @@ export function listedMembers(members: readonly Member[]): { listed: Member[]; m
 
 // 从 npm 装的包 item 的状态、已装的版本和「打开」的目标：不能使用的包打开「不能使用」，其余(含未安装的)打开 local。
 // 列出的版本适用于当前程序，且能从已装的版本更新到它时才算可更新(见 canUpdate)
-function installedOf(item: MarketItem, src: CardSource, local: Target | null): Pick<Card, 'installed' | 'open' | 'state'> {
-  const broken = src.unusable.find(u => u.npm === item.name);
-  const from = broken ?? src.rows.find(r => r.npm === item.name);
-  if (!from) return { installed: null, open: local, state: 'notInstalled' };
-  const updatable = item.reason === null && canUpdate(from.version, broken !== undefined, item.version);
-  return { installed: from.version, open: broken ? { group: BROKEN_KEY } : local, state: updatable ? 'updatable' : 'installed' };
+function installedOf(item: MarketItem, src: CardSource, local: Target | null): Pick<Card, 'installed' | 'open' | 'state' | 'broken' | 'reason'> {
+  const unusable = src.unusable.find(u => u.npm === item.name);
+  const from = unusable ?? src.rows.find(r => r.npm === item.name);
+  if (!from) return { installed: null, open: local, state: 'notInstalled', broken: false, reason: item.reason };
+  const broken = unusable !== undefined;
+  const updatable = item.reason === null && canUpdate(from.version, broken, item.version);
+  return {
+    installed: from.version, open: broken ? { group: BROKEN_KEY } : local, state: updatable ? 'updatable' : 'installed', broken, reason: broken ? item.reason : null,
+  };
 }
 const distinct = <T>(list: readonly T[]): T[] => [...new Set(list)];
 

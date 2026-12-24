@@ -1,7 +1,8 @@
 <!-- 市场页：标题行(刷新)；左栏按类别(各种形式和组合包)、状态(未安装 / 已安装 / 可更新)、纯数据筛选，带数量；右边搜索、排序和卡片
-     (名字和已安装 / 可更新标记、作者、版本、更新时间、简介、类别、纯数据、月下载量；按钮是安装、更新或打开)。
+     (名字和已安装 / 可更新 / 不能使用标记、作者、版本、更新时间、简介、类别、纯数据、月下载量；按钮是安装、更新或打开)。
+     没有适用于当前程序的版本时，卡片上写明原因，不能安装。
      组合包一张卡片：包名、包简介、成员表(组件名和形式，标注主组件)、「组合包 · N 个组件」。
-     安装前显示确认框(许可证、发布者、被替换的版本、组合包的各组件、含程序的提示、不能安装的原因) -->
+     安装前显示确认框(许可证、发布者、版本、被替换的版本、组合包的各组件、含程序的提示、选择较早版本的原因、不能安装的原因)；更改版本后按该版本显示 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NSelect } from 'naive-ui';
@@ -9,12 +10,12 @@ import { Download, Package, Puzzle, RefreshCcw, Search } from '@lucide/vue';
 import { fox, locale, store } from '@konkon-lab/foxpanel-window';
 import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { blockText } from './block-text.ts';
+import { blockText, earlierText } from './block-text.ts';
 import { cardOf, categoryCounts, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
 import { query } from './place.ts';
 import { comps } from '../../_shared/window/components-service.ts';
 import { formText } from '../../_shared/window/i18n.ts';
-import { failureText } from '../../_shared/window/unusable.ts';
+import { failureText, reasonText, versionLabel } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import DialogBox from '../../_shared/window/DialogBox.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
@@ -98,7 +99,13 @@ function ago(date: string): string {
 const count = (n: number): string => n.toLocaleString(locale.value);
 
 // 安装确认：读取包详情(许可证、不能安装的原因)；对话框关闭动画结束后清除内容
-const confirming = ref<{ item: MarketItem; pkg: MarketPackage } | null>(null);
+interface Confirm {
+  item: MarketItem;
+  pkg: MarketPackage;       // 所选版本的详情
+  reading: string | null;   // 改选的版本，正在读取它的详情；没有时为 null
+  failed: string;           // 读取改选的版本时的错误；仍显示此前的版本
+}
+const confirming = ref<Confirm | null>(null);
 const show = ref(false);
 async function ask(i: MarketItem): Promise<void> {
   error.value = '';
@@ -106,10 +113,24 @@ async function ask(i: MarketItem): Promise<void> {
   const r = await fox.marketInfo(i.name, i.version);
   working.value = null;
   if (r.ok) {
-    confirming.value = { item: i, pkg: r.pkg };
+    confirming.value = { item: i, pkg: r.pkg, reading: null, failed: '' };
     show.value = true;
   } else error.value = r.error;
 }
+// 改选版本：读取该版本的详情；读取期间再改选别的版本时，前一次的结果不用
+async function pick(version: string): Promise<void> {
+  const c = confirming.value;
+  if (!c) return;
+  c.reading = version;
+  c.failed = '';
+  const r = await fox.marketInfo(c.item.name, version);
+  if (c.reading !== version) return;
+  c.reading = null;
+  if (r.ok) c.pkg = r.pkg;
+  else c.failed = r.error;
+}
+const versionOptions = computed(() => (confirming.value?.pkg.versions ?? []).map(v => ({ value: v.version, label: versionLabel(v), disabled: v.reason !== null })));
+const earlier = computed(() => (confirming.value ? earlierText(confirming.value.pkg) : null));
 const replaces = computed(() => (confirming.value ? replacedVersion(confirming.value.item, src.value) : null));
 // 确认框的标题：同卡片上的名字
 const confirmName = computed(() => (confirming.value ? cardOf(confirming.value.item, src.value).name : ''));
@@ -173,19 +194,21 @@ async function install(): Promise<void> {
         <p v-if="error" class="error" @click="error = ''">{{ error }}</p>
 
         <div v-if="shown.length" class="grid">
-          <article v-for="{ item, body, name, desc, dataOnly: plain, installed, open, state: st } in shown" :key="item.name" class="card">
+          <article v-for="{ item, body, name, desc, dataOnly: plain, installed, open, state: st, broken, reason } in shown" :key="item.name" class="card">
             <div class="top">
               <span class="icon" aria-hidden="true"><package v-if="body.kind === 'pack'" :size="20" /><puzzle v-else :size="20" /></span>
               <div class="who">
                 <h2>
                   <button v-if="open && comps" type="button" class="name" @click="go(open)">{{ name }}</button>
                   <template v-else>{{ name }}</template>
-                  <span v-if="st !== 'notInstalled'" class="mark" :class="st">{{ stateName(st) }}</span>
+                  <tag-label v-if="broken" class="mark" tone="bad">{{ t('comp.unusable.title') }}</tag-label>
+                  <tag-label v-else-if="st !== 'notInstalled'" class="mark" :tone="st === 'updatable' ? 'live' : 'ok'">{{ stateName(st) }}</tag-label>
                 </h2>
                 <p class="sub">{{ item.publisher }} · {{ st === 'updatable' && installed !== null ? `${installed} → ${item.version}` : item.version }} · {{ ago(item.date) }}</p>
               </div>
             </div>
             <p class="desc">{{ desc }}</p>
+            <p v-if="reason" class="warn">{{ reasonText(reason) }}</p>
             <ul v-if="body.kind === 'pack'" class="members" :aria-label="t('mk.packTag', { n: body.members.length })">
               <li v-for="m in body.listed" :key="m.id">
                 <span class="mname">{{ m.name }}<small v-if="m.main" class="main">{{ t('mk.packMain') }}</small></span>
@@ -202,7 +225,7 @@ async function install(): Promise<void> {
               <n-button v-if="working === item.name" size="small" loading disabled>{{ t('mk.working') }}</n-button>
               <template v-else-if="st === 'installed'"><n-button v-if="comps" size="small" @click="go(open)">{{ t('mk.open') }}</n-button></template>
               <n-button v-else-if="st === 'updatable'" size="small" type="primary" :disabled="working !== null" @click="ask(item)">{{ t('mk.updateShort') }}</n-button>
-              <n-button v-else size="small" type="primary" :disabled="working !== null" @click="ask(item)">{{ t('mk.install') }}</n-button>
+              <n-button v-else size="small" type="primary" :disabled="working !== null || reason !== null" @click="ask(item)">{{ t('mk.install') }}</n-button>
             </div>
           </article>
         </div>
@@ -210,12 +233,18 @@ async function install(): Promise<void> {
       </div>
     </main>
 
-    <dialog-box
-      v-model:show="show" :title="confirming ? t('comp.installTitle', { name: confirmName, version: confirming.pkg.version }) : ''" width="480px"
-      @after-leave="confirming = null"
-    >
+    <dialog-box v-model:show="show" :title="t('mk.installTitle', { name: confirmName })" width="480px" @after-leave="confirming = null">
       <div v-if="confirming" class="body">
         <p class="meta">{{ t('mk.from', { pkg: confirming.item.name, license: confirming.pkg.license || '—', who: confirming.item.publisher || '—' }) }}</p>
+        <div class="pick">
+          {{ t('mk.version') }}
+          <n-select
+            class="version" :value="confirming.reading ?? confirming.pkg.version" :options="versionOptions" :loading="confirming.reading !== null"
+            :consistent-menu-width="false" placement="bottom-start" :aria-label="t('mk.version')" @update:value="pick"
+          />
+        </div>
+        <p v-if="confirming.failed" class="warn">{{ confirming.failed }}</p>
+        <p v-if="earlier !== null" class="warn">{{ earlier }}</p>
         <p v-if="replaces !== null" class="meta">{{ t('comp.replaces', { version: replaces }) }}</p>
         <template v-if="members.length">
           <p class="meta">{{ t('mk.packMembers', { n: members.length }) }}</p>
@@ -232,7 +261,7 @@ async function install(): Promise<void> {
       </div>
       <template #actions>
         <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>
-        <n-button type="primary" :disabled="confirming?.pkg.blocked !== null" @click="install">{{ t('comp.confirmInstall') }}</n-button>
+        <n-button type="primary" :disabled="confirming?.reading !== null || confirming.pkg.blocked !== null" @click="install">{{ t('comp.confirmInstall') }}</n-button>
       </template>
     </dialog-box>
   </div>
@@ -306,23 +335,8 @@ async function install(): Promise<void> {
   overflow: auto;
 }
 .mark {
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
   margin-left: 8px;
-  padding: 0 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: 2px;
-}
-.mark.installed {
-  background: var(--success-soft);
-  color: var(--success);
-}
-.mark.updatable {
-  background: var(--accent-tint);
-  color: var(--accent);
+  vertical-align: 1px;
 }
 .tools {
   display: flex;
@@ -447,6 +461,10 @@ async function install(): Promise<void> {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.card .warn {
+  margin: 0;
+  font-size: 13px;
+}
 /* 组合包的成员表：每行组件名和形式 */
 .members {
   margin: 0;
@@ -522,6 +540,14 @@ async function install(): Promise<void> {
 }
 .body .meta {
   margin: 0;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.version {
+  flex: 1;
 }
 .warn {
   margin: 4px 0 0;
