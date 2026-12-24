@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { hasCode, missingFiles, readManifest } from '../src/main/components/package.ts';
 import type { MainComponent } from '../src/main/components/plans.ts';
+import { ComponentProject } from '../src/main/components/project.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { insideDir, systemProgram } from '../src/main/paths.ts';
@@ -64,8 +65,9 @@ function setup(extra: string[] = []): { root: string; pre: string; store: Compon
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-comp-'));
   const pre = path.join(root, 'pre');
   const logs: string[] = [];
-  const store = new ComponentStore({ version: APP, dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t), extra: extra.map(x => path.join(root, x)) });
-  return { root, pre, store, zips: new ZipComponents(path.join(root, 'installed'), store, APP, t => logs.push(t)), logs };
+  const project = new ComponentProject(path.join(root, 'installed'), t => logs.push(t));
+  const store = new ComponentStore({ version: APP, project, preinstalled: pre, log: t => logs.push(t), extra: extra.map(x => path.join(root, x)) });
+  return { root, pre, store, zips: new ZipComponents(project.dir, store, APP, t => logs.push(t)), logs };
 }
 
 test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组树的顶层照写的顺序，id 不合格的分组不要', () => {
@@ -1410,7 +1412,7 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   const logs: string[] = [];
   component(dev, 'dev.display', { page: undefined, main: 'page.js', provides: { panels: {} } });
   const store = new ComponentStore({
-    version: APP, dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t),
+    version: APP, project: new ComponentProject(path.join(root, 'installed'), t => logs.push(t)), preinstalled: pre, log: t => logs.push(t),
     extra: [path.join(dev, 'dev.display'), path.join(dev, 'missing')],
   });
   const dir = path.join(root, 'installed');

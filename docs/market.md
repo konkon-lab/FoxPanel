@@ -10,7 +10,8 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 | `src/shared/pack.ts` | 组合包的 `pack.json`、包里各组件的检查 |
 | `src/shared/version.ts` | 版本号比较、版本范围的判断 |
 | `src/main/components/market.ts` | 读 npm 的搜索结果和包信息 |
-| `src/main/components/yarn.ts` | 写组件项目的文件，排队运行 yarn，安装失败或复核不合格时恢复到安装之前 |
+| `src/main/components/project.ts` | 组件项目 `ComponentProject`：包所在的文件夹、依赖清单的读写、移除一个包 |
+| `src/main/components/yarn.ts` | 写 yarn 的配置，排队运行 yarn 和卸载，安装失败或复核不合格时恢复到安装之前 |
 | `src/yarn-host/main.ts` | 在 utilityProcess 里跑 `yarn.cjs` 的入口(构建成 `dist/yarn-host.cjs`) |
 | `src/main/components/manager.ts` | npm 操作的 IPC、装之前的检查、装之后的校验 |
 | `src/main/components/store.ts`、`package.ts` | 扫描 `node_modules` 里的组件包和组合包；读一个包文件夹 |
@@ -127,7 +128,7 @@ components/
 └─ a.clock/ …       zip 装的组件(每个一个文件夹)
 ```
 
-- `package.json` 的 `dependencies` 即已安装的组件包和组合包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。程序里只由 `Yarn` 读写它(`dependencies()`、`setDependencies()`)。
+- `package.json` 的 `dependencies` 即已安装的组件包和组合包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。程序里只由 `ComponentProject` 读写它(`dependencies()`、`write()`)，各包按名字排序，与 yarn 写出的次序一致。
 - 程序启动时和每次运行 yarn 之前补齐 `package.json`(只保留 `dependencies`)和 `.yarnrc.yml`，内容没有变化时不写；没有 `yarn.lock` 时建一个空的。这几个文件只经界面改。
 - `package.json` 存在而无法读取时，另存为 `package.json.bad`，`dependencies` 按 `node_modules/` 里装着的组件包和组合包(包名合规则、和所在文件夹一致的，见 `package.ts` 的 `installedPackages`)重建并写回，记一行警告。
 
@@ -189,7 +190,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 
 一次安装只保存一次设置、发布一次改动，组合包里的组件不逐个触发重载。换版本失败时，此前的版本仍然装着，它的开关、设置、密钥和数据均保持不变。
 
-卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 中移除(`Yarn.drop`；文件夹删不掉时依赖清单不动)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清除。包里的每个组件，id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹，不论能否使用)时，设置和数据保留给该组件。组合包整体卸载，没有只卸其中一个组件的操作。不能使用的包同样清理，包里各组件的 id 取自扫描的结果(`ComponentStore.packageIds`)，组合包是全部成员。
+卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 中移除(`ComponentProject.drop`，由 `Yarn.drop` 排在 yarn 的任务之后；文件夹无法删除时依赖清单不变)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清除。包里的每个组件，id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹，不论能否使用)时，设置和数据保留给该组件。组合包整体卸载，没有只卸其中一个组件的操作。不能使用的包同样清理，包里各组件的 id 取自扫描的结果(`ComponentStore.packageIds`)，组合包是全部成员。
 
 组件页里卸载一个 npm 包的组件(组合包里任何一个组件的卸载都是卸整个包)、移除一个不能使用的 npm 包，同样采用此流程。
 

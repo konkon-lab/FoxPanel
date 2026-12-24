@@ -20,7 +20,7 @@
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
 | `src/main/components/protocol.ts` | `fox://` 协议 |
-| `src/main/components/yarn.ts`、`market.ts` | 组件项目和 npm 仓库，见 [组件市场](market.md) |
+| `src/main/components/project.ts`、`yarn.ts`、`market.ts` | 组件项目、在其中运行 yarn、npm 仓库，见 [组件市场](market.md) |
 | `src/main/settings.ts` | 配置文件 `config.json` 的读写；`Config` 持有当前的设置，`update` 保存成功后生效并通知主窗口 |
 | `src/main/datadir.ts` | 数据文件夹的目录浏览 |
 | `src/shared/public/manifest.ts` | 清单、面板声明和设置项的类型 |
@@ -139,7 +139,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 每一层的每一项是一个组件 id，或一个分组 `{ group, ids }`，分组的 `ids` 里也能再写分组。全部 id 按写的先后是默认顺序；这份列表也是首次启动(配置里还没有 `groups`)时的分组树：各项的顺序和文件一致，分组的 id 和名字都取 `group`、成员是 `ids`(`readPreinstalled` 读出来，层数和别的规则同配置里的 `groups`)。
 
-打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，经 `Yarn` 在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
+打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，经 `ComponentProject` 在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
 
 `components/preinstalled-versions.json` 记录每个包上次安装的版本。逐个包看(先是各组合包，再是不在组合包里的预装组件；组合包整个包一起复制、记录一条)：
 

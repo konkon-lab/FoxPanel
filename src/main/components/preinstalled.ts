@@ -14,20 +14,18 @@ import type { Log } from '../logs.ts';
 import { errorText, stringMap } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
 import { loadNamed, loadPackage, packageIds, packDirs, readPackage, type LoadedPackage } from './package.ts';
+import type { ComponentProject } from './project.ts';
 import { reasonLog } from './sdk-range.ts';
 import { Staging } from './staging.ts';
-import type { Yarn } from './yarn.ts';
 
 const RECORD = 'preinstalled-versions.json';        // 组件项目里记「上次按哪个版本装的」的文件：包名 → 版本
-const NODE_MODULES = 'node_modules';   // 组件项目里放包的文件夹
 
 export interface PreinstalledDeps {
   version: string;                 // 程序版本
   bundled: string;                 // 程序附带的预装组件所在目录(每个预装组件一个文件夹，文件夹名是组件 id)
   packs?: string;                  // 程序带的组合包所在的目录(每个包一个文件夹)
   ids: readonly string[];          // 预装组件的 id，按默认顺序
-  dir: string;                     // 组件项目(数据文件夹的 components/)
-  project: Pick<Yarn, 'dependencies' | 'setDependencies'>;   // 组件项目的依赖清单
+  project: ComponentProject;
   log: Log;
 }
 
@@ -42,29 +40,29 @@ interface Unit {
 }
 
 // 组件项目里装过的预装包的包名(preinstalled-versions.json 里记着的)
-export function preinstalledPackages(dir: string, log: Log): string[] {
-  return Object.keys(stringMap(readDataFile(path.join(dir, RECORD), log).data));
+export function preinstalledPackages(project: ComponentProject, log: Log): string[] {
+  return Object.keys(stringMap(readDataFile(path.join(project.dir, RECORD), log).data));
 }
 
 // 按实际装着的重建版本记录：依赖清单里装着的包记装着的版本；组件由组件目录里的文件夹提供的(用户以 zip 安装)记程序带的版本，
 // 使该文件夹保持不变；其余没有记录，按新预装包安装
-function rebuildRecord(dir: string, units: readonly Unit[], wanted: Record<string, string>): Record<string, string> {
+function rebuildRecord(project: ComponentProject, units: readonly Unit[], wanted: Record<string, string>): Record<string, string> {
   const record: Record<string, string> = {};
   for (const unit of units) {
-    const cur = Object.hasOwn(wanted, unit.name) ? readPackage(path.join(dir, NODE_MODULES, unit.name)) : null;
+    const cur = Object.hasOwn(wanted, unit.name) ? readPackage(project.folderOf(unit.name)) : null;
     if (cur) record[unit.name] = cur.version;
-    else if (unit.ids.some(id => fs.existsSync(path.join(dir, id)))) record[unit.name] = unit.version;
+    else if (unit.ids.some(id => fs.existsSync(path.join(project.dir, id)))) record[unit.name] = unit.version;
   }
   return record;
 }
 
 // 装着的一份：依赖清单里的包(listed)；不在清单里时是用户以 zip 安装的同 id 文件夹，组合包里的组件只随整个包安装，不看文件夹。
 // 没有装着的为 null
-function installedCopy({ dir, version }: PreinstalledDeps, unit: Unit, listed: boolean): LoadedPackage | null {
-  if (listed) return loadPackage(path.join(dir, NODE_MODULES, unit.name), version);
+function installedCopy({ project, version }: PreinstalledDeps, unit: Unit, listed: boolean): LoadedPackage | null {
+  if (listed) return loadPackage(project.folderOf(unit.name), version);
   const [id] = unit.ids;
-  if (unit.pack || id === undefined || !fs.existsSync(path.join(dir, id))) return null;
-  return loadNamed(path.join(dir, id), id, version);
+  if (unit.pack || id === undefined || !fs.existsSync(path.join(project.dir, id))) return null;
+  return loadNamed(path.join(project.dir, id), id, version);
 }
 
 // 程序带的包：组合包(按文件夹名)在前，再是不在组合包里的预装组件(按默认顺序)；不能使用的跳过并记错误日志。
@@ -104,18 +102,18 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
 
 // 把预装的包装进组件项目；返回新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
 export function installPreinstalled(deps: PreinstalledDeps): string[] {
-  const recordFile = path.join(deps.dir, RECORD);
+  const { project } = deps;
+  const recordFile = path.join(project.dir, RECORD);
   const units = bundledUnits(deps);
-  const wanted = deps.project.dependencies();
+  const wanted = project.dependencies();
   const { data, bad } = readDataFile(recordFile, deps.log);
-  const record = bad ? rebuildRecord(deps.dir, units, wanted) : stringMap(data);
-  const modules = path.join(deps.dir, NODE_MODULES);
-  const staging = new Staging(modules, deps.log);
+  const record = bad ? rebuildRecord(project, units, wanted) : stringMap(data);
+  const staging = new Staging(project.modules, deps.log);
   const added: string[] = [];
   const replaced: { name: string; dir: string }[] = [];   // 由程序带的包取代的包和以 zip 安装的文件夹
   let changed = bad;   // 重建的记录要写回
   for (const unit of units) {
-    const dest = path.join(modules, unit.name);
+    const dest = project.folderOf(unit.name);
     const recorded = record[unit.name];
     const fresh = recorded === undefined;
     const listed = Object.hasOwn(wanted, unit.name);
@@ -131,7 +129,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
         wanted[unit.name] = cur.version;
       } else if (fresh || listed || unusable) {
         // 组合包里的组件在组件项目里由其他包提供时，由组合包取代这些包
-        const others = unit.pack ? Object.keys(wanted).filter(name => name !== unit.name && packageIds(path.join(modules, name)).some(id => unit.ids.includes(id))) : [];
+        const others = unit.pack ? Object.keys(wanted).filter(name => name !== unit.name && packageIds(project.folderOf(name)).some(id => unit.ids.includes(id))) : [];
         // 更新组合包时，新版本中增加的组件同样计为新装上的
         const had = !listed ? [] : unit.pack ? packageIds(dest) : unit.ids;
         staging.clear();
@@ -142,16 +140,16 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
           delete record[name];
           deps.log(`${name} replaced by ${unit.name}`, 'info', unit.label);
         }
-        replaced.push(...others.map(name => ({ name, dir: path.join(modules, name) })));
+        replaced.push(...others.map(name => ({ name, dir: project.folderOf(name) })));
         // 依赖清单中没有该包而有记录时按已卸载处理，所以文件夹在清单保存之后才删除
-        if (unusable && !listed) replaced.push(...unit.ids.map(id => ({ name: id, dir: path.join(deps.dir, id) })));
+        if (unusable && !listed) replaced.push(...unit.ids.map(id => ({ name: id, dir: path.join(project.dir, id) })));
         wanted[unit.name] = unit.version;
         added.push(...unit.ids.filter(id => !had.includes(id)));
         const why = unusable ? ` (the installed copy cannot be used: ${reasonLog(unusable)})` : '';
         deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}${why}`, 'info', unit.label);
       }
       // 组件目录里同 id 的文件夹删掉：预装组件只以包的形式装着，若保留该文件夹，卸载包后它会被视为仍已安装的组件
-      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
+      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(project.dir, id), { recursive: true, force: true });
       record[unit.name] = unit.version;
     } catch (e) {
       // 没有记录新的版本，下次启动时重试
@@ -161,7 +159,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
   staging.dispose();
   // 依赖清单在前、版本记录在后：两者之间中断时，下次按「清单里有、装着的版本不比程序带的旧」补记
   if (changed) {
-    deps.project.setDependencies(Object.fromEntries(Object.entries(wanted).sort(([a], [b]) => a.localeCompare(b))));
+    project.write(wanted);
     replaceFile(recordFile, JSON.stringify(record, null, 2) + '\n');
   }
   // 清单里已没有被取代的包，最后删除被取代的文件夹；残留的包不会被读取，残留的以 zip 安装的文件夹由包覆盖

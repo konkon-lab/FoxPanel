@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
+import { ComponentProject } from '../src/main/components/project.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { openDependencies, readPreinstalled } from '../src/main/components/settings.ts';
 import { isProviderOf, needsOf, parseManifest, providesOf, wantsOf } from '../src/shared/manifest.ts';
@@ -61,7 +62,8 @@ function install(t: { after(fn: () => void): void }): ComponentStore {
     const data = manifestIn(src).data;
     if (data) fs.copyFileSync(path.join(src, data), path.join(dest, data));
   }
-  const store = new ComponentStore({ version: APP_VERSION, dir: path.join(root, 'installed'), preinstalled: PRE, log: () => undefined });
+  const project = new ComponentProject(path.join(root, 'installed'), () => undefined);
+  const store = new ComponentStore({ version: APP_VERSION, project, preinstalled: PRE, log: () => undefined });
   store.scan([]);
   assert.deepEqual(store.unusable, []);
   return store;

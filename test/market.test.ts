@@ -9,13 +9,13 @@ import { isObject } from '../src/shared/util.ts';
 import { packageOf } from '../scripts/pack-component.ts';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { Yarn, type YarnFork } from '../src/main/components/yarn.ts';
+import { ComponentProject } from '../src/main/components/project.ts';
+import { Yarn, type YarnDeps, type YarnFork } from '../src/main/components/yarn.ts';
 import { readMarket } from '../src/main/components/settings.ts';
 import { Market } from '../src/main/components/market.ts';
 import { systemClock } from '../src/main/clock.ts';
 import { ManualClock } from './manual-clock.ts';
 import { APP, peers, SDK } from './sdk-fixture.ts';
-import { projectAt } from './yarn-project.ts';
 
 test('组件包名：foxpanel-component- 开头，可以带作用域', () => {
   assert.ok(PACKAGE_NAME.test('foxpanel-component-hello'));
@@ -71,6 +71,17 @@ test('市场设置：仓库地址仅接受 http(s)，安装脚本默认关闭', 
   assert.equal(readMarket({ registry: 'https://registry.npmjs.org' }).registry, 'https://registry.npmjs.org');
 });
 
+// 组件项目 dir 和在其中运行 yarn 的一份；extra 没有写 fork 时不应运行 yarn
+function yarnAt(dir: string, extra: Partial<YarnDeps> = {}): { project: ComponentProject; yarn: Yarn } {
+  const log = extra.log ?? ((): void => undefined);
+  const project = new ComponentProject(dir, log);
+  const yarn = new Yarn({
+    project, yarn: 'yarn.cjs', fork: () => assert.fail('不应运行 yarn'), registry: () => 'https://example.com', scripts: () => false,
+    setTimer: new ManualClock().setTimer, log, ...extra,
+  });
+  return { project, yarn };
+}
+
 // 假的 yarn：add 往 package.json 写依赖；版本是 0.0.0 时修改文件后返回失败
 const FAKE = `
 const fs = require('fs');
@@ -93,7 +104,7 @@ test('yarn：写入项目文件，按队列执行，失败时 package.json 和 y
   // 测试里用 node 子进程代替程序里的 utilityProcess
   const fork: YarnFork = (script, args, o) => spawn(process.execPath, [script, ...args], { cwd: o.cwd, env: o.env, windowsHide: true });
   let trusted: string[] = [];
-  const yarn = new Yarn({ dir, yarn: yarnFile, fork, registry: () => 'https://example.com', scripts: () => false, trusted: () => trusted, setTimer: new ManualClock().setTimer, log: t => logs.push(t) });
+  const { project, yarn } = yarnAt(dir, { yarn: yarnFile, fork, trusted: () => trusted, log: t => logs.push(t) });
   yarn.prepare();
   assert.match(fs.readFileSync(path.join(dir, '.yarnrc.yml'), 'utf8'), /enableScripts: false[\s\S]*npmRegistryServer: "https:\/\/example.com"/);
   // 没有预装组件时不写免限制的名单；有时逐个列出包名
@@ -103,32 +114,42 @@ test('yarn：写入项目文件，按队列执行，失败时 package.json 和 y
   assert.match(fs.readFileSync(path.join(dir, '.yarnrc.yml'), 'utf8'), /npmPreapprovedPackages:\n {2}- "@test\/foxpanel-component-a"\n {2}- "foxpanel-component-b"\n/);
   trusted = [];
   // 复核期间下一个任务尚未开始
-  const names = (): string[] => Object.keys(yarn.dependencies());
+  const names = (): string[] => Object.keys(project.dependencies());
   assert.deepEqual(await Promise.all([yarn.add('foxpanel-component-a', '1.0.0', names), yarn.add('foxpanel-component-b', '2.0.0', names)]),
     [['foxpanel-component-a'], ['foxpanel-component-a', 'foxpanel-component-b']]);
-  assert.deepEqual(yarn.dependencies(), { 'foxpanel-component-a': '1.0.0', 'foxpanel-component-b': '2.0.0' });
+  assert.deepEqual(project.dependencies(), { 'foxpanel-component-a': '1.0.0', 'foxpanel-component-b': '2.0.0' });
   await assert.rejects(yarn.add('foxpanel-component-a', '0.0.0', () => assert.fail('yarn 失败时不复核')), /boom/);
-  assert.deepEqual(yarn.dependencies(), { 'foxpanel-component-a': '1.0.0', 'foxpanel-component-b': '2.0.0' });
+  assert.deepEqual(project.dependencies(), { 'foxpanel-component-a': '1.0.0', 'foxpanel-component-b': '2.0.0' });
   assert.equal(fs.readFileSync(path.join(dir, 'yarn.lock'), 'utf8'), '');
   assert.ok(logs.some(l => l.includes('YN0000: done')));
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('yarn：项目文件的内容没有变化时不重写；依赖清单按写入的次序保存，其余字段固定', t => {
+test('yarn：项目文件的内容没有变化时不重写；依赖清单按包名排序，其余字段固定', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, 'components');
-  const yarn = projectAt(dir, text => assert.fail(text));
-  yarn.setDependencies({ 'foxpanel-component-b': '2.0.0', 'foxpanel-component-a': '1.0.0' });
+  const { project, yarn } = yarnAt(dir, { log: text => assert.fail(text) });
+  const deps = { '@test/foxpanel-pack-c': '1.0.0', 'foxpanel-component-a': '1.0.0', 'foxpanel-component-b': '2.0.0' };
+  project.write(Object.fromEntries(Object.entries(deps).reverse()));
+  assert.equal(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'), `${JSON.stringify({ name: 'foxpanel-components', private: true, type: 'module', dependencies: deps }, null, 2)}\n`);
   yarn.prepare();
-  assert.equal(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'), `${JSON.stringify({
-    name: 'foxpanel-components', private: true, type: 'module', dependencies: { 'foxpanel-component-b': '2.0.0', 'foxpanel-component-a': '1.0.0' },
-  }, null, 2)}\n`);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['.yarnrc.yml', 'package.json', 'yarn.lock']);
   const past = new Date('2026-01-01T00:00:00Z');
   for (const f of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, f), past, past);
   yarn.prepare();
   assert.deepEqual(fs.readdirSync(dir).map(f => fs.statSync(path.join(dir, f)).mtimeMs), [past.getTime(), past.getTime(), past.getTime()]);
+});
+
+test('yarn：卸载的包的文件夹无法删除时抛出异常，依赖清单不变', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { project, yarn } = yarnAt(root, { log: text => assert.fail(text) });
+  project.write({ 'foxpanel-component-a': '1.0.0' });
+  const busy = t.mock.method(fs, 'rmSync', (dir: string) => { throw new Error(`EBUSY ${dir}`); });
+  await assert.rejects(yarn.drop('foxpanel-component-a'), { message: `EBUSY ${path.join(root, 'node_modules', 'foxpanel-component-a')}` });
+  busy.mock.restore();
+  assert.deepEqual(project.dependencies(), { 'foxpanel-component-a': '1.0.0' });
 });
 
 test('yarn：依赖清单无法读取时卸载一个包，其余装着的包仍在清单里', async t => {
@@ -140,14 +161,16 @@ test('yarn：依赖清单无法读取时卸载一个包，其余装着的包仍�
   }
   fs.writeFileSync(path.join(root, 'package.json'), '');
   const logs: string[] = [];
-  const yarn = projectAt(root, text => logs.push(text));
+  const { project, yarn } = yarnAt(root, { log: text => logs.push(text) });
   await yarn.drop('foxpanel-component-a');
-  assert.deepEqual([yarn.dependencies(), logs.length, logs.at(-1)], [{ '@test/foxpanel-pack-b': '1.2.0' }, 3, 'removed foxpanel-component-a']);
+  assert.deepEqual([project.dependencies(), logs.length, logs.at(-1)], [{ '@test/foxpanel-pack-b': '1.2.0' }, 3, 'removed foxpanel-component-a']);
 });
 
 // 假的 yarn(在本进程里)：add 把包的文件夹换成新的一份并写项目文件，失败时以退出码 1 结束；install 只记下运行时的依赖清单。
 // deps 是包里的 package.json 写的依赖
-function linkingYarn(t: TestContext, deps: Record<string, string> = {}): { root: string; dir: string; yarn: Yarn; runs: string[]; logs: string[]; fail: (cmd: string) => void } {
+function linkingYarn(t: TestContext, deps: Record<string, string> = {}): {
+  root: string; dir: string; project: ComponentProject; yarn: Yarn; runs: string[]; logs: string[]; fail: (cmd: string) => void;
+} {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const runs: string[] = [];
@@ -167,12 +190,12 @@ function linkingYarn(t: TestContext, deps: Record<string, string> = {}): { root:
       fs.writeFileSync(path.join(root, 'yarn.lock'), spec);
       fs.writeFileSync(path.join(root, 'node_modules', '.yarn-state.yml'), spec);
     }
-    runs.push(cmd === 'add' ? `add ${spec}` : `${cmd} ${JSON.stringify(yarn.dependencies())}`);
+    runs.push(cmd === 'add' ? `add ${spec}` : `${cmd} ${JSON.stringify(project.dependencies())}`);
     setImmediate(() => p.emit('exit', cmd === failing ? 1 : 0));
     return { stdout: null, stderr: null, once: (event, fn) => p.once(event, fn), kill: () => true };
   };
-  const yarn = new Yarn({ dir: root, yarn: 'yarn.cjs', fork, registry: () => 'https://example.com', scripts: () => false, setTimer: new ManualClock().setTimer, log: (text, level) => logs.push(`${level ?? 'info'} ${text}`) });
-  return { root, dir: path.join(root, 'node_modules', 'foxpanel-component-a'), yarn, runs, logs, fail: cmd => { failing = cmd; } };
+  const { project, yarn } = yarnAt(root, { fork, log: (text, level) => logs.push(`${level ?? 'info'} ${text}`) });
+  return { root, dir: project.folderOf('foxpanel-component-a'), project, yarn, runs, logs, fail: cmd => { failing = cmd; } };
 }
 
 const refuse = (): never => { throw new Error('复核不合格'); };
@@ -188,7 +211,7 @@ test('yarn：换版本后复核不合格时换回此前的版本，文件夹、�
     return refuse();
   }), /复核不合格/);
   assert.deepEqual([fs.readdirSync(r.dir).sort(), fs.statSync(path.join(r.dir, '1.0.0.js')).mtimeMs], [['1.0.0.js', 'package.json'], past.getTime()]);
-  assert.deepEqual([r.yarn.dependencies(), fs.readFileSync(path.join(r.root, 'yarn.lock'), 'utf8')], [{ [name]: '1.0.0' }, `${name}@1.0.0`]);
+  assert.deepEqual([r.project.dependencies(), fs.readFileSync(path.join(r.root, 'yarn.lock'), 'utf8')], [{ [name]: '1.0.0' }, `${name}@1.0.0`]);
   // yarn 的安装记录与文件夹不一致，已删除；包没有依赖时不再运行 yarn
   assert.equal(fs.existsSync(path.join(r.root, 'node_modules', '.yarn-state.yml')), false);
   assert.deepEqual(r.runs, [`add ${name}@1.0.0`, `add ${name}@2.0.0`]);
@@ -199,11 +222,11 @@ test('yarn：yarn 失败时同样换回此前的版本；此前没有安装的�
   const r = linkingYarn(t);
   const name = 'foxpanel-component-a';
   await assert.rejects(r.yarn.add(name, '1.0.0', refuse), /复核不合格/);
-  assert.deepEqual([r.yarn.dependencies(), fs.existsSync(r.dir)], [{}, false]);
+  assert.deepEqual([r.project.dependencies(), fs.existsSync(r.dir)], [{}, false]);
   await r.yarn.add(name, '1.0.0', () => undefined);
   r.fail('add');
   await assert.rejects(r.yarn.add(name, '2.0.0', () => assert.fail('yarn 失败时不复核')));
-  assert.deepEqual([r.yarn.dependencies(), fs.readdirSync(r.dir).sort()], [{ [name]: '1.0.0' }, ['1.0.0.js', 'package.json']]);
+  assert.deepEqual([r.project.dependencies(), fs.readdirSync(r.dir).sort()], [{ [name]: '1.0.0' }, ['1.0.0.js', 'package.json']]);
 });
 
 test('yarn：换回的包写有依赖时按恢复的依赖清单重新安装；重新安装失败时记错误日志，抛出的仍是复核的异常', async t => {
@@ -236,18 +259,18 @@ test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到�
       },
     };
   };
-  const yarn = new Yarn({ dir, yarn: 'yarn.cjs', fork, registry: () => 'https://example.com', scripts: () => false, setTimer: clock.setTimer, log: () => undefined });
+  const { project, yarn } = yarnAt(dir, { fork, setTimer: clock.setTimer });
   const run = yarn.add('foxpanel-component-a', '1.0.0', () => undefined);
   const failed = assert.rejects(run, /超过 10 分钟/);
   // 排队的任务在微任务中才启动进程
   await new Promise(r => setImmediate(r));
-  assert.deepEqual(yarn.dependencies(), { half: '1' });
+  assert.deepEqual(project.dependencies(), { half: '1' });
   clock.advance(10 * 60_000 - 1);
   assert.equal(killed, false);
   clock.advance(1);
   await failed;
   assert.equal(killed, true);
-  assert.deepEqual(yarn.dependencies(), {});
+  assert.deepEqual(project.dependencies(), {});
   fs.rmSync(root, { recursive: true, force: true });
 });
 

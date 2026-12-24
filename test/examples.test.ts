@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { nextTick, reactive, ref } from 'vue';
 import { APP_VERSION, pack } from '../scripts/pack-component.ts';
+import { ComponentProject } from '../src/main/components/project.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { systemProgram } from '../src/main/paths.ts';
@@ -96,8 +97,9 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-examples-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const zip = pack(CLOCK, false, APP_VERSION, root);
-  const store = new ComponentStore({ version: APP_VERSION, dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const zips = new ZipComponents(path.join(root, 'installed'), store, APP_VERSION, () => undefined);
+  const project = new ComponentProject(path.join(root, 'installed'), () => undefined);
+  const store = new ComponentStore({ version: APP_VERSION, project, preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const zips = new ZipComponents(project.dir, store, APP_VERSION, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, CLOCK_ID, true]);
   zips.install();
@@ -336,8 +338,9 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   const summary = parseSummary(pkg['foxpanel']);
   assert.deepEqual([summary?.id, summary?.form, summary?.code], [WRIST_ID, 'panel', true]);
 
-  const store = new ComponentStore({ version: APP_VERSION, dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const zips = new ZipComponents(path.join(root, 'installed'), store, APP_VERSION, () => undefined);
+  const project = new ComponentProject(path.join(root, 'installed'), () => undefined);
+  const store = new ComponentStore({ version: APP_VERSION, project, preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const zips = new ZipComponents(project.dir, store, APP_VERSION, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, WRIST_ID, true]);
   zips.install();

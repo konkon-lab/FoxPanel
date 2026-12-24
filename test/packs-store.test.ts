@@ -8,6 +8,7 @@ import path from 'node:path';
 import { systemClock } from '../src/main/clock.ts';
 import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled } from '../src/main/components/preinstalled.ts';
+import { ComponentProject } from '../src/main/components/project.ts';
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
 import { packageIds, readPackage, type InstallSource } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
@@ -18,7 +19,6 @@ import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../
 import { folderOf, packSummary, writePack } from './pack-helpers.ts';
 import { APP, peers, SDK } from './sdk-fixture.ts';
 import { EMPTY, errorsOf, rowsOf } from './store-views.ts';
-import { projectAt } from './yarn-project.ts';
 
 const PACK = '@test/foxpanel-pack-x';
 const NPM: InstallSource = { kind: 'npm', name: PACK };   // npm 包 PACK 里的组件的来源
@@ -36,6 +36,9 @@ function rig(t: TestContext): { root: string; dir: string; pre: string; packs: s
 
 const moduleDir = (dir: string, name: string): string => path.join(dir, 'node_modules', ...name.split('/'));
 
+// 组件项目 dir；读写时不应写日志
+const projectAt = (dir: string): ComponentProject => new ComponentProject(dir, text => assert.fail(text));
+
 // 写组合包里一个组件的文件夹 at：清单、入口；extra 是清单里另加的字段
 function member(at: string, id: string, version = '1.0.0', extra: Record<string, unknown> = {}): string {
   fs.mkdirSync(at, { recursive: true });
@@ -52,7 +55,7 @@ function single(at: string, id: string, version = '1.0.0', pkg?: string): string
 }
 
 const store = (r: { dir: string; pre: string; packs: string; logs: string[] }, workspace = false): ComponentStore =>
-  new ComponentStore({ version: APP, dir: r.dir, preinstalled: r.pre, packs: r.packs, workspace, log: text => { r.logs.push(text); } });
+  new ComponentStore({ version: APP, project: projectAt(r.dir), preinstalled: r.pre, packs: r.packs, workspace, log: text => { r.logs.push(text); } });
 
 test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，各在自己的子文件夹里，带包名和组合包的标识', t => {
   const r = rig(t);
@@ -317,7 +320,7 @@ test('卸载若干组件后的设置：一并删除其设置、顺序、开关�
 // 预装：执行一次安装，返回新安装的 id
 const preinstall = (r: { dir: string; pre: string; packs: string; logs: string[] }, ids: string[]): string[] => {
   const log: Log = (text, level = 'info', source = '') => { r.logs.push(`${level} ${source} ${text}`); };
-  return installPreinstalled({ version: APP, bundled: r.pre, packs: r.packs, ids, dir: r.dir, project: projectAt(r.dir, log), log });
+  return installPreinstalled({ version: APP, bundled: r.pre, packs: r.packs, ids, project: new ComponentProject(r.dir, log), log });
 };
 const json = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 const deps = (dir: string): unknown => json(path.join(dir, 'package.json'))['dependencies'];
@@ -364,7 +367,7 @@ test('预装的组合包：装着的一份不能使用时，不论版本高低�
   assert.deepEqual(r.logs, ['info x updated to 1.0.0 (the installed copy cannot be used: pack.json：未知字段 unknown)']);
 
   fs.rmSync(at, { recursive: true });
-  projectAt(r.dir, text => assert.fail(text)).setDependencies({});
+  projectAt(r.dir).write({});
   fs.mkdirSync(path.join(r.dir, 'test.tts'));
   assert.deepEqual(preinstall(r, IDS), []);
   assert.deepEqual([fs.existsSync(at), deps(r.dir), fs.existsSync(path.join(r.dir, 'test.tts'))], [false, {}, true]);
@@ -413,7 +416,7 @@ test('预装的组合包换不上时，提供同 id 的旧包保留；旧包的�
   const r = rig(t);
   const old = '@test/foxpanel-component-main';
   single(moduleDir(r.dir, old), 'test.main', '1.0.0', old);
-  projectAt(r.dir, text => assert.fail(text)).setDependencies({ [old]: '1.0.0' });
+  projectAt(r.dir).write({ [old]: '1.0.0' });
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', members: IDS, main: 'test.main', pkg: PACK });
   const copy = t.mock.method(fs, 'cpSync', () => { throw new Error('ENOSPC'); });
   assert.deepEqual(preinstall(r, IDS), []);

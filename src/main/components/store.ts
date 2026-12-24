@@ -1,4 +1,4 @@
-// 组件目录：userData/components/。它是一个组件项目，组件是 node_modules/<包名>/ 里的 npm 包(见 yarn.ts)：
+// 组件目录：userData/components/。它是一个组件项目，组件是 node_modules/<包名>/ 里的 npm 包(见 project.ts)：
 // 预装组件(见 preinstalled.ts)和从市场装的都在这里；装 zip 得到的组件在 <id>/ 文件夹里，同 id 时 npm 包优先；
 // 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。从源码运行时预装组件直接读构建产物，优先于已安装的 npm 包。
 // 一个包文件夹是一个组件(根目录有 component.json)，或一个组合包(根目录有 pack.json，各组件在子文件夹里；见 loadPackage)。
@@ -13,12 +13,13 @@ import {
   loadNamed, loadPackage, packDirs, packName, unusableOf, withoutSession,
   type Installed, type InstallSource, type LoadedPackage, type PackContent,
 } from './package.ts';
+import { NODE_MODULES, type ComponentProject } from './project.ts';
 import { reasonLog } from './sdk-range.ts';
 import { readPreinstalled } from './settings.ts';
 
 export interface ComponentStoreDeps {
   version: string;       // 程序版本；清单的 sdk 不含它的包不能使用
-  dir: string;           // 组件目录
+  project: ComponentProject;   // 组件项目，它的文件夹即组件目录
   preinstalled: string;  // 预装组件(构建产物，每个一个 <id>/ 文件夹)，含 preinstalled.json 列出的顺序和分组
   packs?: string;        // 预装的组合包(构建产物，每个一个文件夹)
   workspace?: boolean;   // 从源码运行：预装组件不装进组件项目，直接读 preinstalled、packs 下的文件夹，构建后的改动下次启动就生效
@@ -33,8 +34,6 @@ export interface UnusableFolder extends UnusablePackage {
   source: InstallSource;
 }
 
-const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件夹
-
 export class ComponentStore {
   private readonly deps: ComponentStoreDeps;
   private list: Installed[] = [];
@@ -46,7 +45,7 @@ export class ComponentStore {
 
   constructor(deps: ComponentStoreDeps) {
     this.deps = deps;
-    fs.mkdirSync(deps.dir, { recursive: true });
+    fs.mkdirSync(deps.project.dir, { recursive: true });
   }
 
   // 装着的组件(不含只在这次运行加载的)
@@ -108,7 +107,7 @@ export class ComponentStore {
   // 扫描各来源，按优先级从低到高读取：组件目录里的文件夹、npm 包、预装的构建产物(从源码运行时)、开发文件夹、
   // 只在这次运行加载的。同一 id 取后读取的一份；不能使用的包里的组件一个都不加载，也不取代先读取的
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
-    const { version } = this.deps;
+    const { version, project } = this.deps;
     const byId = new Map<string, Installed>();
     const bad: UnusableFolder[] = [];
     const held = new Map<string, Installed[]>();
@@ -136,13 +135,13 @@ export class ComponentStore {
       }
       return items;
     };
-    for (const name of fs.readdirSync(this.deps.dir)) {
-      const dir = path.join(this.deps.dir, name);
+    for (const name of fs.readdirSync(project.dir)) {
+      const dir = path.join(project.dir, name);
       if (name.startsWith('.') || name === NODE_MODULES || !fs.statSync(dir).isDirectory()) continue;
       put(dir, { kind: 'zip' }, loadNamed(dir, name, version));
     }
     for (const name of Object.keys(npm)) {
-      const dir = path.join(this.deps.dir, NODE_MODULES, ...name.split('/'));
+      const dir = project.folderOf(name);
       put(dir, { kind: 'npm', name }, loadPackage(dir, version));
     }
     if (this.deps.workspace) {

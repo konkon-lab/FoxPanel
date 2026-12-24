@@ -10,6 +10,7 @@ import * as plans from './plans.ts';
 import { componentRows, unusableRow } from './rows.ts';
 import { ComponentStore } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
+import { ComponentProject } from './project.ts';
 import { reasonLog } from './sdk-range.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
@@ -113,11 +114,12 @@ function parseNpmOp(raw: unknown): NpmOp | null {
 }
 
 export class ComponentManager {
+  readonly project: ComponentProject;
   readonly store: ComponentStore;
   readonly secrets: SecretStore;
   readonly storage: ComponentStorage;
-  readonly yarn: Yarn;
   readonly market: Market;
+  private readonly yarn: Yarn;
   private readonly deps: ManagerDeps;
   private readonly zip: ZipComponents;
   private watchers: fs.FSWatcher[] = [];
@@ -127,17 +129,18 @@ export class ComponentManager {
 
   constructor(deps: ManagerDeps) {
     this.deps = deps;
+    this.project = new ComponentProject(path.join(deps.userData, 'components'), deps.log);
     this.store = new ComponentStore({
-      version: deps.version, dir: path.join(deps.userData, 'components'), preinstalled: deps.preinstalled, log: deps.log,
+      version: deps.version, project: this.project, preinstalled: deps.preinstalled, log: deps.log,
       ...(deps.packs === undefined ? {} : { packs: deps.packs }),
       ...(deps.workspace ? { workspace: true } : {}), ...(deps.extra ? { extra: deps.extra } : {}),
     });
-    this.zip = new ZipComponents(path.join(deps.userData, 'components'), this.store, deps.version, deps.log);
+    this.zip = new ZipComponents(this.project.dir, this.store, deps.version, deps.log);
     this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'), deps.log);
     this.yarn = new Yarn({
-      dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
+      project: this.project, yarn: deps.yarn, log: deps.log, fork: deps.fork,
       registry: () => deps.get().market.registry, scripts: () => deps.get().market.scripts,
-      trusted: () => preinstalledPackages(path.join(deps.userData, 'components'), deps.log),
+      trusted: () => preinstalledPackages(this.project, deps.log),
       setTimer: deps.clock.setTimer,
     });
     this.market = new Market(() => deps.get().market.registry, deps.version, deps.clock.now);
@@ -150,7 +153,7 @@ export class ComponentManager {
     // 这次新装上的预装组件；从源码运行时不装
     const installed = this.deps.workspace ? [] : installPreinstalled({
       version: this.deps.version, bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
-      ids, dir: path.join(this.deps.userData, 'components'), project: this.yarn, log: this.deps.log,
+      ids, project: this.project, log: this.deps.log,
     });
     this.yarn.prepare();
     this.zip.discard();
@@ -215,7 +218,7 @@ export class ComponentManager {
   // 读磁盘上的组件(开发文件夹只在开发者模式下读)；不动设置
   private read(): void {
     const s = this.deps.get();
-    this.store.scan(s.devMode ? s.dev : [], this.yarn.dependencies());
+    this.store.scan(s.devMode ? s.dev : [], this.project.dependencies());
   }
 
   // 保存组件设置，各处改动均经由此处：移除全部提供者都用的服务名的选用记录；
@@ -401,7 +404,7 @@ export class ComponentManager {
   // 复核刚装上的 npm 包，返回包里各组件的清单：能使用，内容和包信息写的一致(组件 id 为 wants，pack 为是否组合包)，
   // 与其他来源的组件不重复；不合格时抛出异常。读包文件夹本身：正在用的同 id 组件可能来自构建产物或开发文件夹
   private installed(name: string, version: string, wants: readonly string[], pack: boolean): Manifest[] {
-    const loaded = loadPackage(this.yarn.packageDir(name), this.deps.version);
+    const loaded = loadPackage(this.project.folderOf(name), this.deps.version);
     if (!loaded.ok) throw new UnusableError(unusableOf(loaded, name));
     if ((loaded.pack !== null) !== pack) throw new Error(`${name} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json`);
     const manifests = loaded.items.map(c => c.manifest);

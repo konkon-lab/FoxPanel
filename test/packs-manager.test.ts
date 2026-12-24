@@ -154,7 +154,7 @@ test('安装组合包：包内有不合格的组件、与 package.json 不一致
       assert.deepEqual(await add(), result);
       assert.deepEqual(await r.ids(), ['test.old']);
       assert.deepEqual([(await r.list()).packs, (await r.list()).unusable], [[], []]);
-      assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order, r.settings().off], [{}, [], []]);
+      assert.deepEqual([r.manager.project.dependencies(), r.settings().order, r.settings().off], [{}, [], []]);
       assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', PACK)), false);
       assert.deepEqual(r.bus, []);
     });
@@ -187,7 +187,7 @@ test('装组合包：里面的组件已经由组件目录里的文件夹或别�
   assert.deepEqual(await installed, { ok: true });
   assert.deepEqual(await r.ids(), ['test.main']);
   assert.deepEqual(r.manager.store.get('test.main')?.source, { kind: 'zip' });
-  assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order, (await r.list()).packs], [{}, ['test.main'], []]);
+  assert.deepEqual([r.manager.project.dependencies(), r.settings().order, (await r.list()).packs], [{}, ['test.main'], []]);
 });
 
 test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不安装，不运行 yarn；安装后发现重复时卸载该包，组合包保持安装', async t => {
@@ -214,7 +214,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
     return p;
   };
   assert.deepEqual(await Promise.all([add(), addOne()]), [{ ok: true }, duplicate]);
-  assert.deepEqual(r.manager.yarn.dependencies(), { [PACK]: '1.0.0' });
+  assert.deepEqual(r.manager.project.dependencies(), { [PACK]: '1.0.0' });
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', one)), false);
   assert.deepEqual([await r.ids(), r.manager.store.get('test.tts')?.source, (await r.list()).unusable], [[...IDS].sort(), { kind: 'npm', name: PACK }, []]);
   // 组合包装着：装之前就拒绝
@@ -222,7 +222,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
   const changed = r.changed.length;
   const before = r.settings();
   assert.deepEqual(await addOne(), duplicate);
-  assert.deepEqual([r.changed.length, r.settings(), r.manager.yarn.dependencies()], [changed, before, { [PACK]: '1.0.0' }]);
+  assert.deepEqual([r.changed.length, r.settings(), r.manager.project.dependencies()], [changed, before, { [PACK]: '1.0.0' }]);
 });
 
 test('安装组合包失败(包内组件的 id 与摘要不一致)：设置没有保存过，分组和选用记录和装之前一样', async t => {
@@ -238,7 +238,7 @@ test('安装组合包失败(包内组件的 id 与摘要不一致)：设置没�
   assert.match(result.error ?? '', /不一致/);
   assert.equal(r.settings(), before);
   assert.deepEqual([r.settings().groups, r.settings().chosen, r.settings().order, r.settings().off], [groups, {}, ['test.old'], []]);
-  assert.deepEqual([await r.ids(), r.manager.yarn.dependencies()], [['test.old'], {}]);
+  assert.deepEqual([await r.ids(), r.manager.project.dependencies()], [['test.old'], {}]);
   // 合格的包安装后再规整：此前唯一的提供者记为选用，分组中没有领头组件时其他成员不在分组中
   electron.fork = fakeYarn({ members: IDS, main: 'test.main' });
   assert.deepEqual(await add(), { ok: true });
@@ -312,7 +312,7 @@ test('组合包更换版本后复核不合格：此前的版本、依赖清单�
   assert.deepEqual(await add('1.1.0'), { ok: false, unusable: { name: 'Pack', version: '1.1.0', ids: IDS, reason } });
   const list = await r.list();
   assert.deepEqual([list.rows, list.packs.map(p => p.version), list.unusable], [rows, ['1.0.0'], []]);
-  assert.deepEqual([r.settings(), r.manager.yarn.dependencies(), r.bus], [before, { [PACK]: '1.0.0' }, []]);
+  assert.deepEqual([r.settings(), r.manager.project.dependencies(), r.bus], [before, { [PACK]: '1.0.0' }, []]);
   assert.equal(r.manager.secrets.has('test.tts', 'apiKey'), true);
   assert.equal(await invoke(IPC.storageCall, 'test.tts', { op: 'get', key: 'k' }), 1);
 });
@@ -338,7 +338,7 @@ test('卸载组合包中的任一组件：卸载整个包，清除全部组件�
   assert.deepEqual(await r.ids(), ['test.old']);
   assert.deepEqual((await r.list()).packs, []);
   const s = r.settings();
-  assert.deepEqual([s.order, s.off, s.config, s.chosen, r.manager.yarn.dependencies()], [[], [], {}, {}, {}]);
+  assert.deepEqual([s.order, s.off, s.config, s.chosen, r.manager.project.dependencies()], [[], [], {}, {}, {}]);
   assert.deepEqual(IDS.map(id => r.manager.secrets.has(id, 'apiKey')), [false, false, false]);
   for (const id of IDS) assert.equal(await invoke(IPC.storageCall, id, { op: 'get', key: 'k' }), null);
   assert.deepEqual(r.bus, IDS.map(id => [BUS_COMPONENT_REMOVED, id]));
@@ -382,7 +382,7 @@ test('移除不能使用的组合包：按包里 pack.json 和各清单写的 id
   assert.deepEqual([list.rows, list.packs, list.unusable.map(u => [u.folder, u.npm, u.ids])], [[], [], [[at, PACK, IDS]]]);
   assert.deepEqual(r.settings().order, IDS);
   assert.deepEqual(await invoke(IPC.compRemoveUnusable, at), { ok: true });
-  assert.deepEqual([r.settings().order, r.settings().config, r.manager.secrets.has('test.tts', 'apiKey'), r.manager.yarn.dependencies()], [[], {}, false, {}]);
+  assert.deepEqual([r.settings().order, r.settings().config, r.manager.secrets.has('test.tts', 'apiKey'), r.manager.project.dependencies()], [[], {}, false, {}]);
   assert.deepEqual(r.bus.map(([, id]) => id).sort(), [...IDS].sort());
   assert.deepEqual((await r.list()).unusable, []);
 });
@@ -439,7 +439,7 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
   ] });
   electron.fork = noYarn;
   r.manager.start();
-  assert.deepEqual(r.manager.yarn.dependencies(), { [PACK]: '2.0.0' });
+  assert.deepEqual(r.manager.project.dependencies(), { [PACK]: '2.0.0' });
   assert.deepEqual((await r.list()).rows.map(x => [x.id, x.version, x.npm, x.pack, x.on]), [
     ['test.tts', '2.0.0', PACK, PACK, false], ['test.main', '2.0.0', PACK, PACK, true], ['test.asr', '2.0.0', PACK, PACK, false],
   ]);
@@ -463,7 +463,7 @@ test('首次启动：分组依据预装列表，预装组合包中的主组件�
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', pkg: PACK, main: 'test.main', members: IDS });
   electron.fork = noYarn;
   r.manager.start();
-  assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order], [{ [PACK]: '2.0.0' }, IDS]);
+  assert.deepEqual([r.manager.project.dependencies(), r.settings().order], [{ [PACK]: '2.0.0' }, IDS]);
   assert.deepEqual(r.settings().groups, [group('service', IDS), group('output', [])]);
 });
 
@@ -471,7 +471,7 @@ test('从源码运行：直接读取构建产物中的组合包，其中的组�
   const r = rig(t, () => undefined, {}, true);
   writePack(path.join(r.packs, 'x'), { pkg: PACK, main: 'test.main', members: ['test.main', { id: 'test.tts', extra: { enabled: false } }] });
   r.manager.start();
-  assert.deepEqual([r.settings().order, r.settings().off, r.manager.yarn.dependencies()], [['test.main', 'test.tts'], ['test.tts'], {}]);
+  assert.deepEqual([r.settings().order, r.settings().off, r.manager.project.dependencies()], [['test.main', 'test.tts'], ['test.tts'], {}]);
   assert.deepEqual((await r.list()).packs.map(p => [p.name, p.main, p.ids]), [[PACK, 'test.main', ['test.main', 'test.tts']]]);
   assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: false, error: '从源码运行时，随程序附带的组件不能卸载' });
 });
