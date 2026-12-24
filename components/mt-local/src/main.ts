@@ -6,10 +6,10 @@ import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { textWeight } from '../../_shared/language.ts';
 import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
+import { ModelRunner } from '../../_shared/model-runner.ts';
 import { serveTranslator } from '../../_shared/translation.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { MODELS } from './channels.ts';
-import { Desk } from './desk.ts';
 import type { LoadEngine } from './engine.ts';
 import { llamaEngine } from './llama.ts';
 import { MODEL, threadsOf } from './models.ts';
@@ -47,13 +47,16 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       const library = new Library({
         dir: folder, packs: { [PACK]: [deps.file] }, fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
       });
-      const desk = new Desk({
-        ready: () => library.ready(PACK), load: () => deps.load(fileAt(folder, deps.file), threads), idleMs: IDLE_MS, log: ctx.log, changed,
+      const models = new ModelRunner({
+        packs: {
+          [PACK]: { name: 'translation model', idleMs: IDLE_MS, ready: () => library.ready(PACK), load: () => deps.load(fileAt(folder, deps.file), threads) },
+        },
+        log: ctx.log, changed,
       });
 
       const state = (): LocalState => ({
         ...library.progress(PACK), downloading: library.downloading !== null,
-        downloadFault: downloadFault(library.error), engineFault: desk.error?.message ?? null,
+        downloadFault: downloadFault(library.error), engineFault: models.state.fault?.error.message ?? null,
       });
 
       // 状态栏的一项：下载的进度
@@ -69,7 +72,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
         const prompt = promptFor(text, target);
         if (prompt === null) throw new Error(`unknown target language: ${target}`);
         try {
-          const answer = (await desk.answer(prompt, deps.deadline())).trim();
+          const answer = (await models.run(PACK, (engine, signal) => engine.answer(prompt, signal), deps.deadline())).trim();
           ctx.log(`translated ${chars} chars to ${target}`);
           return answer;
         } catch (e) {
@@ -87,12 +90,12 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       };
       // 服务被使用且模型下载完整时预先加载，使首句无需等待
       const prepare = (): void => {
-        if (serving.used && library.ready(PACK)) tell('cannot load the model', () => desk.prepare());
+        if (serving.used && library.ready(PACK)) tell('cannot load the model', () => models.run(PACK, () => Promise.resolve()));
       };
       // 由未使用变为使用时加载，由使用变为未使用时释放；闲置释放后不因其他变化重新加载
       serving.watchUsed(used => {
         if (used) prepare();
-        else tell('cannot unload the model', () => desk.release());
+        else tell('cannot unload the model', () => models.release());
       });
 
       // 下载完成且服务被使用时随即加载
@@ -103,7 +106,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
         const action = isObject(v) ? v['action'] : undefined;
         if (action === 'cancel') library.cancel();
         if (action === 'download') fetched(() => library.download(PACK));
-        if (action === 'remove') tell('cannot delete the model', () => desk.vacate(() => library.remove(PACK)));
+        if (action === 'remove') tell('cannot delete the model', () => models.vacate(PACK, () => library.remove(PACK)));
       });
       changed();
       fetched(() => library.resume());
@@ -113,7 +116,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
         closed = true;
         await Promise.all([
           library.close(),
-          desk.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error')),
+          models.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error')),
         ]);
       });
     },

@@ -405,7 +405,7 @@ components/            预装组件
 ├─ <名字>/               component.json，src/page.ts、media.ts、panel.ts、canvas.ts、window.ts、main.ts、worker.ts(各入口)
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
 │                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧(只接受主进程组件的调用，由 caller.ts 的 processOnly 对整份实现统一判断)，
-│                        translator-client.ts 是翻译服务的使用侧，chat-translate.ts 经 OpenAI 兼容的对话接口翻译，chosen.ts 随所选提供者登记和注销，download.ts 下载模型这类大文件，
+│                        translator-client.ts 是翻译服务的使用侧，chat-translate.ts 经 OpenAI 兼容的对话接口翻译，chosen.ts 随所选提供者登记和注销，download.ts 下载模型这类大文件，model-runner.ts 是本地模型的加载和释放，
 │                        data-file.ts 是存盘文件的读写(转出核心的 src/shared/data-file.ts)，mat.ts 是矩阵运算(转出核心的 src/shared/xr-mat.ts)，d3d/com.ts 是 COM 对象的调用(转出核心的 src/native/com.ts，本地合成服务读显存用)，
 │                        bitmap.ts 是位图的类型，ffi.ts 是 koffi 的公共部分(转出核心的 src/native/ffi.ts)，
 │                        worker-link.ts 是工作线程的连接和停止过程，worker-koffi.ts 在工作线程里加载程序自带的 koffi，t9-keys.ts 是九宫格的键位

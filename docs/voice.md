@@ -231,13 +231,14 @@
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务和本地的合成服务用 |
-| `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地的合成服务、翻译服务的时限和 DeepSeek 识别服务的取消用 |
+| `model-runner.ts` | 本地模型的调度(`ModelRunner`)，本地的合成服务和翻译服务用，规则见 [本地模型的加载和释放](#本地模型的加载和释放) |
+| `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地模型的调度和 DeepSeek 识别服务的取消用 |
 | `int-setting.ts` | 设置里整数的收窄(线程数) |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
 
-单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/chat-translate.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
+单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/chat-translate.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，本地模型的调度在 `test/model-runner.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
 
 ## 密钥和接口地址
 
@@ -498,7 +499,6 @@
 | 源文件 | 内容 |
 |---|---|
 | `main.ts` | 登记成翻译服务，收主窗口发来的下载、取消、删除，把状态发给主窗口 |
-| `desk.ts` | 调度：逐句翻译，需要时加载模型，闲置超时后释放；删除模型文件也排在该队列中 |
 | `llama.ts` | 用 `node-llama-cpp` 加载模型、回答一条提示词；接口在 `engine.ts` |
 | `prompt.ts` | 提示词和用语表 |
 | `models.ts` | 模型文件的文件名、字节数、sha256、下载源，线程数的收窄 |
@@ -508,16 +508,25 @@
 
 流程：
 
-1. 未下载模型时仍正常登记，每次翻译按失败回，日志里记 `translation failed: the translation model is not downloaded`。发布的状态是 `{ prompt: false }`：调用带来的提示词不看，模型用的是自己的那一条(`prompt.ts`)。
+1. 未下载模型时仍正常登记，每次翻译按失败回，日志里记 `translation failed: translation model not downloaded`。发布的状态是 `{ prompt: false }`：调用带来的提示词不看，模型用的是自己的那一条(`prompt.ts`)。
 2. 选中的翻译服务是它、有用翻译服务的功能开着(翻译组件或截图翻译组件，按把手的 `used`)、模型下载齐全时预先加载(测得约 1–2 秒，占用约 1.3 GB 内存)；不再选中、用它的功能都停用时释放。闲置 10 分钟(`IDLE_MS`)同样释放，下一句到来时重新加载。
 3. 一句最多 250 个汉字或 500 个字母(`MAX_WEIGHT`，汉字、假名、谚文按两倍计；处理器空闲时约 270 个汉字用满 10 秒)，超出的直接按失败回；从收到到翻译完最多 10 秒(`ANSWER_MS`)，排队和加载模型都算在内：到时这一句立刻按失败回，正在翻译的停下，仍在队列中的句子轮到时不再处理。每句使用新会话，不沿用前一句的内容；取概率最高的字，同一句每次译文一样。
 4. 提示词里的目标语言写中文名。原文里有用语表(`prompt.ts` 的 `TERMS`)里的词(头显、手柄、基站、追踪器、全身追踪)、目标语言是英、日、韩时(标签的大小写和地区不论)，把它的译法写在提示词前面。
-5. 删除模型排在翻译的同一个队里：队列中已有的任务完成后释放模型并删除文件，之后排队的句子轮到时按未下载判定失败。
-6. 组件卸载(改了设置、关掉)时正在翻译的停下，模型释放完毕后卸载才完成：改了设置重新加载的那一次在这之后才加载模型。
+5. 组件卸载(改了设置、关掉)时正在翻译的停下，模型释放完毕后卸载才完成：改了设置重新加载的那一次在这之后才加载模型。
 
 模型文件的下载见 [模型文件的下载](#模型文件的下载)。下载时状态栏有一项显示进度。
 
 测得的速度(Core Ultra 9 285K，没开游戏)：十几个字的一句，4 线程约 0.8 秒，2 线程约 1.3 秒。
+
+## 本地模型的加载和释放
+
+本地的合成服务和翻译服务用同一个调度(`components/_shared/model-runner.ts` 的 `ModelRunner`)，组件给出各组模型的名称、文件是否下载齐全、如何加载、闲置多久后释放：
+
+- 任务逐个执行，按任务所需加载一组模型，同一时间只加载一组；闲置达到该组的时限时释放，有新任务时重新加载。组件另给出须提前释放的条件时(合成服务的剩余显存)，空闲期间每 10 秒检查一次。
+- 文件未下载齐全时任务不排队、立即失败；排队期间文件被删除的，轮到时按同样的原因失败。两种情况均不记为加载失败。
+- 最近一次加载失败的原因显示在组件详情里，加载成功、删除该组的文件时清除；删除另一组的文件时保留。
+- 删除一组的文件排在同一个队里：队列中已有的任务完成后释放该组，再删除文件；另一组不受影响。
+- 任务的时限到时立即失败，仍在排队的轮到时不再加载和执行。组件卸载时进行中和排队中的任务均立即失败，模型释放完毕后卸载才完成。
 
 ## 模型文件的下载
 
