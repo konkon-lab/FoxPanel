@@ -1,5 +1,5 @@
 <!-- 滑块(Schema number 的 role: slider)：拖动时仅更新显示的数值，停止 300 ms 后提交(未到时限即卸载时，在卸载前提交)；步长小于 1 时数值按百分比显示。
-     样式与设置页「界面缩放」一致：8 px 轨道，方形键帽式拖块 -->
+     8px 高的轨道，方形键帽式拖块，右侧为数值 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { NSlider } from 'naive-ui';
@@ -22,7 +22,7 @@ function onDrag(v: number): void {
 }
 onBeforeUnmount(pending.flush);
 
-// Naive 滑块的样式覆盖：8px 轨道，20px 的键帽式拖块(下沿加深的内阴影)
+// Naive 滑块的样式覆盖：8px 轨道，22 × 20px 的键帽式拖块(下沿加深的内阴影)，宽度和圆角在下面的样式里
 const KNOB_SHADOW = 'inset 0 -3px 0 var(--line), 0 0 0 1px var(--control-border), 0 1px 2px rgba(0, 0, 0, 0.15)';
 const LOOK = {
   railHeight: '8px', railColor: 'var(--control-border)', railColorHover: 'var(--control-border)', handleSize: '20px', handleColor: 'var(--surface)',

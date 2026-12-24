@@ -61,7 +61,7 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <div class="graphics">
+  <div>
     <setting-line class="graphics-row" :label="t('graphics.device')" :label-id="labelId" :desc="t('graphics.description')">
       <n-select
         class="device" :value="value" :options="options" filterable placeholder=""

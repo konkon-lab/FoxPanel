@@ -281,7 +281,7 @@ watch(tree, build);
     <page-head :title="t('deps.title')" legend="GRAPH" />
     <main ref="box" class="page" :class="{ dim: sub.on }">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="img" :aria-label="t('deps.aria')">
-        <g class="links">
+        <g>
           <g v-for="d in drawn" :key="d.i" class="link" :class="{ hot: sub.ls.has(d.l) }">
             <line :x1="d.l.source.x" :y1="d.l.source.y" :x2="d.l.target.x" :y2="d.l.target.y" class="shadow" @mouseenter="enterLink(d.l, $event)" @mouseleave="leaveLink" />
             <line :x1="d.l.source.x" :y1="d.l.source.y" :x2="d.a.x0" :y2="d.a.y0" :class="d.l.type" />
@@ -289,7 +289,7 @@ watch(tree, build);
             <line :x1="d.a.x0" :y1="d.a.y0" :x2="d.a.x2" :y2="d.a.y2" />
           </g>
         </g>
-        <g class="nodes">
+        <g>
           <g
             v-for="n in shown" :key="n.key" class="node" :class="{ hot: sub.ns.has(n) }"
             @mouseenter="enterNode(n, $event)" @mouseleave="leaveNode(n)" @mousedown.prevent="startDrag(n, $event)"

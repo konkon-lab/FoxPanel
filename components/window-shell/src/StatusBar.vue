@@ -169,11 +169,6 @@ onBeforeUnmount(() => {
   transform: translate(-50%, 0);
   transition-delay: 0s;
 }
-@media (prefers-reduced-motion: reduce) {
-  .card {
-    transition: none;
-  }
-}
 .head {
   display: flex;
   align-items: center;

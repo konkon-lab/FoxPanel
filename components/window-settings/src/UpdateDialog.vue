@@ -187,9 +187,4 @@ footer {
   background: var(--accent);
   transition: width 0.2s ease;
 }
-@media (prefers-reduced-motion: reduce) {
-  .fill {
-    transition: none;
-  }
-}
 </style>

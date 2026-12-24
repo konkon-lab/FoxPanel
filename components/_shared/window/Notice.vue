@@ -33,7 +33,6 @@ defineProps<{ tone: 'ok' | 'info' | 'error' | 'warn' }>();
 .warn {
   --bar: var(--mark-warn);
 }
-.notice :deep(a),
 .notice :deep(.link) {
   padding: 0;
   border: 0;

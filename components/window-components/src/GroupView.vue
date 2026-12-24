@@ -130,7 +130,7 @@ const tagOf = (p: PackNode): string => t(p.main ? 'cp.pack.tagChildren' : 'cp.pa
                   <folder class="folder" :size="16" aria-hidden="true" />
                 </template>
               </member-row>
-              <div v-else class="pack" :class="{ drag: dragging === itemKey(it) }" @dragover.prevent @drop.prevent="drop(itemKey(it))">
+              <div v-else :class="{ drag: dragging === itemKey(it) }" @dragover.prevent @drop.prevent="drop(itemKey(it))">
                 <member-row
                   :row="it.pack.main ?? undefined" :title="packName(it.pack.info)" :sub="it.pack.info.name" :tag="tagOf(it.pack)" draggable="true"
                   @dragstart="dragging = itemKey(it)" @dragend="dragging = null" @open="openGroup(packKey(it.pack.info.name))"

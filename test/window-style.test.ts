@@ -54,6 +54,17 @@ test('样式变量：强调色、语义色和选中行、成功徽标的底色�
   }
 });
 
+test('减少动态效果：公共样式关闭各组件的过渡，如状态栏的悬停卡片和更新下载的进度条', () => {
+  const reduced = rulesOf(CSS, '(prefers-reduced-motion: reduce)');
+  for (const [file, el] of [
+    ['components/window-shell/src/StatusBar.vue', 'span.item span.card'], ['components/window-settings/src/UpdateDialog.vue', 'div.bar div.fill'],
+  ] as const) {
+    const own = partRules(file);
+    assert.notEqual(styleOf(own, inPart(el), 'transition'), '', file);
+    assert.equal(styleOf([...reduced, ...own], inPart(el), 'transition'), 'none', file);
+  }
+});
+
 test('详情页的一行：末行下边有线，与设置行对齐的行相同；有未保存改动的行左侧为强调色竖条', () => {
   const rules = partRules('components/_shared/window/DetailRow.vue');
   for (const row of ['div.cfg', 'div.cfg.inset']) {

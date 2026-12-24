@@ -46,7 +46,7 @@ function parts(text: string): { text: string; hot: boolean }[] {
     <span class="time">{{ stamp(line.time) }}</span>
     <span class="lv">[{{ LEVEL[line.level] }}]</span>
     <b class="src">{{ short(line.source) }}</b>
-    <span class="text"><span v-for="(p, i) in parts(line.text)" :key="i" :class="{ hot: p.hot }">{{ p.text }}</span></span>
+    <span><span v-for="(p, i) in parts(line.text)" :key="i" :class="{ hot: p.hot }">{{ p.text }}</span></span>
     <button v-if="linked" type="button" class="go" :title="gotoText" :aria-label="gotoText" @click="comps?.openComponent(line.source)">
       <arrow-right :size="14" />
     </button>

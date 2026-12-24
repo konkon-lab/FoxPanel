@@ -186,7 +186,7 @@ async function install(): Promise<void> {
           </label>
           <n-select v-model:value="sort" class="sel" :options="sorts" :aria-label="t('mk.sort')" />
         </div>
-        <p class="meta">
+        <p class="summary meta">
           <template v-if="loading">{{ t('mk.loading') }}</template>
           <template v-else-if="failed">{{ t('mk.failed', { error: failed }) }}</template>
           <template v-else>{{ t('mk.count', { n: shown.length, source }) }}</template>
@@ -385,11 +385,10 @@ async function install(): Promise<void> {
 .sel {
   width: 140px;
 }
-.meta {
+/* 列表上方的一行：读取的情况或数量和来源 */
+.summary {
   margin: 0;
   padding: 12px 24px 0;
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 .error {
   margin: 12px 24px 0;
@@ -546,7 +545,7 @@ async function install(): Promise<void> {
   margin-top: 12px;
 }
 .body .meta {
-  padding: 0;
+  margin: 0;
 }
 .warn {
   margin: 4px 0 0;
