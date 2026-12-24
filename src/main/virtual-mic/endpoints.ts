@@ -16,7 +16,6 @@ export interface AudioEndpoint {
   state: EndpointState;
   interfaceName: string | null;   // 所在设备接口的名字(PKEY_DeviceInterface_FriendlyName)；无此项时为 null
   name: string | null;            // 系统中显示的名字(PKEY_Device_FriendlyName)，用户可修改
-  description: string | null;     // 设备描述(PKEY_Device_DeviceDesc)
   formFactor: number | null;      // 外形(PKEY_AudioEndpoint_FormFactor，EndpointFormFactor 的值)
   db: number | null;              // 音量(dB)；端点不在用时为 null
   mute: boolean | null;           // 静音时为 true；端点不在用时为 null
@@ -42,7 +41,6 @@ export const IDS = {
   IAudioEndpointVolume: '5cdf2c82-841e-4546-9722-0cf74078229a',
   DeviceInterfaceFriendlyName: { fmtid: '026e516e-b814-414b-83cd-856d6fef4822', pid: 2 },   // PKEY_DeviceInterface_FriendlyName
   DeviceFriendlyName: { fmtid: 'a45c254e-df1c-4efd-8020-67d146a850e0', pid: 14 },           // PKEY_Device_FriendlyName
-  DeviceDesc: { fmtid: 'a45c254e-df1c-4efd-8020-67d146a850e0', pid: 2 },                    // PKEY_Device_DeviceDesc
   EndpointFormFactor: { fmtid: '1da5d803-d492-4edd-8c23-e0c0ffee7f0e', pid: 0 },            // PKEY_AudioEndpoint_FormFactor
 } as const;
 
@@ -76,7 +74,6 @@ const keyOf = (id: { fmtid: string; pid: number }): object => ({ fmtid: guid(id.
 const KEYS = {
   interfaceName: keyOf(IDS.DeviceInterfaceFriendlyName),
   name: keyOf(IDS.DeviceFriendlyName),
-  description: keyOf(IDS.DeviceDesc),
   formFactor: keyOf(IDS.EndpointFormFactor),
 };
 
@@ -269,7 +266,6 @@ export function describeEndpoint(flow: Flow, device: Device): AudioEndpoint {
   const facts = withObject(objectCall(device, 'OpenPropertyStore', OPEN_STORE, CONSTANTS.STGM_READ), METHODS.IPropertyStore, store => ({
     interfaceName: property(store, KEYS.interfaceName, variantText),
     name: property(store, KEYS.name, variantText),
-    description: property(store, KEYS.description, variantText),
     formFactor: property(store, KEYS.formFactor, variantNumber),
   }));
   const level = state === 'active' ? withVolume(device, readVolume) : { db: null, mute: null };

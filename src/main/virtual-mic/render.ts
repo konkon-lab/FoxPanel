@@ -21,7 +21,7 @@ export class LineRender {
     this.stream = stream;
   }
 
-  // 流是否在播放
+  // 流是否在播放；仅供测试观察
   get active(): boolean {
     return this.playing;
   }

@@ -57,19 +57,19 @@ test('写到环形缓冲末尾时绕回开头：原样、混音和取消后重�
   }
 });
 
-test('没有程序在录时丢掉排着的声音、报出个数，写出过的作废；开始录音后不补放，没送完的一段淡入接着放', () => {
+test('没有程序在录时丢掉排着的声音，写出过的作废；开始录音后不补放，没送完的一段淡入接着放', () => {
   {
     const { driver, feed, faults } = rig();
     driver.stop();
     feed.begin('a', 1, 0);
-    feed.audio('a', 1, filled(2000, 1000), 0);
-    assert.deepEqual(feed.pump(0), { wrote: 0, dropped: 2000, late: false });
+    feed.audio('a', 1, filled(2000, 1000));
+    assert.deepEqual(feed.pump(0), { wrote: 0, late: false });
     assert.equal(feed.capturing, false);
     assert.ok(feed.has('a', 1));
     assert.ok(feed.end('a', 1));
     assert.equal(feed.busy, false);
     driver.start();
-    assert.deepEqual(feed.pump(20), { wrote: 0, dropped: 0, late: false });
+    assert.deepEqual(feed.pump(20), { wrote: 0, late: false });
     assert.equal(feed.capturing, true);
     assert.deepEqual(faults, []);
   }
@@ -77,17 +77,17 @@ test('没有程序在录时丢掉排着的声音、报出个数，写出过的�
     const { driver, feed, faults } = rig();
     clip(feed, 'done', 1, filled(4000, 500));
     feed.begin('a', 1, 0);
-    feed.audio('a', 1, filled(20_000, 1000), 0);
+    feed.audio('a', 1, filled(20_000, 1000));
     assert.equal(feed.pump(0).wrote, 4000 + A - S);
     driver.take(3000);
     driver.stop();
-    assert.deepEqual(feed.pump(20), { wrote: 0, dropped: 20_000 - (A - S), late: false });
+    assert.deepEqual(feed.pump(20), { wrote: 0, late: false });
     assert.equal(feed.capturing, false);
     assert.equal(feed.has('done', 1), false, '写完了的段作废');
     assert.ok(feed.has('a', 1));
     driver.start();
     assert.equal(driver.read, BigInt(A), '录音开始时驱动丢掉此前写入的');
-    feed.audio('a', 1, filled(4800, 1000), 40);
+    feed.audio('a', 1, filled(4800, 1000));
     assert.ok(feed.end('a', 1));
     const tape = drain(driver, feed);
     assert.equal(tape.length, S + 4800);
@@ -101,12 +101,12 @@ test('没接上共享内存时丢掉排着的声音；取消没写出过的一�
   const feed = new Feed();
   feed.attach(null, 1);
   feed.begin('a', 1, 0);
-  feed.audio('a', 1, filled(300, 1), 0);
+  feed.audio('a', 1, filled(300, 1));
   feed.end('a', 1);
-  assert.deepEqual(feed.pump(0), { wrote: 0, dropped: 300, late: false });
+  assert.deepEqual(feed.pump(0), { wrote: 0, late: false });
   assert.equal(feed.busy, false);
   assert.ok(feed.begin('b', 1, 0));
-  feed.audio('b', 1, filled(300, 1), 0);
+  feed.audio('b', 1, filled(300, 1));
   assert.ok(feed.cancel('b', 1));
   assert.equal(feed.has('b', 1), false);
   assert.equal(feed.busy, false);
@@ -185,7 +185,7 @@ test('取消时按那一刻重新判断有没有写不下的：取消之后放�
   {
     const { driver, feed, faults } = rig();
     feed.begin('b', 1, 0);
-    feed.audio('b', 1, filled(SAMPLE_RATE, 100), 0);
+    feed.audio('b', 1, filled(SAMPLE_RATE, 100));
     feed.pump(0);   // b 写不下
     driver.stop();
     feed.pump(20);   // 没有程序在录：b 排着的丢掉

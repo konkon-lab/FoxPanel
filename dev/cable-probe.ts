@@ -1,10 +1,11 @@
 // 开发用的探针：在 VB-CABLE 的播放端点上打开一条 48 kHz 单声道 16 位的流，写入 1 秒 440 Hz 的正弦波，输出各步骤的结果。
 // 声音仅进入虚拟线，不经扬声器。用法：node dev/cable-probe.ts
 
-import { mixFormat, openRender, type RenderStream } from '../src/main/virtual-mic/audio-client.ts';
+import { openRender, type RenderStream } from '../src/main/virtual-mic/audio-client.ts';
 import { isCable, isCablePlayback } from '../src/main/virtual-mic/cable.ts';
 import { describeEndpoint, scanEndpoints } from '../src/main/virtual-mic/endpoints.ts';
 import { SAMPLE_RATE } from '../src/main/virtual-mic/layout.ts';
+import { mixFormat } from './mix-format.ts';
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 

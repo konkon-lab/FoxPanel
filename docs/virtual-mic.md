@@ -146,6 +146,7 @@
 | `capturing` | 真或假 | `null` |
 | 编号 | 0 到 3 里的几支 | VB-CABLE 只有 0 |
 | 重新安装(`reinstall`) | 可以提供 | VB-CABLE 不提供，按 `unsupported` 失败 |
+| 驱动的版本 `driver`、安装失败的错误码 `code` | 给出 | VB-CABLE 一直是空串和 0 |
 
 程序里现有的是后一类的 VB-CABLE(`cable.ts`)，前一类没有实现；类型、主窗口的显示和文案两类都覆盖。系统里没有编号 0 那一支时的 `absent`、`service` 出错之后到下一次查看之前的 `reconnecting` 由核心填。
 
@@ -362,13 +363,13 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `test/virtual-mic-cable-install.test.ts` | 安装和卸载：启动脚本的内容、脚本结果的收窄、各种结果对到的结果、等端点出现 |
 | `test/virtual-mic-driver-setup.test.ts` | 不开窗口地装、卸：命令行开关、各种结果对到的退出码 |
 | `test/virtual-mic-endpoints.test.ts` | 音频端点：状态的对应、设备接口名字前的序号、属性的读法；COM 接口的方法顺序、ID 和常量和 Windows SDK 头文件比对(装着 SDK 时)；音量的读和设 |
-| `test/virtual-mic-audio-client.test.ts` | 往播放端点写声音的流：`WAVEFORMATEX` 的写和读；接口和常量和 Windows SDK 头文件比对(装着 SDK 时)；开流、写采样、开始和停止对着假的 COM 对象 |
+| `test/virtual-mic-audio-client.test.ts` | 往播放端点写声音的流：`WAVEFORMATEX` 的写入；接口和常量和 Windows SDK 头文件比对(装着 SDK 时)；开流、写采样、开始和停止对着假的 COM 对象 |
 | `test/tts-virtual-mic.test.ts` | 语音合成的主进程部分：登记随编号 0 的麦克风能不能送声音而定，句子的编号、各块按序送、没收下和作废的句子 |
 | `test/tts-media-mic.test.ts` | 语音合成的媒体页部分：解码成 48 kHz 单声道 16 位、切块、各句不交错、本地监听 |
 | `test/winpages-virtual-mic.test.ts` | 设置页「虚拟麦克风」一节：每种情况显示什么、情况的读取和操作、五种语言的文案、这一节的位置 |
 | `test/vendor-vbcable.test.ts` | 下载驱动包的脚本里不联网的部分：地址、字节数和 sha256、文件名单、来源说明、已有文件的判断、重试 |
 
-夹具：`test/virtual-mic-helpers.ts`(内存里的声音缓冲和按驱动的取数规则取采样的假驱动)、`test/virtual-mic-feed-rig.ts`(续写各测试共用)。宿主端的转交在 `test/comp-hosts.test.ts`，设置页这一节挂载后点按钮在 `test/winpages-mount.test.ts`。
+夹具：`test/virtual-mic-helpers.ts`(内存里的声音缓冲和按驱动的取数规则取采样的假驱动)、`test/virtual-mic-feed-rig.ts`(续写各测试共用)、`test/wasapi-rig.ts`(假的 COM 对象：端点、音频客户端、渲染客户端)。宿主端的转交在 `test/comp-hosts.test.ts`，设置页这一节挂载后点按钮在 `test/winpages-mount.test.ts`。
 
 ## 开发用的探针
 
@@ -376,9 +377,10 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 
 | 文件 | 查什么 |
 |---|---|
-| `dev/audio-probe.ts` | 列出系统里播放和录音的各个端点，每个一行 JSON(状态、设备接口的名字、显示的名字、设备描述、外形、音量、静音)。只读 |
+| `dev/audio-probe.ts` | 列出系统里播放和录音的各个端点，每个一行 JSON(状态、设备接口的名字、显示的名字、外形、音量、静音)。只读 |
 | `dev/cable-probe.ts` | 在 VB-CABLE 的播放端点上开一条流，写 1 秒 440 Hz 的正弦，报端点的混音格式、流的缓冲大小、流里最少剩多少、用了多久 |
 | `dev/mic-e2e.ts [卡顿毫秒]` | 端到端：`VirtualMic` 加 VB-CABLE 后端按实时送 3 秒 440 Hz 的正弦，同时从线的录音端点录回来，报录到的那一段多长、开头的静音多长、中间有没有断(连续 2 毫秒以上的静音)、峰值。给了卡顿毫秒时每隔 1 秒让本线程忙等这么久 |
+| `dev/mix-format.ts` | 读端点的混音格式，`cable-probe.ts` 用；测试 `test/mix-format.test.ts` |
 | `dev/audio-capture.ts` | 从一个录音端点录音(WASAPI 共享模式，48 kHz 单声道 16 位)，`mic-e2e.ts` 用 |
 
 ## 还没在实机上确认的

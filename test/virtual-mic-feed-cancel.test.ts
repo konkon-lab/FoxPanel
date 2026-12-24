@@ -50,9 +50,9 @@ test('取消：没写出过的整段去掉；写出过的一段取消后，这�
   clip(feed, 'a', 1, filled(4000, 5000));
   clip(feed, 'a', 2, filled(4000, -7000));
   feed.begin('a', 3, 0);
-  feed.audio('a', 3, filled(8000, 3000), 0);
+  feed.audio('a', 3, filled(8000, 3000));
   feed.begin('a', 4, 0);
-  feed.audio('a', 4, filled(100, 1), 0);
+  feed.audio('a', 4, filled(100, 1));
   assert.equal(feed.pump(0).wrote, A - S);   // 第 1 段 [3360, 7360)，第 2 段 [7360, 11360)，第 3 段写出 640 个
   assert.ok(feed.cancel('a', 4));
   assert.equal(feed.has('a', 4), false);

@@ -29,7 +29,7 @@ function drain(line: SoftLine, feed: Feed, tape: number[]): void {
 test('头部合布局：固定字段对得上，一包 10 毫秒，capturing 一直为真，读得到同一时刻的状态', () => {
   const line = new SoftLine();
   assert.equal(headerProblem(line), null);
-  assert.deepEqual(readDriverState(line), { capturing: true, packetSamples: PACKET_SAMPLES, dryCount: 0, readCount: 0n, readTime: 0n });
+  assert.deepEqual(readDriverState(line), { capturing: true, packetSamples: PACKET_SAMPLES, dryCount: 0, readCount: 0n });
   assert.equal(PACKET_SAMPLES, 480);
 });
 
@@ -37,7 +37,7 @@ test('续写写进去的一段按先后取出：从读位置之后 GUARD_SAMPLES
   const { line, feed } = rig();
   assert.equal(line.u32(OFFSET.writerPid), 7);
   assert.equal(feed.begin('a', 1, 0), true);
-  assert.equal(feed.audio('a', 1, filled(4800, 1000), 0), 'ok');
+  assert.equal(feed.audio('a', 1, filled(4800, 1000)), 'ok');
   feed.end('a', 1);
   const tape: number[] = [];
   drain(line, feed, tape);
@@ -52,7 +52,7 @@ test('续写写进去的一段按先后取出：从读位置之后 GUARD_SAMPLES
 test('取不够的补静音，读位置只按取到的前进；取满过之后取不满算一次取空，一直取不满不再加', () => {
   const { line, feed } = rig();
   feed.begin('a', 1, 0);
-  feed.audio('a', 1, filled(2000, 500), 0);
+  feed.audio('a', 1, filled(2000, 500));
   feed.end('a', 1);
   feed.pump(0);
   const written = line.pending;
@@ -84,7 +84,7 @@ test('写到环形缓冲末尾时绕回开头，取出的仍是写进去的', ()
   const total = RING_SAMPLES + 48_000;
   feed.begin('a', 1, 0);
   for (let sent = 0; sent < total; sent += 24_000) {
-    assert.equal(feed.audio('a', 1, filled(24_000, 700), 0), 'ok');
+    assert.equal(feed.audio('a', 1, filled(24_000, 700)), 'ok');
     for (let i = 0; i < 50; i++) {
       feed.pump(0);
       tape.push(...line.take(480));
@@ -100,7 +100,7 @@ test('写到环形缓冲末尾时绕回开头，取出的仍是写进去的', ()
 test('skip 丢掉还没取走的：读位置跳到写位置，之后取到的是静音，不算取空', () => {
   const { line, feed } = rig();
   feed.begin('a', 1, 0);
-  feed.audio('a', 1, filled(4800, 900), 0);
+  feed.audio('a', 1, filled(4800, 900));
   feed.pump(0);
   assert.ok(line.pending > 0);
   line.take(480);

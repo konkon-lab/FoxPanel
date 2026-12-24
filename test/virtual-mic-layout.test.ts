@@ -13,7 +13,7 @@ test('头部的固定字段：对的时候没有问题，标记不对时报出�
 
 test('读驱动的状态：sequence 是奇数、或前后两次不同时都不算，读到同一时刻的才给出', () => {
   const driver = new FakeDriver();
-  assert.deepEqual(readDriverState(driver.mem), { capturing: true, packetSamples: 480, dryCount: 0, readCount: 0n, readTime: 0n });
+  assert.deepEqual(readDriverState(driver.mem), { capturing: true, packetSamples: 480, dryCount: 0, readCount: 0n });
   driver.mem.setU32(OFFSET.sequence, 7);
   assert.equal(readDriverState(driver.mem), null);
   // 第一次读 sequence 之后驱动改了一次：前后两次不同，这一回不算；之后每次都在变，试满次数也读不到

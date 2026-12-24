@@ -1,10 +1,11 @@
 // 虚拟麦克风的后端：一种驱动在核心中的一半。查询各支麦克风在系统中的情况、连接和断开其声音缓冲、
 // 恢复录音音量、安装和卸载驱动。核心(virtual-mic.ts)仅经此接口使用驱动，续写(feed.ts)仅读写已连接的缓冲。
 // 后端分两类：
-// 一类的驱动与核心共用声音缓冲，后端读取设备节点的状态：可给出 nodriver、restart、problem，capturing 为布尔值，可有多支麦克风，可提供重新安装；
+// 一类的驱动与核心共用声音缓冲，后端读取设备节点的状态：可给出 nodriver、restart、problem，capturing 为布尔值，可有多支麦克风，可提供重新安装，
+// 驱动的版本(BackendMic.driver)和安装失败的错误码(InstallOutcome 的 code)由此类给出；
 // 另一类经播放端点写入声音，缓冲由后端自建：可给出 playbackoff，capturing 为 null。
 // disabled、running 两类均可给出。absent、reconnecting 由核心填写：前者用于系统中不存在编号 0 的一支时，后者用于 service 出错后、
-// 下一次查询之前。cable.ts 属于后一类。
+// 下一次查询之前。cable.ts 属于后一类，驱动的版本恒为空串，错误码恒为 0。
 
 import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/public/fox.ts';
 import type { Memory } from './layout.ts';

@@ -10,14 +10,14 @@ import {
 test('排着的采样放完了：末尾已经淡出；后面的采样到了，从读位置之后 GUARD_SAMPLES + PREROLL_SAMPLES 处淡入接着放', () => {
   const { driver, feed, faults } = rig();
   feed.begin('a', 1, 0);
-  feed.audio('a', 1, filled(4800, 10000), 0);
+  feed.audio('a', 1, filled(4800, 10000));
   feed.pump(0);
   const tape: number[] = [];
   assert.equal(takeInto(driver, 9600, tape), S + 4800);
   assert.equal(tape[S + 4800 - F], fadeOut(10000, F));
   assert.equal(tape[S + 4800 - 1], fadeOut(10000, 1));
   assert.ok(falling(tape, S + 4800 - F, S + 4800));
-  feed.audio('a', 1, filled(4800, 10000), 200);
+  feed.audio('a', 1, filled(4800, 10000));
   feed.pump(200);
   assert.ok(feed.end('a', 1));
   drain(driver, feed, tape);
@@ -35,11 +35,11 @@ test('同一段接着送：末尾的淡出还在能改的范围里时去掉它�
   {
     const { driver, feed, faults } = rig();
     feed.begin('a', 1, 0);
-    feed.audio('a', 1, filled(4800, 10000), 0);
+    feed.audio('a', 1, filled(4800, 10000));
     feed.pump(0);
     const tape: number[] = [];
     takeInto(driver, 960, tape);
-    feed.audio('a', 1, filled(4800, 10000), 20);
+    feed.audio('a', 1, filled(4800, 10000));
     feed.pump(20);
     assert.ok(feed.end('a', 1));
     drain(driver, feed, tape);
@@ -50,12 +50,12 @@ test('同一段接着送：末尾的淡出还在能改的范围里时去掉它�
   {
     const { driver, feed, faults } = rig();
     feed.begin('a', 1, 0);
-    feed.audio('a', 1, filled(4800, 10000), 0);
+    feed.audio('a', 1, filled(4800, 10000));
     feed.pump(0);
     const tape: number[] = [];
     const read = P + 4800 - 100;
     takeInto(driver, read, tape);   // 末尾的淡出有一部分已经不能改，写位置还在能改的范围里
-    feed.audio('a', 1, filled(4800, 10000), 100);
+    feed.audio('a', 1, filled(4800, 10000));
     feed.pump(100);
     assert.ok(feed.end('a', 1));
     drain(driver, feed, tape);
@@ -77,12 +77,12 @@ test('同一段另起一节之后，别的使用方取消时重写的范围里�
   const { driver, feed, faults } = rig();
   clip(feed, 'b', 1, filled(SAMPLE_RATE, 1000));
   feed.begin('a', 1, 0);
-  feed.audio('a', 1, filled(4800, 10000), 0);
+  feed.audio('a', 1, filled(4800, 10000));
   feed.pump(0);
   const tape: number[] = [];
   const read = P + 4800 - 100;
   takeInto(driver, read, tape);   // a 末尾的淡出有一部分已经不能改
-  feed.audio('a', 1, filled(4800, 10000), 100);
+  feed.audio('a', 1, filled(4800, 10000));
   feed.pump(100);   // a 另起一节
   assert.ok(feed.cancel('b', 1));   // b 从能改的范围开头淡出，重写到 a 前一节的末尾之后
   assert.ok(feed.end('a', 1));
@@ -105,12 +105,12 @@ test('同一段另起一节之后，别的使用方取消时重写的范围里�
 test('同一段另起一节之后马上取消：截断处在中间的静音里，前一节末尾的淡出照常放完，这个使用方后面的段从截断处淡入接着放', () => {
   const { driver, feed, faults } = rig();
   feed.begin('a', 1, 0);
-  feed.audio('a', 1, filled(4800, 10000), 0);
+  feed.audio('a', 1, filled(4800, 10000));
   feed.pump(0);
   const tape: number[] = [];
   const read = P + 4800 - 100;
   takeInto(driver, read, tape);
-  feed.audio('a', 1, filled(4800, 10000), 100);
+  feed.audio('a', 1, filled(4800, 10000));
   feed.pump(100);   // 另起一节
   clip(feed, 'a', 2, filled(2000, -5000), 100);
   assert.ok(feed.cancel('a', 1));
@@ -137,13 +137,13 @@ test('一段写到一半另起了一条，还没放到那一条就取消：从�
     const label = queued ? '后面的段已经排着' : '后面的段取消之后才开始';
     const { driver, feed, faults } = rig();
     feed.begin('a', 1, 0);
-    feed.audio('a', 1, filled(2000, 1000), 0);
+    feed.audio('a', 1, filled(2000, 1000));
     if (queued) clip(feed, 'a', 2, filled(2000, 2000));
     feed.pump(0);   // 第 1 段 [S, S + 2000)
     const tape: number[] = [];
     const read = 4800;
     takeInto(driver, read, tape);   // 写位置落进不能改的范围，第 1 段还没送完
-    feed.audio('a', 1, filled(2000, 1000), 100);
+    feed.audio('a', 1, filled(2000, 1000));
     feed.pump(100);   // 第 1 段从读位置之后 GUARD_SAMPLES + PREROLL_SAMPLES 处另起一条
     const from = read + S;
     assert.ok(read + G + F < from, label);

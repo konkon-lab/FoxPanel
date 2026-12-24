@@ -69,17 +69,17 @@ test('随机的调用(固定种子)：已写的采样不在读位置附近改，
         feed.begin(owner, top + 1, now);
       } else if (r < 0.2) {
         const n = pick(random() < 0.7 ? 4800 : 24_000);
-        if (feed.audio(owner, id, pcm(owner, id, n), now) === 'ok' && owner === loud) accepted += n;
+        if (feed.audio(owner, id, pcm(owner, id, n)) === 'ok' && owner === loud) accepted += n;
       } else if (r < 0.25) {
         const n = pick(960);   // 按实时送：最近的一段的一小块，到了马上续写
-        if (feed.audio(owner, top, pcm(owner, top, n), now) === 'ok' && owner === loud) accepted += n;
+        if (feed.audio(owner, top, pcm(owner, top, n)) === 'ok' && owner === loud) accepted += n;
         feed.pump(now);
       } else if (r < 0.32) feed.end(owner, id);
       else if (r < 0.4) {
         begun.set(owner, top + 1);   // 一整段短的：同一使用方的各段一段接一段写出去
         const n = 1 + pick(3000);
         feed.begin(owner, top + 1, now);
-        if (feed.audio(owner, top + 1, pcm(owner, top + 1, n), now) === 'ok' && owner === loud) accepted += n;
+        if (feed.audio(owner, top + 1, pcm(owner, top + 1, n)) === 'ok' && owner === loud) accepted += n;
         feed.end(owner, top + 1);
       } else if (r < 0.45) {
         if (feed.cancel(owner, id) && owner === loud) stop([id]);

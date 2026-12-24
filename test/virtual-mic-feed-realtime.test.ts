@@ -29,7 +29,7 @@ function realtime(count: number, at: (k: number) => number): {
   for (let step = 0; step < steps; step++) {
     while (reads.length < count && at(reads.length) * 10 <= step) {
       reads.push(Number(driver.read));
-      assert.equal(feed.audio('s', 1, filled(BLOCK, LEVEL), step / 10), 'ok');
+      assert.equal(feed.audio('s', 1, filled(BLOCK, LEVEL)), 'ok');
       if (reads.length === count) assert.ok(feed.end('s', 1));
       pump(step);
     }
@@ -163,15 +163,15 @@ test('没送完的一段：排着的采样写完后 DRY_LIMIT_MS 没有新的按
   {
     const { feed } = rig();
     feed.begin('a', 1, 0);
-    assert.equal(feed.audio('a', 1, filled(SAMPLE_RATE * 30, 1), 0), 'ok');
+    assert.equal(feed.audio('a', 1, filled(SAMPLE_RATE * 30, 1)), 'ok');
     feed.pump(0);
     feed.pump(12_000);
-    assert.equal(feed.audio('a', 1, filled(100, 1), 12_000), 'ok', '30 秒排着，12 秒后再送');
+    assert.equal(feed.audio('a', 1, filled(100, 1)), 'ok', '30 秒排着，12 秒后再送');
   }
   {
     const { driver, feed, faults } = rig();
     feed.begin('a', 1, 0);
-    feed.audio('a', 1, filled(SAMPLE_RATE * 2, 1), 0);
+    feed.audio('a', 1, filled(SAMPLE_RATE * 2, 1));
     let ranOut = -1;
     for (let now = 0; now <= 4000; now += 20) {
       if (feed.pump(now).wrote > 0) ranOut = now;
@@ -179,9 +179,9 @@ test('没送完的一段：排着的采样写完后 DRY_LIMIT_MS 没有新的按
     }
     assert.ok(ranOut > 1000);
     feed.pump(DRY_LIMIT_MS + 1000);
-    assert.equal(feed.audio('a', 1, new Int16Array(0), DRY_LIMIT_MS + 1000), 'ok', '离最后一次收到采样已过了 DRY_LIMIT_MS');
+    assert.equal(feed.audio('a', 1, new Int16Array(0)), 'ok', '离最后一次收到采样已过了 DRY_LIMIT_MS');
     feed.pump(ranOut + DRY_LIMIT_MS - 1);
-    assert.equal(feed.audio('a', 1, new Int16Array(0), ranOut + DRY_LIMIT_MS - 1), 'ok');
+    assert.equal(feed.audio('a', 1, new Int16Array(0)), 'ok');
     feed.pump(ranOut + DRY_LIMIT_MS);
     assert.equal(feed.has('a', 1), false, '到期按送完了处理，写出的都取走了');
     assert.equal(feed.busy, false);
@@ -191,36 +191,36 @@ test('没送完的一段：排着的采样写完后 DRY_LIMIT_MS 没有新的按
     const { feed } = rig();
     feed.begin('a', 1, 1000);
     feed.begin('b', 1, 0);
-    feed.audio('b', 1, filled(SAMPLE_RATE * 60, 1), 0);
+    feed.audio('b', 1, filled(SAMPLE_RATE * 60, 1));
     feed.begin('b', 2, 0);
     feed.pump(1000 + DRY_LIMIT_MS - 1);
-    assert.equal(feed.audio('a', 1, new Int16Array(0), 0), 'ok');
+    assert.equal(feed.audio('a', 1, new Int16Array(0)), 'ok');
     feed.pump(1000 + DRY_LIMIT_MS);
     assert.equal(feed.has('a', 1), false, '开始后一直没有采样，从开始时算');
     feed.pump(100_000);
-    assert.equal(feed.audio('b', 2, filled(10, 1), 100_000), 'ok', '排在没写完的段后面不算');
+    assert.equal(feed.audio('b', 2, filled(10, 1)), 'ok', '排在没写完的段后面不算');
   }
   {
     const { driver, feed, faults } = rig();
     feed.begin('b', 1, 0);
-    feed.audio('b', 1, filled(SAMPLE_RATE * 32, 1), 0);
+    feed.audio('b', 1, filled(SAMPLE_RATE * 32, 1));
     assert.ok(feed.end('b', 1));
     feed.begin('b', 2, 0);
     for (let now = 0; now <= 33_000; now += 100) {
       feed.pump(now);
       driver.take(4800);
     }
-    assert.equal(feed.audio('b', 2, filled(10, 1), 33_000), 'ok', '前一段写完时才开始算，不从开始时算');
+    assert.equal(feed.audio('b', 2, filled(10, 1)), 'ok', '前一段写完时才开始算，不从开始时算');
     assert.deepEqual(faults, []);
   }
   {
     const { feed } = rig();
     feed.begin('a', 1, 0);
-    feed.audio('a', 1, filled(4800, 1), 0);
+    feed.audio('a', 1, filled(4800, 1));
     feed.pump(0);
     feed.pump(DRY_LIMIT_MS);
     assert.ok(feed.has('a', 1), '写出的还没取走');
-    assert.equal(feed.audio('a', 1, filled(10, 1), DRY_LIMIT_MS), 'ended');
+    assert.equal(feed.audio('a', 1, filled(10, 1)), 'ended');
     assert.equal(feed.end('a', 1), false);
   }
 });

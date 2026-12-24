@@ -99,7 +99,7 @@ test('一个使用方赶在实时之前一块块送(50 毫秒一块)，另一个
   for (let i = 0; i < 250; i++) {
     const now = i * 20;
     if (i >= 5 && i % 2 === 1 && sent < COUNT) {
-      assert.equal(feed.audio('stream', 1, filled(CHUNK, 10000), now), 'ok');
+      assert.equal(feed.audio('stream', 1, filled(CHUNK, 10000)), 'ok');
       if (++sent === COUNT) assert.ok(feed.end('stream', 1));
     }
     feed.pump(now);

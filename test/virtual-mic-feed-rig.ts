@@ -87,7 +87,7 @@ export function drain(driver: FakeDriver, feed: Feed, tape: number[] = [], now =
 // 一整段：开始、送一块、送完
 export function clip(feed: Feed, owner: string, id: number, pcm: Int16Array, now = 0): void {
   assert.ok(feed.begin(owner, id, now));
-  assert.equal(feed.audio(owner, id, pcm, now), 'ok');
+  assert.equal(feed.audio(owner, id, pcm), 'ok');
   assert.ok(feed.end(owner, id));
 }
 

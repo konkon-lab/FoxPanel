@@ -19,17 +19,17 @@ test('一个使用方取消、忘掉时不动别的使用方：两个一起放�
     }
     if (on('b')) {
       assert.ok(feed.begin('b', 1, 0));
-      assert.equal(feed.audio('b', 1, filled(1000, 3000), 0), 'ok');
+      assert.equal(feed.audio('b', 1, filled(1000, 3000)), 'ok');
     }
     feed.pump(0);
     const tape: number[] = [];
     takeInto(driver, P + 3000, tape);   // b 排着的放完了
-    if (on('b')) assert.equal(feed.audio('b', 1, filled(2000, 3000), 60), 'ok');   // 送到了，还没续写
+    if (on('b')) assert.equal(feed.audio('b', 1, filled(2000, 3000)), 'ok');   // 送到了，还没续写
     if (on('a')) assert.ok(feed.cancel('a', 1));
     takeInto(driver, 960, tape);
     feed.pump(80);
     takeInto(driver, 960, tape);
-    if (on('b')) assert.equal(feed.audio('b', 1, filled(2000, -3000), 100), 'ok');
+    if (on('b')) assert.equal(feed.audio('b', 1, filled(2000, -3000)), 'ok');
     if (on('a')) feed.forget('a');
     if (on('b')) assert.ok(feed.end('b', 1));
     takeInto(driver, 960, tape);
@@ -53,13 +53,13 @@ test('上限：一个使用方最多 OWNER_MAX_CLIPS 段、OWNER_MAX_SAMPLES 个
   for (let id = 1; id <= OWNER_MAX_CLIPS; id++) assert.ok(feed.begin('a', id, 0), `第 ${id} 段`);
   assert.equal(feed.begin('a', OWNER_MAX_CLIPS + 1, 0), false);
   assert.ok(feed.begin('b', 1, 0));
-  assert.equal(feed.audio('a', 1, new Int16Array(OWNER_MAX_SAMPLES - 10), 0), 'ok');
-  assert.equal(feed.audio('a', 2, new Int16Array(10), 0), 'ok');
-  assert.equal(feed.audio('a', 2, new Int16Array(1), 0), 'full');
-  assert.equal(feed.audio('b', 1, new Int16Array(1000), 0), 'ok');
+  assert.equal(feed.audio('a', 1, new Int16Array(OWNER_MAX_SAMPLES - 10)), 'ok');
+  assert.equal(feed.audio('a', 2, new Int16Array(10)), 'ok');
+  assert.equal(feed.audio('a', 2, new Int16Array(1)), 'full');
+  assert.equal(feed.audio('b', 1, new Int16Array(1000)), 'ok');
   assert.equal(feed.pump(0).wrote, A - S + 1000);
-  assert.equal(feed.audio('a', 2, new Int16Array(A - S), 0), 'ok');
-  assert.equal(feed.audio('a', 2, new Int16Array(1), 0), 'full');
+  assert.equal(feed.audio('a', 2, new Int16Array(A - S)), 'ok');
+  assert.equal(feed.audio('a', 2, new Int16Array(1)), 'full');
   assert.ok(feed.cancel('a', OWNER_MAX_CLIPS));
   assert.ok(feed.begin('a', OWNER_MAX_CLIPS + 1, 0));
   assert.equal(feed.begin('a', OWNER_MAX_CLIPS + 2, 0), false);
@@ -67,25 +67,25 @@ test('上限：一个使用方最多 OWNER_MAX_CLIPS 段、OWNER_MAX_SAMPLES 个
 
 test('begin、audio、end、cancel、forget 的结果；has 在一段放完之前一直为真，含取消后还在淡出', () => {
   const { driver, feed, faults } = rig();
-  assert.equal(feed.audio('a', 1, filled(10, 1), 0), 'unknown');
+  assert.equal(feed.audio('a', 1, filled(10, 1)), 'unknown');
   assert.equal(feed.end('a', 1), false);
   assert.equal(feed.cancel('a', 1), false);
   assert.ok(feed.begin('a', 1, 0));
   assert.equal(feed.begin('a', 1, 0), false);
   assert.ok(feed.begin('b', 1, 0), '编号各使用方分开');
-  assert.equal(feed.audio('a', 2, filled(10, 1), 0), 'unknown');
-  assert.equal(feed.audio('a', 1, filled(4800, 1000), 0), 'ok');
-  assert.equal(feed.audio('a', 1, new Int16Array(0), 0), 'ok');
+  assert.equal(feed.audio('a', 2, filled(10, 1)), 'unknown');
+  assert.equal(feed.audio('a', 1, filled(4800, 1000)), 'ok');
+  assert.equal(feed.audio('a', 1, new Int16Array(0)), 'ok');
   assert.ok(feed.end('a', 1));
   assert.equal(feed.end('a', 1), false);
-  assert.equal(feed.audio('a', 1, filled(10, 1), 0), 'ended');
+  assert.equal(feed.audio('a', 1, filled(10, 1)), 'ended');
   feed.pump(0);
   const read = P + 2000;
   driver.take(read);
   assert.ok(feed.cancel('a', 1));
   assert.equal(feed.cancel('a', 1), false);
-  assert.equal(feed.audio('a', 1, filled(10, 1), 0), 'cancelled');
-  assert.equal(feed.audio('a', 1, new Int16Array(0), 0), 'cancelled');
+  assert.equal(feed.audio('a', 1, filled(10, 1)), 'cancelled');
+  assert.equal(feed.audio('a', 1, new Int16Array(0)), 'cancelled');
   assert.ok(feed.has('a', 1), '还在淡出');
   assert.equal(feed.begin('a', 1, 0), false);
   const fadeEnd = read + G + F;
@@ -95,9 +95,9 @@ test('begin、audio、end、cancel、forget 的结果；has 在一段放完之�
   driver.take(1);
   feed.pump(0);
   assert.equal(feed.has('a', 1), false);
-  assert.equal(feed.audio('a', 1, filled(10, 1), 0), 'unknown');
+  assert.equal(feed.audio('a', 1, filled(10, 1)), 'unknown');
   assert.ok(feed.begin('a', 1, 0), '放完后编号能再用');
-  feed.audio('a', 1, filled(100, 1), 0);
+  feed.audio('a', 1, filled(100, 1));
   feed.begin('a', 2, 0);
   feed.forget('a');
   assert.equal(feed.has('a', 1), false);
@@ -124,13 +124,13 @@ test('驱动一包变小时能改的范围不往回挪：按大包算不能改�
   driver.publish();
   clip(feed, 'a', 1, filled(500, 1000));
   feed.begin('a', 2, 0);
-  feed.audio('a', 2, filled(200, 2000), 0);
+  feed.audio('a', 2, filled(200, 2000));
   feed.pump(0);   // 第 1 段 [3360, 3860)，第 2 段 [3860, 4060)
   const tape: number[] = [];
   takeInto(driver, P, tape);   // 读位置 1920
   driver.packet = 960;
   driver.publish();
-  feed.audio('a', 2, filled(600, 3000), 10);
+  feed.audio('a', 2, filled(600, 3000));
   feed.pump(10);   // 写位置落在 3 包以内：第 2 段从读位置之后 3 包再过 PREROLL_SAMPLES 处(6720)淡入接着放
   driver.packet = 160;
   driver.publish();

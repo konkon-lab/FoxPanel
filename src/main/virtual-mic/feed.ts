@@ -27,9 +27,8 @@ export type AudioResult = 'ok' | 'unknown' | 'cancelled' | 'ended' | 'full';
 
 // 一次续写的结果
 export interface PumpResult {
-  wrote: number;        // 本次从各段取出写入共享内存的采样数(各使用方分别计)
-  dropped: number;      // 本次因无程序在录、或未连接共享内存而丢弃的排队采样数
-  late: boolean;        // 有使用方上次写时仍有应写的采样写不下(已达领先量)，其后驱动取空过：续写未赶上
+  wrote: number;   // 本次从各段取出写入共享内存的采样数(各使用方分别计)；仅供测试观察
+  late: boolean;   // 有使用方上次写时仍有应写的采样写不下(已达领先量)，其后驱动取空过：续写未赶上
 }
 
 const WRITER_END = 256;               // 头部中写入方的字段到该偏移为止(writeCount 之后是进程号和保留字节)
@@ -110,13 +109,11 @@ function newLane(): Lane {
   };
 }
 
-// 丢弃一段尚未写出的采样；返回丢弃的个数
-function clear(clip: Clip): number {
-  const n = clip.queued;
+// 丢弃一段尚未写出的采样
+function clear(clip: Clip): void {
   clip.chunks = [];
   clip.offset = 0;
   clip.queued = 0;
-  return n;
 }
 
 // 取消一段：排队的丢弃；写出过的记录为需从共享内存中移除
@@ -232,7 +229,7 @@ export class Feed {
   }
 
   // 该段的下一块采样；空的一块仅返回该段的情况
-  audio(owner: string, id: number, pcm: Int16Array, _now: number): AudioResult {
+  audio(owner: string, id: number, pcm: Int16Array): AudioResult {
     const lane = this.lanes.get(owner);
     const clip = lane?.clips.find(c => c.id === id);
     if (!lane || !clip) return 'unknown';
@@ -246,7 +243,7 @@ export class Feed {
     return 'ok';
   }
 
-  // 该段已送完，播放至结束；无此段或已送完时返回 false
+  // 该段已送完，播放至结束；无此段或已送完时返回 false(返回值仅供测试观察)
   end(owner: string, id: number): boolean {
     const lane = this.lanes.get(owner);
     const clip = lane?.clips.find(c => c.id === id);
@@ -283,15 +280,21 @@ export class Feed {
   pump(now: number): PumpResult {
     this.expire(now);
     const mem = this.mem;
-    if (!mem) return { wrote: 0, dropped: this.dropAll(now), late: false };
+    if (!mem) {
+      this.dropAll(now);
+      return { wrote: 0, late: false };
+    }
     const state = readDriverState(mem);
-    if (!state) return { wrote: 0, dropped: 0, late: false };
+    if (!state) return { wrote: 0, late: false };
     const late = this.behind(state);
     this.recorded = state.capturing;
-    if (!state.capturing) return { wrote: 0, dropped: this.dropAll(now), late: false };
+    if (!state.capturing) {
+      this.dropAll(now);
+      return { wrote: 0, late: false };
+    }
     const wrote = this.write(mem, state, null);
     this.markDry(now);
-    return { wrote, dropped: 0, late };
+    return { wrote, late };
   }
 
   // 按驱动此刻的状态写一次：已取消的段移除，播放完的段移除；排队的采样写到 target 为止，only 不为 null 时只写该使用方
@@ -379,13 +382,11 @@ export class Feed {
     }
   }
 
-  // 丢弃排队的采样，写出过的均作废；返回丢弃的采样数
-  private dropAll(now: number): number {
-    let dropped = 0;
-    for (const lane of this.lanes.values()) for (const clip of lane.clips) dropped += clear(clip);
+  // 丢弃排队的采样，写出过的均作废
+  private dropAll(now: number): void {
+    for (const lane of this.lanes.values()) for (const clip of lane.clips) clear(clip);
     this.unplace();
     this.markDry(now);
-    return dropped;
   }
 
   // 正在写的一段未送完、排队的采样写完后 DRY_LIMIT_MS 内无新采样：按已送完处理

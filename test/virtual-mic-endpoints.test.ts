@@ -153,7 +153,6 @@ test('ID：类 ID、接口 ID 和属性键和 Windows SDK 头文件一样', t =>
   assert.equal(uuid(volume, /MIDL_INTERFACE\("([\w-]+)"\)\s*IAudioEndpointVolume\s*:/), IDS.IAudioEndpointVolume);
   assert.deepEqual(propertyKey(keys, 'PKEY_DeviceInterface_FriendlyName'), IDS.DeviceInterfaceFriendlyName);
   assert.deepEqual(propertyKey(keys, 'PKEY_Device_FriendlyName'), IDS.DeviceFriendlyName);
-  assert.deepEqual(propertyKey(keys, 'PKEY_Device_DeviceDesc'), IDS.DeviceDesc);
   assert.deepEqual(propertyKey(mm, 'PKEY_AudioEndpoint_FormFactor'), IDS.EndpointFormFactor);
 });
 

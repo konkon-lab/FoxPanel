@@ -109,7 +109,7 @@ export class Router {
   // 一块采样交给该段所在的一支(同一编号至多在一支上)；各支中均无该段时为 unknown
   private offer(owner: string, clip: number, pcm: Int16Array): AudioResult {
     for (const feed of this.deps.feeds) {
-      const result = feed.audio(owner, clip, pcm, this.deps.now());
+      const result = feed.audio(owner, clip, pcm);
       if (result !== 'unknown') return result;
     }
     return 'unknown';

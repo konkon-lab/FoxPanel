@@ -64,10 +64,10 @@ export interface DriverState {
   packetSamples: number;   // 驱动一包的采样数
   dryCount: number;        // 录音中缓冲被取空的次数(累计)
   readCount: bigint;       // 驱动已取走的采样数(累计)
-  readTime: bigint;        // 驱动的时钟走到 readCount 的时刻(性能计数器的值)
 }
 
-// 读取驱动的状态：前后各读一次 sequence，两次相同且为偶数时，中间读到的才属于同一时刻；尝试 tries 次均未成功时为 null
+// 读取驱动的状态：前后各读一次 sequence，两次相同且为偶数时，中间读到的才属于同一时刻；尝试 tries 次均未成功时为 null。
+// tries 仅由测试给出其他值
 export function readDriverState(mem: Memory, tries = 8): DriverState | null {
   for (let i = 0; i < tries; i++) {
     const before = mem.u32(OFFSET.sequence);
@@ -77,7 +77,6 @@ export function readDriverState(mem: Memory, tries = 8): DriverState | null {
       packetSamples: mem.u32(OFFSET.packetSamples),
       dryCount: mem.u32(OFFSET.dryCount),
       readCount: mem.u64(OFFSET.readCount),
-      readTime: mem.u64(OFFSET.readTime),
     };
     if (mem.u32(OFFSET.sequence) === before) return state;
   }

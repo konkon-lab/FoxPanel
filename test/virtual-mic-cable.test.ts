@@ -13,7 +13,7 @@ const CABLE = 'VB-Audio Virtual Cable';
 
 // 一个端点：flow 方向，设备接口的名字 itf，外形 form
 const endpoint = (flow: Flow, itf: string | null, form: number, state: AudioEndpoint['state'] = 'active', name = 'x'): AudioEndpoint => ({
-  flow, state, interfaceName: itf, name, description: name, formFactor: form,
+  flow, state, interfaceName: itf, name, formFactor: form,
   db: state === 'active' ? 0 : null, mute: state === 'active' ? false : null,
 });
 const input = (state: AudioEndpoint['state'] = 'active'): AudioEndpoint => endpoint('render', CABLE, 1, state, 'CABLE Input (VB-Audio Virtual Cable)');
@@ -50,7 +50,7 @@ class FakeStream implements RenderStream {
 // 往线里写一段声音(n 个值为 v 的采样)
 function say(feed: Feed, clip: number, n: number, v: number): void {
   feed.begin('a', clip, 0);
-  feed.audio('a', clip, new Int16Array(n).fill(v), 0);
+  feed.audio('a', clip, new Int16Array(n).fill(v));
   feed.end('a', clip);
   feed.pump(0);
 }

@@ -40,7 +40,6 @@ const ACTIVATE = 'int __stdcall WasapiDeviceActivate(void *self, const GUID *iid
 const INITIALIZE = 'int __stdcall WasapiClientInitialize(void *self, int mode, uint32 flags, int64 duration, int64 period, const void *format, const GUID *session)';
 const GET_BUFFER_SIZE = 'int __stdcall WasapiClientGetBufferSize(void *self, _Out_ uint32 *frames)';
 const GET_PADDING = 'int __stdcall WasapiClientGetCurrentPadding(void *self, _Out_ uint32 *frames)';
-const GET_MIX_FORMAT = 'int __stdcall WasapiClientGetMixFormat(void *self, _Out_ void **format)';
 const plain = (name: string): string => `int __stdcall WasapiClient${name}(void *self)`;   // 无其他参数的方法
 const GET_SERVICE = 'int __stdcall WasapiClientGetService(void *self, const GUID *iid, _Out_ void **object)';
 const GET_BUFFER = 'int __stdcall WasapiRenderGetBuffer(void *self, uint32 frames, _Out_ void **data)';
@@ -49,14 +48,6 @@ const RELEASE_BUFFER = 'int __stdcall WasapiRenderReleaseBuffer(void *self, uint
 type Client = Com<typeof METHODS.IAudioClient[number]>;
 type Render = Com<typeof METHODS.IAudioRenderClient[number]>;
 type NativeCall = (...args: unknown[]) => unknown;
-
-// 一种声音格式
-export interface WaveFormat {
-  tag: number;        // 格式标记(WAVE_FORMAT_PCM、WAVE_FORMAT_EXTENSIBLE 等)
-  channels: number;
-  rate: number;       // 采样率(Hz)
-  bits: number;       // 每个采样的位数
-}
 
 // 将格式写为 WAVEFORMATEX 的字节(整数 PCM)
 export function waveFormatBytes(channels: number, rate: number, bits: number): Buffer {
@@ -72,46 +63,11 @@ export function waveFormatBytes(channels: number, rate: number, bits: number): B
   return b;
 }
 
-// WAVEFORMATEX 的字节 → 格式
-export function readWaveFormat(b: Buffer): WaveFormat {
-  return { tag: b.readUInt16LE(0), channels: b.readUInt16LE(2), rate: b.readUInt32LE(4), bits: b.readUInt16LE(14) };
-}
-
-// 内存之间的复制、释放系统分配的内存
-interface Memory {
-  move: NativeCall;   // RtlMoveMemory
-  free: NativeCall;   // CoTaskMemFree
-}
-let memory: Memory | null = null;
-function native(): Memory {
-  memory ??= {
-    move: loadLib('kernel32.dll').func('void __stdcall RtlMoveMemory(void *destination, const void *source, size_t length)') as NativeCall,
-    free: loadLib('ole32.dll').func('void __stdcall CoTaskMemFree(void *block)') as NativeCall,
-  };
-  return memory;
-}
-
-// 端点的音频客户端；使用后由调用方释放
-function activate(device: Device): unknown {
-  return objectCall(device, 'Activate', ACTIVATE, IID_CLIENT, MM.CLSCTX_ALL, null);
-}
-
-// 端点的混音格式(系统混音器用的格式)；调用失败时抛出
-export function mixFormat(device: Device): WaveFormat {
-  const ptr = activate(device);
-  try {
-    const client: Client = new Com(ptr, METHODS.IAudioClient);
-    const format = objectCall(client, 'GetMixFormat', GET_MIX_FORMAT);
-    try {
-      const copy = Buffer.alloc(WAVEFORMATEX_BYTES);
-      native().move(copy, format, WAVEFORMATEX_BYTES);
-      return readWaveFormat(copy);
-    } finally {
-      native().free(format);
-    }
-  } finally {
-    releaseCom(ptr);
-  }
+// 内存之间的复制(RtlMoveMemory)；首次使用时取得
+let move: NativeCall | null = null;
+function copyMemory(destination: unknown, source: Buffer): void {
+  move ??= loadLib('kernel32.dll').func('void __stdcall RtlMoveMemory(void *destination, const void *source, size_t length)') as NativeCall;
+  move(destination, source, source.length);
 }
 
 // 一条向播放端点写入声音的流。各方法在端点失效时抛出
@@ -127,7 +83,7 @@ export interface RenderStream {
 
 // 在端点上打开一条流：共享模式，48 kHz 单声道 16 位，缓冲 BUFFER_MS。无法打开时抛出(附带所在步骤和 HRESULT)
 export function openRender(device: Device): RenderStream {
-  const clientPtr = activate(device);
+  const clientPtr = objectCall(device, 'Activate', ACTIVATE, IID_CLIENT, MM.CLSCTX_ALL, null);
   let renderPtr: unknown = null;
   try {
     const client: Client = new Com(clientPtr, METHODS.IAudioClient);
@@ -144,7 +100,7 @@ export function openRender(device: Device): RenderStream {
       write(samples) {
         if (samples.length === 0) return;
         const data = objectCall(render, 'GetBuffer', GET_BUFFER, samples.length);
-        native().move(data, Buffer.from(samples.buffer, samples.byteOffset, samples.length * SAMPLE_BYTES), samples.length * SAMPLE_BYTES);
+        copyMemory(data, Buffer.from(samples.buffer, samples.byteOffset, samples.length * SAMPLE_BYTES));
         check(render.call('ReleaseBuffer', RELEASE_BUFFER, samples.length, 0), 'IAudioRenderClient.ReleaseBuffer');
       },
       start: () => check(client.call('Start', plain('Start')), 'IAudioClient.Start'),

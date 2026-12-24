@@ -1,21 +1,16 @@
-// 往播放端点写声音的流(src/main/virtual-mic/audio-client.ts)：WAVEFORMATEX 的写和读；
+// 往播放端点写声音的流(src/main/virtual-mic/audio-client.ts)：WAVEFORMATEX 的写入；
 // 用到的 COM 接口的方法顺序、ID、常量和 WAVEFORMATEX 的布局和 Windows SDK 头文件比对(装着 SDK 时)；
-// 开流、写采样、开始和停止、放掉、读混音格式对着测试用回调搭的假 IMMDevice、IAudioClient、IAudioRenderClient。不碰本机的音频设备。
+// 开流、写采样、开始和停止、放掉对着假的 IMMDevice、IAudioClient、IAudioRenderClient(wasapi-rig.ts)。不碰本机的音频设备。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import koffi, { type TypeObject } from 'koffi';
-import { Com, IUNKNOWN_METHODS } from '../src/native/com.ts';
-import { loadLib, PTR_SIZE } from '../src/native/ffi.ts';
-import { CONSTANTS as MM, METHODS as MM_METHODS, type Device } from '../src/main/virtual-mic/endpoints.ts';
-import {
-  BUFFER_MS, CONSTANTS, IDS, METHODS, mixFormat, openRender, readWaveFormat, waveFormatBytes, WAVEFORMATEX_BYTES,
-} from '../src/main/virtual-mic/audio-client.ts';
+import { IUNKNOWN_METHODS } from '../src/native/com.ts';
+import { CONSTANTS as MM } from '../src/main/virtual-mic/endpoints.ts';
+import { BUFFER_MS, CONSTANTS, IDS, METHODS, openRender, waveFormatBytes, WAVEFORMATEX_BYTES } from '../src/main/virtual-mic/audio-client.ts';
 import { methodsOf, sdkHeader, withoutComments } from '../scripts/c-headers.ts';
+import { AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_UNSUPPORTED_FORMAT, rig } from './wasapi-rig.ts';
 
 const NO_SDK = '这台机器没装 Windows SDK';
-const WAVE_FORMAT_EXTENSIBLE = 0xfffe;   // WAVEFORMATEX 的格式标记：后面跟着 WAVEFORMATEXTENSIBLE 的各字段
-const EXTENSIBLE_EXTRA = 22;             // WAVEFORMATEXTENSIBLE 比 WAVEFORMATEX 多的字节数(cbSize 的值)
 
 // 头文件里写的数(十进制或 0x 开头，可带 L、U 后缀)；没找到时是 NaN
 const num = (text: string | undefined): number => Number((text ?? 'NaN').replace(/[uUlL]+$/, ''));
@@ -41,24 +36,6 @@ test('WAVEFORMATEX：每秒字节数和块大小跟着声道数、采样率、�
   assert.equal(b.readUInt32LE(8), 44100 * 6);
   assert.equal(b.readUInt16LE(12), 6);
   assert.equal(b.readUInt16LE(16), 0);
-});
-
-test('WAVEFORMATEX：写出的字节读回来是同一种格式', () => {
-  for (const [channels, rate, bits] of [[1, 48000, 16], [2, 44100, 24], [6, 96000, 32], [8, 192000, 8]] as const) {
-    assert.deepEqual(readWaveFormat(waveFormatBytes(channels, rate, bits)), { tag: CONSTANTS.WAVE_FORMAT_PCM, channels, rate, bits });
-  }
-});
-
-// WAVE_FORMAT_EXTENSIBLE 的格式开头的 18 个字节(后面的字段不在里面)
-function extensibleHead(channels: number, rate: number, bits: number): Buffer {
-  const b = waveFormatBytes(channels, rate, bits);
-  b.writeUInt16LE(WAVE_FORMAT_EXTENSIBLE, 0);
-  b.writeUInt16LE(EXTENSIBLE_EXTRA, 16);
-  return b;
-}
-
-test('WAVEFORMATEX：WAVE_FORMAT_EXTENSIBLE 的格式读出标记 0xFFFE 和声道数、采样率、位数', () => {
-  assert.deepEqual(readWaveFormat(extensibleHead(2, 48000, 32)), { tag: 0xfffe, channels: 2, rate: 48000, bits: 32 });
 });
 
 // ---------- 和 Windows SDK 头文件比对 ----------
@@ -119,7 +96,6 @@ test('常量：每一项都和 Windows SDK 头文件一样', t => {
     WAVE_FORMAT_PCM: define(reg, 'WAVE_FORMAT_PCM'),
   };
   assert.deepEqual(header, CONSTANTS);
-  assert.equal(define(reg, 'WAVE_FORMAT_EXTENSIBLE'), WAVE_FORMAT_EXTENSIBLE);
 });
 
 test('WAVEFORMATEX：字节数和各字段的偏移和 Windows SDK 头文件里按 1 字节对齐的结构一样', t => {
@@ -156,165 +132,9 @@ test('WAVEFORMATEX：字节数和各字段的偏移和 Windows SDK 头文件里�
     nBlockAlign: written.readUInt16LE(at('nBlockAlign')), wBitsPerSample: written.readUInt16LE(at('wBitsPerSample')),
     cbSize: written.readUInt16LE(at('cbSize')),
   }, { wFormatTag: 1, nChannels: 2, nSamplesPerSec: 44100, nAvgBytesPerSec: 264600, nBlockAlign: 6, wBitsPerSample: 24, cbSize: 0 });
-
-  // 读：从头文件算出的偏移上取
-  const raw = Buffer.alloc(bytes);
-  raw.writeUInt16LE(WAVE_FORMAT_EXTENSIBLE, at('wFormatTag'));
-  raw.writeUInt16LE(6, at('nChannels'));
-  raw.writeUInt32LE(96000, at('nSamplesPerSec'));
-  raw.writeUInt32LE(0x11223344, at('nAvgBytesPerSec'));
-  raw.writeUInt16LE(0x5566, at('nBlockAlign'));
-  raw.writeUInt16LE(32, at('wBitsPerSample'));
-  raw.writeUInt16LE(EXTENSIBLE_EXTRA, at('cbSize'));
-  assert.deepEqual(readWaveFormat(raw), { tag: WAVE_FORMAT_EXTENSIBLE, channels: 6, rate: 96000, bits: 32 });
 });
 
-// ---------- 假的 IMMDevice、IAudioClient、IAudioRenderClient ----------
-
-const RELEASE_SLOT = 2;   // IUnknown 的 Release 在虚表里的序号
-// 各接口虚表的项数和用到的方法的序号，照 Windows SDK 写死(不取 METHODS：METHODS 由上面的测试和头文件比对)
-const DEVICE_SLOTS = 7;
-const ACTIVATE_SLOT = 3;
-const CLIENT_SLOTS = 15;
-const CLIENT = { Initialize: 3, GetBufferSize: 4, GetCurrentPadding: 6, GetMixFormat: 8, Start: 10, Stop: 11, Reset: 12, GetService: 14 } as const;
-const RENDER_SLOTS = 5;
-const RENDER = { GetBuffer: 3, ReleaseBuffer: 4 } as const;
-const S_OK = 0;
-const E_NOTIMPL = 0x80004001 | 0;                      // 回调按 int 返回 HRESULT，写成有符号的
-const AUDCLNT_E_DEVICE_INVALIDATED = 0x88890004 | 0;   // 端点被拔掉或停用
-const AUDCLNT_E_UNSUPPORTED_FORMAT = 0x88890008 | 0;   // 端点不收这种格式
-const TARGET_BYTES = 64;                               // 假的 GetBuffer 交出的那块内存的字节数
-
-// 回调的原型，照 Windows SDK 的 mmdeviceapi.h、audioclient.h：REFERENCE_TIME 是 64 位整数，帧数和标志是 32 位无符号整数
-const FAKE_PROTOS = {
-  other: koffi.proto('int __stdcall FakeAudioOther(void *self)'),
-  activate: koffi.proto('int __stdcall FakeAudioActivate(void *self, const void *iid, uint32 context, void *params, void **object)'),
-  initialize: koffi.proto('int __stdcall FakeAudioInitialize(void *self, int mode, uint32 flags, int64 duration, int64 period, const void *format, const void *session)'),
-  count: koffi.proto('int __stdcall FakeAudioCount(void *self, uint32 *frames)'),
-  pointer: koffi.proto('int __stdcall FakeAudioPointer(void *self, void **out)'),
-  service: koffi.proto('int __stdcall FakeAudioGetService(void *self, const void *iid, void **object)'),
-  getBuffer: koffi.proto('int __stdcall FakeAudioGetBuffer(void *self, uint32 frames, void **data)'),
-  releaseBuffer: koffi.proto('int __stdcall FakeAudioReleaseBuffer(void *self, uint32 frames, uint32 flags)'),
-};
-
-type Handler = readonly [TypeObject, (...args: never[]) => number];
-
-// 回调收到的 GUID 指针 → GUID 的文字写法(小写)
-function guidAt(ptr: bigint): string {
-  const g = koffi.decode(ptr, 'GUID') as { d1: number; d2: number; d3: number; d4: ArrayLike<number> };
-  const hex = (n: number, digits: number): string => n.toString(16).padStart(digits, '0');
-  const bytes = Array.from(g.d4, b => hex(b, 2));
-  return `${hex(g.d1, 8)}-${hex(g.d2, 4)}-${hex(g.d3, 4)}-${bytes.slice(0, 2).join('')}-${bytes.slice(2).join('')}`;
-}
-
-// 回调收到的指针处的 count 个字节
-const bytesAt = (ptr: bigint, count: number): number[] => Array.from(koffi.decode(ptr, koffi.array('uint8', count)) as ArrayLike<number>);
-
-// 三个假对象和它们收到的调用
-interface Rig {
-  device: Device;
-  calls: unknown[][];      // 按先后记着每次调用：['对象.方法', 参数…]；没用到的项记成 ['对象.other', 序号]
-  target: Buffer;          // GetBuffer 交出的那块内存
-  close(): void;           // 放掉登记的回调
-}
-
-// 假对象怎么回答
-interface Plan {
-  frames?: number;                                 // GetBufferSize 交出的数
-  padding?: number;                                // GetCurrentPadding 交出的数
-  mix?: bigint;                                    // GetMixFormat 交出的指针
-  fail?: Readonly<Record<string, number>>;         // '对象.方法' → 它返回的 HRESULT(默认 S_OK)
-}
-
-function rig(plan: Plan = {}): Rig {
-  const calls: unknown[][] = [];
-  const registered: bigint[] = [];
-  const memory: Buffer[] = [];   // 对象和虚表的内存，回调放掉之前留着引用
-  const target = Buffer.alloc(TARGET_BYTES);
-  const result = (name: string): number => plan.fail?.[name] ?? S_OK;
-
-  // 一个对象：开头是虚表的地址；handlers 里没有的项是记下序号、返回 E_NOTIMPL 的回调，Release 记成 '对象.Release'
-  const object = (name: string, slots: number, handlers: Readonly<Record<number, Handler>>): bigint => {
-    const vtable = Buffer.alloc(slots * PTR_SIZE);
-    const head = Buffer.alloc(PTR_SIZE);
-    for (let slot = 0; slot < slots; slot++) {
-      const [type, fn]: Handler = handlers[slot] ?? [FAKE_PROTOS.other, () => {
-        calls.push(slot === RELEASE_SLOT ? [`${name}.Release`] : [`${name}.other`, slot]);
-        return slot === RELEASE_SLOT ? 0 : E_NOTIMPL;
-      }];
-      const callback = koffi.register(fn, koffi.pointer(type));
-      registered.push(callback);
-      vtable.writeBigUInt64LE(callback, slot * PTR_SIZE);
-    }
-    head.writeBigUInt64LE(koffi.address(vtable));
-    memory.push(head, vtable);
-    return koffi.address(head);
-  };
-  // 没有别的参数的方法
-  const plain = (name: string): Handler => [FAKE_PROTOS.other, () => {
-    calls.push([name]);
-    return result(name);
-  }];
-
-  const render = object('Render', RENDER_SLOTS, {
-    [RENDER.GetBuffer]: [FAKE_PROTOS.getBuffer, (_self: bigint, frames: number, out: bigint) => {
-      calls.push(['Render.GetBuffer', frames]);
-      koffi.encode(out, 'void *', koffi.address(target));
-      return result('Render.GetBuffer');
-    }],
-    // 记下这一刻那块内存开头的字节：采样在 ReleaseBuffer 之前就复制进去了
-    [RENDER.ReleaseBuffer]: [FAKE_PROTOS.releaseBuffer, (_self: bigint, frames: number, flags: number) => {
-      calls.push(['Render.ReleaseBuffer', frames, flags, target.subarray(0, frames * 2).toString('hex')]);
-      return result('Render.ReleaseBuffer');
-    }],
-  });
-  const client = object('Client', CLIENT_SLOTS, {
-    [CLIENT.Initialize]: [FAKE_PROTOS.initialize, (_self: bigint, mode: number, flags: number, duration: number | bigint, period: number | bigint,
-      format: bigint, session: bigint | null) => {
-      calls.push(['Client.Initialize', mode, flags, Number(duration), Number(period), bytesAt(format, WAVEFORMATEX_BYTES), session]);
-      return result('Client.Initialize');
-    }],
-    [CLIENT.GetBufferSize]: [FAKE_PROTOS.count, (_self: bigint, out: bigint) => {
-      calls.push(['Client.GetBufferSize']);
-      koffi.encode(out, 'uint32', plan.frames ?? 0);
-      return result('Client.GetBufferSize');
-    }],
-    [CLIENT.GetCurrentPadding]: [FAKE_PROTOS.count, (_self: bigint, out: bigint) => {
-      calls.push(['Client.GetCurrentPadding']);
-      koffi.encode(out, 'uint32', plan.padding ?? 0);
-      return result('Client.GetCurrentPadding');
-    }],
-    [CLIENT.GetMixFormat]: [FAKE_PROTOS.pointer, (_self: bigint, out: bigint) => {
-      calls.push(['Client.GetMixFormat']);
-      koffi.encode(out, 'void *', plan.mix ?? null);
-      return result('Client.GetMixFormat');
-    }],
-    [CLIENT.Start]: plain('Client.Start'),
-    [CLIENT.Stop]: plain('Client.Stop'),
-    [CLIENT.Reset]: plain('Client.Reset'),
-    [CLIENT.GetService]: [FAKE_PROTOS.service, (_self: bigint, iid: bigint, out: bigint) => {
-      calls.push(['Client.GetService', guidAt(iid)]);
-      koffi.encode(out, 'void *', render);
-      return result('Client.GetService');
-    }],
-  });
-  const device = object('Device', DEVICE_SLOTS, {
-    [ACTIVATE_SLOT]: [FAKE_PROTOS.activate, (_self: bigint, iid: bigint, context: number, params: bigint | null, out: bigint) => {
-      calls.push(['Device.Activate', guidAt(iid), context, params]);
-      koffi.encode(out, 'void *', client);
-      return result('Device.Activate');
-    }],
-  });
-  return {
-    device: new Com(device, MM_METHODS.IMMDevice),
-    calls,
-    target,
-    close() {
-      for (const callback of registered.splice(0)) koffi.unregister(callback);
-      memory.length = 0;
-    },
-  };
-}
+// ---------- 开流和写入 ----------
 
 // 开流时各调用的参数
 const OPEN_CALLS: readonly unknown[][] = [
@@ -499,49 +319,5 @@ test('流：ReleaseBuffer 失败时 write 抛出带 IAudioRenderClient.ReleaseBu
     stream.close();
   } finally {
     fake.close();
-  }
-});
-
-// COM 的分配器分出的一块内存，里面是 bytes(mixFormat 读完用 CoTaskMemFree 放掉它)
-function taskMemory(bytes: Buffer): bigint {
-  const alloc = loadLib('ole32.dll').func('void *__stdcall CoTaskMemAlloc(size_t bytes)') as (bytes: number) => unknown;
-  const ptr = alloc(bytes.length);
-  assert.equal(typeof ptr, 'bigint');
-  koffi.encode(ptr, koffi.array('uint8', bytes.length), [...bytes]);
-  return ptr as bigint;
-}
-
-test('混音格式：Activate 要 IAudioClient，读出 GetMixFormat 交出的格式，IAudioClient 放掉一次', () => {
-  // 系统的混音格式通常是 WAVE_FORMAT_EXTENSIBLE：开头 18 个字节之后还有 22 个字节
-  const extensible = Buffer.concat([extensibleHead(2, 48000, 32), Buffer.alloc(EXTENSIBLE_EXTRA, 0xee)]);
-  const fake = rig({ mix: taskMemory(extensible) });
-  try {
-    assert.deepEqual(mixFormat(fake.device), { tag: 0xfffe, channels: 2, rate: 48000, bits: 32 });
-    assert.deepEqual(fake.calls, [OPEN_CALLS[0], ['Client.GetMixFormat'], ['Client.Release']]);
-  } finally {
-    fake.close();
-  }
-  const pcm = rig({ mix: taskMemory(waveFormatBytes(1, 44100, 16)) });
-  try {
-    assert.deepEqual(mixFormat(pcm.device), { tag: 1, channels: 1, rate: 44100, bits: 16 });
-  } finally {
-    pcm.close();
-  }
-});
-
-test('混音格式：GetMixFormat 失败时抛出带 HRESULT 的错误，IAudioClient 放掉一次；Activate 失败时别的都不调', () => {
-  const format = rig({ fail: { 'Client.GetMixFormat': AUDCLNT_E_DEVICE_INVALIDATED } });
-  try {
-    assert.throws(() => mixFormat(format.device), /^Error: GetMixFormat 失败 0x88890004$/);
-    assert.deepEqual(format.calls, [OPEN_CALLS[0], ['Client.GetMixFormat'], ['Client.Release']]);
-  } finally {
-    format.close();
-  }
-  const activate = rig({ fail: { 'Device.Activate': AUDCLNT_E_DEVICE_INVALIDATED } });
-  try {
-    assert.throws(() => mixFormat(activate.device), /^Error: Activate 失败 0x88890004$/);
-    assert.deepEqual(activate.calls, [OPEN_CALLS[0]]);
-  } finally {
-    activate.close();
   }
 });
