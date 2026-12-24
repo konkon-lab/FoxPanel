@@ -85,8 +85,9 @@ class FakeIme implements ImePort {
     return Promise.resolve(-1);
   }
 
-  stop(): void {
+  stop(): Promise<void> {
     this.stopped = true;
+    return Promise.resolve();
   }
 }
 
@@ -232,7 +233,7 @@ test('外接输入引擎：按候选的标识点选和数字键选词，候选�
   r.kb.engineUpdate(EXT.id, { revision: revision + 1, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '别的' });
   await r.settle();
   assert.equal(r.last.text, '泥泥');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('外接输入引擎：自己发生的变化按序号用一次；续取候选转交提供方，未处于输入中时不发起请求', async () => {
@@ -260,7 +261,7 @@ test('外接输入引擎：自己发生的变化按序号用一次；续取候�
   assert.equal(r.last.candidatesNext, null);
   assert.deepEqual(await r.kb.candidateSlice(1, 20), { items: [], next: null });
   assert.equal(asked.length, before);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('外接输入引擎：提供方变更后结果序号重新计数；其状态中已有的变化仅记录序号、不予采用', async () => {
@@ -288,7 +289,7 @@ test('外接输入引擎：提供方变更后结果序号重新计数；其状�
   r.kb.engineUpdate(EXT.id, { ...result(8, { commit: '新' }) } as never);
   await r.settle();
   assert.equal(r.last.text, '新');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('外接输入引擎：状态刷新后仍能逐键退格，删空后继续输入保留已上屏的文字；提供方不在时按键不出错', async () => {
@@ -330,7 +331,7 @@ test('外接输入引擎：状态刷新后仍能逐键退格，删空后继续�
   assert.ok(r.logs.includes('keyboard-engine: gone'));
   await r.key('Digit1');
   assert.equal(r.last.text, '1');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 // rime 已经启动好的
@@ -362,7 +363,7 @@ test('启动：按设置选方案和开关，就绪后推状态', async () => {
   assert.equal(s.mode.id, 'trad');
   assert.deepEqual(s.packs.map(p => p.id), ['zh', 'en', 'ja', 'ko']);
   assert.ok(r.logs.includes('ime ready'));
-  r.kb.stop();
+  await r.kb.stop();
   assert.ok(r.ime.stopped);
 });
 
@@ -371,7 +372,7 @@ test('启动：当前语言不用 rime 时不选方案', async () => {
   assert.deepEqual(r.ime.kinds, ['init']);
   assert.equal(r.ime.schema, null);
   assert.equal(r.last.ready, true);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('拼音：字母进输入串，候选里没有 emoji；空格上屏第一个候选，数字选候选', async () => {
@@ -390,7 +391,7 @@ test('拼音：字母进输入串，候选里没有 emoji；空格上屏第一�
   await r.key('Digit9');
   assert.equal(r.last.composition, 'a');
   assert.equal(r.last.text, '[ni][hao]2');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('拼音：不在输入中时数字、空格直接插入；大写字母在输入串上屏后插入', async () => {
@@ -403,7 +404,7 @@ test('拼音：不在输入中时数字、空格直接插入；大写字母在�
   await r.key('KeyA', true);
   assert.equal(r.last.text, '1 ![ni]A');
   assert.equal(r.last.composition, '');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('拼音：符号交给 rime，rime 不处理的照原样插入', async () => {
@@ -414,7 +415,7 @@ test('拼音：符号交给 rime，rime 不处理的照原样插入', async () =
   await r.type('ni');
   await r.key('Period');
   assert.equal(r.last.text, '，/[ni]，');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('拼音：输入中的回车上屏字母，退格改输入串，方向键不动输入框', async () => {
@@ -427,7 +428,7 @@ test('拼音：输入中的回车上屏字母，退格改输入串，方向键�
   await r.key('Enter');
   assert.equal(r.last.text, 'ni');
   assert.deepEqual(r.sent, []);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('输入框：不在输入中时退格、方向键、回车(发送并清空)', async () => {
@@ -444,7 +445,7 @@ test('输入框：不在输入中时退格、方向键、回车(发送并清空)
   await r.settle();
   assert.deepEqual(r.sent, [{ payload: { text: 'c', spoken: 'c', notify: true }, live: false }]);
   assert.equal(r.last.text, '');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('发送：输入中的内容上屏后一起发；开着 PIN 时文字留在输入框', async () => {
@@ -460,7 +461,7 @@ test('发送：输入中的内容上屏后一起发；开着 PIN 时文字留在
   await r.settle();
   assert.equal(r.sent[1]?.payload.text, 'x');
   assert.equal(r.last.text, 'x');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('Tab 和 text：输入中的内容上屏后插入', async () => {
@@ -471,7 +472,7 @@ test('Tab 和 text：输入中的内容上屏后插入', async () => {
   await r.type('a');
   await r.kb.act({ kind: 'text', text: '♪' });
   assert.equal(r.last.text, '[ni]    [a]♪');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('假名模式：不出候选，回车和空格上屏输入串；片假名模式上屏片假名', async () => {
@@ -493,7 +494,7 @@ test('假名模式：不出候选，回车和空格上屏输入串；片假名�
   assert.equal(r.last.composition, 'カナa');
   await r.key('Space');
   assert.equal(r.last.text, 'かなaかa1カナa');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('日语汉字模式：输入中的回车交给 rime', async () => {
@@ -502,7 +503,7 @@ test('日语汉字模式：输入中的回车交给 rime', async () => {
   await r.key('Enter');
   assert.equal(r.last.text, 'ka');
   assert.equal(r.ime.kinds.at(-1), 'key');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('拼音文字：字母(含大写)进输入串，空格、数字、符号在单词上屏后插入', async () => {
@@ -516,7 +517,7 @@ test('拼音文字：字母(含大写)进输入串，空格、数字、符号在
   await r.key('Digit1');
   await r.key('Comma');
   assert.equal(r.last.text, '[Hi] [a]1,');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('直接打字母：不经过 rime', async () => {
@@ -529,7 +530,7 @@ test('直接打字母：不经过 rime', async () => {
   await r.key('Backspace');
   assert.equal(r.last.text, 'abC!');
   assert.equal(r.ime.kinds.length, before);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('韩文：拼好的音节上屏，在拼的留在输入串；退格退字母，回车上屏；韩文汉字模式数字选汉字', async () => {
@@ -554,7 +555,7 @@ test('韩文：拼好的音节上屏，在拼的留在输入串；退格退字�
   await r.key('Digit2');
   assert.equal(r.last.text, '漢');
   assert.equal(r.last.composition, '');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('排队：rime 响应较慢时，后续按键等待前序结果', async () => {
@@ -564,7 +565,7 @@ test('排队：rime 响应较慢时，后续按键等待前序结果', async () 
   await Promise.all(all);
   assert.equal(r.last.text, '[ni]1a!');
   assert.equal(r.last.composition, '');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('排队：粘贴等剪贴板时按的键排在粘贴后面；单个操作出错不阻塞后续操作', async () => {
@@ -582,7 +583,7 @@ test('排队：粘贴等剪贴板时按的键排在粘贴后面；单个操作�
   await assert.rejects(broken, /clipboard broken/);
   await after;
   assert.equal(r.last.text, 'a b12');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('rime 没启动：直接打字母和韩文照常，用到 rime 的键不生效，ready 为 false', async () => {
@@ -603,7 +604,7 @@ test('rime 没启动：直接打字母和韩文照常，用到 rime 的键不生
   assert.equal(r.last.lang, 'zh');
   assert.equal(r.last.composition, '');
   assert.deepEqual(r.ime.kinds, []);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('初始化失败：一直不就绪，装卸语言不会让它变成就绪', async () => {
@@ -617,7 +618,7 @@ test('初始化失败：一直不就绪，装卸语言不会让它变成就绪',
   assert.equal(r.kb.engineState, 'failed');
   assert.equal(r.last.ready, false);
   assert.deepEqual(r.ime.kinds, ['init']);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('重新部署：丢弃未完成的输入，部署期间不就绪，部署完成后重新选择方案；部署失败也恢复就绪', async () => {
@@ -646,7 +647,7 @@ test('重新部署：丢弃未完成的输入，部署期间不就绪，部署�
   assert.ok(r.logs.some(l => l.startsWith('ime redeploy failed')));
   await r.type('a');
   assert.equal(r.last.composition, 'a');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('启动：部署期间推一次没就绪的状态，语言包和设置已经有了；部署完变成就绪', async () => {
@@ -662,7 +663,7 @@ test('启动：部署期间推一次没就绪的状态，语言包和设置已�
   await started;
   assert.deepEqual([r.last.ready, r.last.lang, r.last.mode.id], [true, 'ja', 'hiragana']);
   assert.deepEqual(r.ime.kinds, ['init', 'schema']);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('启动时就要求重新部署：排在初始化后面', async () => {
@@ -673,7 +674,7 @@ test('启动时就要求重新部署：排在初始化后面', async () => {
   await Promise.all([started, redeployed]);
   assert.deepEqual(r.ime.kinds, ['init', 'schema', 'deploy', 'schema']);
   assert.equal(r.last.ready, true);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('refresh：当前语言停用时改用第一个启用的语言，丢弃未完成的输入', async () => {
@@ -692,7 +693,7 @@ test('refresh：当前语言停用时改用第一个启用的语言，丢弃未�
   r.kb.refresh();
   await r.settle();
   assert.equal(r.last.lang, 'zh');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('切换语言和模式：关着的语言不能切；同一语言换模式只设开关，不打断输入', async () => {
@@ -710,7 +711,7 @@ test('切换语言和模式：关着的语言不能切；同一语言换模式�
   assert.equal(r.last.mode.id, 'letter');
   assert.equal(r.last.composition, '');
   assert.deepEqual(r.settings.modes, { zh: 'trad', en: 'letter' });
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('语音输入：开启时未完成的语句仅显示，完成的语句插入；在其他位置停止时随之结束；语音输入不可用时无法开启', async () => {
@@ -733,12 +734,12 @@ test('语音输入：开启时未完成的语句仅显示，完成的语句插�
   r.dictation.can = false;
   await r.kb.act({ kind: 'dictate' });
   assert.equal(r.last.dictating, false);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('语音输入：键盘服务停下(组件卸载)时正在语音输入就让它的提供方停下；没在语音输入时不发', async () => {
   const idle = await ready('zh');
-  idle.kb.stop();
+  await idle.kb.stop();
   assert.deepEqual(idle.dictation.told, []);
 
   // 在别处停了的不算正在语音输入
@@ -746,13 +747,13 @@ test('语音输入：键盘服务停下(组件卸载)时正在语音输入就让
   await ended.kb.act({ kind: 'dictate' });
   ended.kb.dictationEnded();
   await ended.settle();
-  ended.kb.stop();
+  await ended.kb.stop();
   assert.deepEqual(ended.dictation.told, [true]);
 
   const r = await ready('zh');
   await r.kb.act({ kind: 'dictate' });
   assert.equal(r.last.dictating, true);
-  r.kb.stop();
+  await r.kb.stop();
   assert.deepEqual(r.dictation.told, [true, false]);
   assert.ok(r.ime.stopped);
 });
@@ -770,7 +771,7 @@ test('复制、选区、清空', async () => {
   await r.kb.act({ kind: 'clear' });
   assert.equal(r.last.text, '');
   assert.equal(r.last.composition, '');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('开关发送目标：仅启停已安装的发送目标(含已停用的)，忽略其他 id；清除各发送目标显示内容的操作照常转发', async () => {
@@ -794,13 +795,13 @@ test('开关发送目标：仅启停已安装的发送目标(含已停用的)，
   assert.equal(r.switched.length, 2);
   await r.kb.act({ kind: 'clearOutputs' });
   assert.equal(r.cleared, 1);
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('搜狗导入：rime 没就绪时不导入', async () => {
   const r = new Rig('zh');
   assert.deepEqual(await r.kb.importSogou(), { ok: false, error: '输入法尚未就绪' });
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('自动送出：文字未变化的编辑(边界上的退格 / Delete、删除后立即重新输入、值未变的设置)不重复送出同一句', async t => {
@@ -834,7 +835,7 @@ test('自动送出：文字未变化的编辑(边界上的退格 / Delete、删�
   await r.type('ab');
   assert.deepEqual(await rested(), ['a', 'ab', 'ab']);
   assert.ok(r.sent.every(s => s.live && s.payload.notify));
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('setMode：前序操作未完成时连续修改两种语言的模式，两项均被保留', async () => {
@@ -851,7 +852,7 @@ test('setMode：前序操作未完成时连续修改两种语言的模式，两�
   assert.deepEqual(r.ime.switches, { s2t: true });
   assert.equal(r.last.mode.id, 'trad');
   assert.equal(r.last.composition, 'n');
-  r.kb.stop();
+  await r.kb.stop();
 });
 
 test('退格：仅在输入框为空时写入状态的 idleKey，长按从有字删至空时不写入，松开后再次按下才写入，序号每次加 1', async t => {

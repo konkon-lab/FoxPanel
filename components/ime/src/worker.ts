@@ -1,9 +1,12 @@
-// 输入法工作线程：独占 librime，一次处理一个请求，回传上屏文字、输入串和候选。
+// 输入法工作线程：独占 librime，一次处理一个请求，回传上屏文字、输入串和候选；收到关闭请求时结束 rime 并退出。
 
 import { parentPort } from 'node:worker_threads';
 import { errorText } from '../../_shared/util.ts';
 import { Rime } from './rime.ts';
-import type { ImeMessage, ImeRequest, ImeResult } from './protocol.ts';
+import type { ImeMessage, ImeRequest, ImeResult, ToWorker } from './protocol.ts';
+
+const port = parentPort;
+if (!port) throw new Error('worker.ts 只能在工作线程里运行');
 
 // 单次获取候选的上限：单个声母、单个字母有数千个候选，全部获取会导致每次按键明显卡顿
 const MAX_CANDIDATES = 200;
@@ -78,12 +81,23 @@ function handle(req: ImeRequest): ImeResult | { count: number } {
   }
 }
 
-parentPort?.on('message', (msg: { id: number; req: ImeRequest }) => {
+// 结束 rime 并断开和主线程的连接，线程随后自行退出
+const close = (): void => {
+  try {
+    rime?.close();
+  } finally {
+    rime = null;
+    port.close();
+  }
+};
+
+port.on('message', (msg: ToWorker) => {
+  if (msg.kind === 'close') return close();
   let reply: ImeMessage;
   try {
     reply = { id: msg.id, ok: handle(msg.req) };
   } catch (e) {
     reply = { id: msg.id, error: errorText(e) };
   }
-  parentPort?.postMessage(reply);
+  port.postMessage(reply);
 });

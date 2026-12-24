@@ -68,8 +68,9 @@ export class RimeEngine implements InputEngine {
     return this.ime.importDict(dict, file);
   }
 
-  stop(): void {
-    this.ime.stop();
+  // 结束 rime 和它的工作线程，线程退出后返回
+  stop(): Promise<void> {
+    return this.ime.stop();
   }
 
   private apply(r: ImeResult): void {

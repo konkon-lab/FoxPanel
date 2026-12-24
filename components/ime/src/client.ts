@@ -1,40 +1,50 @@
-// 输入法工作线程的调用端：请求按顺序一个个执行，返回线程的结果；线程退出后请求都以失败结束。
+// 输入法工作线程的调用端：请求按顺序一个个执行，返回线程的结果；停止之后、线程出错或退出后请求都以失败结束。
 
-import { Worker } from 'node:worker_threads';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
-import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
-import type { ImeMessage, ImeReply, ImeRequest, ImeResult } from './protocol.ts';
+import { type WorkerLink, type WorkerStop, workerStop } from '../../_shared/worker-link.ts';
+import type { ImeMessage, ImeReply, ImeRequest, ImeResult, ToWorker } from './protocol.ts';
+
+// 停止时等待线程自行退出的最长时间(毫秒)：线程执行完当前的请求后才处理关闭请求，取值长于首次部署词库的时间
+export const CLOSE_MS = 60_000;
+
+// 线程已停止或退出后，请求失败的原因
+const EXITED = '输入法线程已退出';
+
+// 和工作线程之间的连接(测试里用假的)
+export type Link = WorkerLink<ToWorker, ImeMessage>;
 
 // 键盘服务使用的接口(测试中以模拟实现代替)
 export interface ImePort {
   request(req: Exclude<ImeRequest, { kind: 'importDict' }>): Promise<ImeResult>;
   importDict(dict: string, file: string): Promise<number>;   // 返回导入的条数，失败为 -1
-  stop(): void;
+  stop(): Promise<void>;   // 令线程结束 rime 并退出(等待正在执行的请求完成)；线程退出后返回
 }
 
 export class ImeClient implements ImePort {
-  private readonly worker: Worker;
+  private readonly link: Link;
+  private readonly life: WorkerStop;
   private readonly pending = new Map<number, { resolve: (r: ImeMessage['ok']) => void; reject: (e: Error) => void }>();
   private nextId = 0;
   private tail: Promise<unknown> = Promise.resolve();
-  private dead: Error | null = null;   // 线程退出的原因；有值时请求直接失败
+  private dead: Error | null = null;   // 不再接受请求的原因(已停止、线程出错或退出)；有值时请求直接失败
 
-  // koffi = 程序自带的 koffi 模块地址(工作线程用它加载)
-  constructor(file: string, koffi: string, log: MainContext['log']) {
-    this.worker = new Worker(file, { workerData: { koffi } satisfies KoffiSetup });
-    this.worker.on('message', (m: ImeMessage) => {
+  constructor(link: Link, log: MainContext['log'], closeMs = CLOSE_MS) {
+    this.link = link;
+    link.onMessage(m => {
       const p = this.pending.get(m.id);
       if (!p) return;
       this.pending.delete(m.id);
       if (m.error !== undefined) p.reject(new Error(m.error));
       else p.resolve(m.ok);
     });
-    // 未捕获的异常(加载 koffi 失败、原生调用出错)：线程随之终止
-    this.worker.on('error', (e: Error) => {
-      log(`ime worker error: ${e.message}`, 'error');
-      this.fail(new Error(`输入法线程出错：${e.message}`));
+    this.life = workerStop(link, {
+      close: { kind: 'close' }, ms: closeMs, name: 'ime', log,
+      // 出错即未捕获的异常(加载 koffi 失败、原生调用出错)，线程随之终止；停止期间的出错由 workerStop 记日志
+      down: error => {
+        if (error !== null && !this.life.stopped) log(`ime worker error: ${error}`, 'error');
+        this.fail(new Error(error === null ? EXITED : `输入法线程出错：${error}`));
+      },
     });
-    this.worker.on('exit', () => this.fail(new Error('输入法线程已退出')));
   }
 
   // 线程已终止：等待中的请求全部失败
@@ -50,7 +60,7 @@ export class ImeClient implements ImePort {
     return new Promise((resolve, reject) => {
       // 线程按请求的 kind 回对应的结果
       this.pending.set(id, { resolve: r => resolve(r as ImeReply<R>), reject });
-      this.worker.postMessage({ id, req });
+      this.link.post({ kind: 'request', id, req });
     });
   }
 
@@ -70,7 +80,10 @@ export class ImeClient implements ImePort {
     return this.queue({ kind: 'importDict', dict, file }).then(r => r.count);
   }
 
-  stop(): void {
-    void this.worker.terminate();
+  // 正在执行的请求仍取得结果；排队中和之后的请求以失败结束，不发给线程
+  stop(): Promise<void> {
+    const usable = this.dead === null;
+    this.dead ??= new Error(EXITED);
+    return this.life.stop(usable);
   }
 }

@@ -25,6 +25,7 @@ const RimeIterator = koffi.struct('RimeCandidateListIterator', { ptr: 'void *', 
 const PROTOS = {
   setup: 'void __cdecl rimeSetup(RimeTraits *t)',
   initialize: 'void __cdecl rimeInitialize(RimeTraits *t)',
+  finalize: 'void __cdecl rimeFinalize()',
   start_maintenance: 'int __cdecl rimeStartMaintenance(int full)',
   join_maintenance_thread: 'void __cdecl rimeJoinMaintenance()',
   create_session: 'uintptr_t __cdecl rimeCreateSession()',
@@ -104,6 +105,11 @@ export class Rime {
     } finally {
       this.session = this.createSession();
     }
+  }
+
+  // 关闭全部会话和用户词库，结束 rime；之后不可再调用
+  close(): void {
+    this.call('finalize');
   }
 
   private proto(decl: string): ReturnType<typeof koffi.proto> {

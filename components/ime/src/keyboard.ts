@@ -123,11 +123,11 @@ export class KeyboardService {
     });
   }
 
-  // 组件卸载时：若正在语音输入则通知其提供方停止，并停止计时器和工作线程
-  stop(): void {
+  // 组件卸载时：若正在语音输入则通知其提供方停止，并停止计时器和工作线程；工作线程退出后返回
+  stop(): Promise<void> {
     if (this.dictating) this.deps.dictate(false);
     this.outbox.stop();
-    this.rime.stop();
+    return this.rime.stop();
   }
 
   // ---------- 排队 ----------

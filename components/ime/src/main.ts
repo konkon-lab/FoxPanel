@@ -11,6 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppInfo, ImePack, KeyboardEngineState, KeyboardSettings, MainContext, Manifest, OutputState } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
+import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
+import { workerLink } from '../../_shared/worker-link.ts';
 import { GET, LANGS, MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
 import { ImeClient } from './client.ts';
 import { readEngineState } from './external.ts';
@@ -189,7 +191,7 @@ export default {
       broadcast: state => serving.publish(state),
       log,
       // 将 koffi 模块地址传给工作线程：工作线程在数据文件夹中无法找到程序自带的 koffi
-      ime: new ImeClient(fileURLToPath(new URL('./worker.js', import.meta.url)), import.meta.resolve('koffi'), log),
+      ime: new ImeClient(workerLink(fileURLToPath(new URL('./worker.js', import.meta.url)), { koffi: import.meta.resolve('koffi') } satisfies KoffiSetup), log),
       // 仅外接输入引擎的语言交给生效的提供方，并附带提供方一侧的语言 id
       engine: (pack, request) => {
         const input = engineInputs.get(pack);
@@ -260,6 +262,7 @@ export default {
     };
     useInfo(ctx.app.info);
     ctx.effect(() => ctx.app.watch(useInfo));
+    // 组件的卸载等到工作线程结束 rime 并退出：重新加载的一次在用户词库关闭之后才打开它
     ctx.effect(() => () => kb.stop());
   },
 };

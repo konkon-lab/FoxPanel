@@ -1,6 +1,9 @@
-// 组件工作线程的停止过程(components/_shared/worker-link.ts 的 workerStop)：连接是假的，线程出错和退出由测试触发。
+// 组件工作线程的停止过程(components/_shared/worker-link.ts 的 workerStop)：连接是假的，线程出错和退出由测试触发；
+// 和组件创建工作线程的位置。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { type WorkerLink, workerStop } from '../components/_shared/worker-link.ts';
 
 interface Rig {
@@ -79,4 +82,10 @@ test('停止之前线程已退出：转告一次；之后以不可用停止时�
   assert.deepEqual([r.life.stopped, r.downs], [false, [null]]);
   await r.life.stop(false);
   assert.deepEqual([r.sent, r.closed(), r.logs], [[], 1, []]);
+});
+
+test('组件的工作线程只经 components/_shared/worker-link.ts 创建', () => {
+  const root = path.resolve(import.meta.dirname, '..', 'components');
+  const files = fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).map(f => f.replaceAll('\\', '/')).filter(f => /\.(ts|vue)$/.test(f));
+  assert.deepEqual(files.filter(f => /\bnew Worker\(/.test(fs.readFileSync(path.join(root, f), 'utf8'))), ['_shared/worker-link.ts']);
 });

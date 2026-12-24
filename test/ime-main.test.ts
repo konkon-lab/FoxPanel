@@ -20,7 +20,7 @@ interface Lang {
 // 输入法组件所用的宿主接口
 type HostContext = Pick<MainContext, 'appDir' | 'dataDir' | 'log' | 'storage' | 'bus' | 'app'> & {
   relay: Pick<MainContext['relay'], 'serve' | 'every' | 'use'>;
-  effect(fn: () => () => void): void;
+  effect(fn: () => () => void | Promise<void>): void;
 };
 
 // 调用者：主进程组件、键盘面板的页面
@@ -88,14 +88,14 @@ class Host {
   private readonly outputWatchers = new Set<(list: readonly Provided<OutputState>[]) => void>();
   private readonly dictationWatchers = new Set<(state: DictationState | null) => void>();
   private readonly handlers = new Map<string, ((data: unknown) => void)[]>();
-  private readonly disposers: (() => void)[] = [];
+  private readonly disposers: (() => void | Promise<void>)[] = [];
 
   constructor(t: TestContext) {
     const shared = path.join(this.root, 'app', 'vendor', 'rime', 'data');
     fs.mkdirSync(shared, { recursive: true });
     for (const s of ['clover', 'easy_en', 'jaroomaji']) fs.writeFileSync(path.join(shared, `${s}.schema.yaml`), '');
-    t.after(() => {
-      for (const dispose of this.disposers) dispose();
+    t.after(async () => {
+      await this.unload();
       fs.rmSync(this.root, { recursive: true, force: true });
     });
   }
@@ -251,9 +251,9 @@ class Host {
     await settle();
   }
 
-  // 卸载组件：执行其登记的全部清理函数
-  unload(): void {
-    for (const dispose of this.disposers.splice(0)) dispose();
+  // 卸载组件：执行其登记的全部清理函数，并等待它们完成
+  async unload(): Promise<void> {
+    for (const dispose of this.disposers.splice(0)) await dispose();
   }
 
   // 组件给远程服务 keyboard 登记的实现
@@ -869,14 +869,14 @@ test('输入法组件：卸载时正在语音输入就让它的提供方停下',
   await h.dictation('a.asr');
   await h.act({ kind: 'dictate' });
   h.done.length = 0;
-  h.unload();
+  await h.unload();
   assert.deepEqual(h.done, ['dictation stop']);
 
   const idle = new Host(t);
   await idle.start();
   await idle.dictation('a.asr');
   idle.done.length = 0;
-  idle.unload();
+  await idle.unload();
   assert.deepEqual(idle.done, []);
 });
 

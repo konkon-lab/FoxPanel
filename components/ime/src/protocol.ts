@@ -29,6 +29,9 @@ export interface ImeResult {
 // 各请求的返回：导入词库返回条数(失败为 -1)，其余返回输入状态
 export type ImeReply<R extends ImeRequest> = R extends { kind: 'importDict' } ? { count: number } : ImeResult;
 
+// 调用端发给线程的消息；close = 结束 rime 并退出线程，之后不再发送消息
+export type ToWorker = { kind: 'request'; id: number; req: ImeRequest } | { kind: 'close' };
+
 // 线程回给调用端的消息：ok 和 error 有且只有一个
 export interface ImeMessage {
   id: number;
