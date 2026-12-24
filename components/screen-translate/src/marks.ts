@@ -1,5 +1,6 @@
-// 取景框的四个角标：每个角一个悬浮层，贴一张折角的图像(经 ctx.xr 上传)。取景时是设置里的颜色，截图之后识别和翻译期间是强调色；
-// 两种都按设置里的不透明度画。角标的显示、位置和用哪张图都写进期望状态，最早下一帧生效。
+// 取景框的四个角标：每个角一个悬浮层，贴一张折角的图像(经 ctx.xr 上传)。取景时是设置里的颜色，截图之后识别期间是强调色；
+// 两种都按设置里的不透明度画。取景的矩形和识别的矩形分别记录：正在取景时显示取景的，否则显示识别的，均没有时隐藏。
+// 角标的显示、位置和用哪张图都写进期望状态，最早下一帧生效。
 
 import type { XrLayer } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
@@ -15,7 +16,7 @@ export const MARK_IMAGES = { frame: 'mark.frame', busy: 'mark.busy' } as const; 
 
 // 一个颜色：红、绿、蓝、不透明度，各 0–255
 export type Rgba = readonly [number, number, number, number];
-export const BUSY_COLOR: Rgb = [79, 91, 213];   // 识别和翻译期间
+export const BUSY_COLOR: Rgb = [79, 91, 213];   // 识别期间
 
 // 折角的图像：size × size，上边和左边各一条 stroke 宽的线，颜色是 color，其余像素全透明
 export function cornerBitmap(size: number, stroke: number, color: Rgba): Bitmap {
@@ -42,9 +43,8 @@ export interface MarkPort {
 
 export class Marks {
   private readonly port: MarkPort;
-  private look: 'frame' | 'busy' = 'frame';   // 用哪张图
-  private rect: Rect | null = null;           // 角标所在的矩形；还没放过时为 null
-  private shown = false;
+  private framed: Rect | null = null;    // 取景框的矩形；没有取景时为 null
+  private reading: Rect | null = null;   // 正在识别的矩形；没有识别时为 null
 
   constructor(port: MarkPort) {
     this.port = port;
@@ -57,48 +57,33 @@ export class Marks {
     this.publish();
   }
 
-  // 取景框出现：取景颜色的角标显示在矩形的四个角上
-  show(rect: Rect): void {
-    this.present('frame', rect);
-  }
-
-  // 取景框移至新矩形：仅更新位置
-  move(rect: Rect): void {
-    this.rect = rect;
+  // 取景框出现、移动到 rect；null 为取景结束
+  frame(rect: Rect | null): void {
+    this.framed = rect;
     this.publish();
   }
 
-  // 识别和翻译期间：强调色的角标显示在矩形的四个角上
-  busy(rect: Rect): void {
-    this.present('busy', rect);
-  }
-
-  hide(): void {
-    if (!this.shown) return;
-    this.shown = false;
-    this.publish();
-  }
-
-  private present(look: 'frame' | 'busy', rect: Rect): void {
-    this.look = look;
-    this.rect = rect;
-    this.shown = true;
+  // 识别 rect 里的文字；null 为识别结束
+  busy(rect: Rect | null): void {
+    this.reading = rect;
     this.publish();
   }
 
   // 四个悬浮层的期望状态：键 corner.<0–3>，按左上、右上、右下、左下
   private publish(): void {
-    const poses = this.rect ? cornerPoses(this.rect) : null;
+    const rect = this.framed ?? this.reading;
+    const image = !this.framed && this.reading ? MARK_IMAGES.busy : MARK_IMAGES.frame;
+    const poses = rect ? cornerPoses(rect) : null;
     this.port.set([0, 1, 2, 3].map(i => {
       const mat = poses?.[i];
       return {
         key: `corner.${i}`,
         name: `FoxPanel capture corner ${i}`,
-        source: { image: MARK_IMAGES[this.look] },
+        source: { image },
         place: mat ? { space: 'standing', mat } : null,
         meters: MARK_METERS,
         sort: MARK_SORT,
-        shown: this.shown,
+        shown: rect !== null,
       };
     }));
   }

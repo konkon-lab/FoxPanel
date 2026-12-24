@@ -1,12 +1,12 @@
 // 经 ctx.xr 使用 VR 运行时：取用(要站立空间的姿态和眼睛图像)、每帧的快照、动作集、悬浮层、眼睛图像。
-// 每帧：取头显和两只手的姿态 → 算取景矩形 → 读握把(键和力度)和扳机 → 推进一步手势状态 → 角标依手势事件显示、移动、隐藏 →
-// 写动作集(取景框显示着、需屏蔽游戏按键时挡住游戏，最早下一帧生效) → 将事件和本帧交给外部模块(截图流程、译文的悬浮层)。
+// 每帧：取头显和两只手的姿态 → 算取景矩形 → 读握把(键和力度)和扳机 → 推进一步手势状态 → 将手势事件交给外部模块，
+// 取景的角标依事件显示、移动、隐藏 → 写动作集(取景框显示着、需屏蔽游戏按键时挡住游戏，最早下一帧生效) → 将本帧交给外部模块(截图流程、译文的悬浮层)。
 // 快照里的连接状态由 off 变为 tracking 时算连上，变回 off 或收到断开事件时算断开。
 
 import type { LogLevel, XrActionValue, XrBox, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrLayer, XrLayerState, XrService } from '@konkon-lab/foxpanel-sdk';
 import type { Mat34 } from '../../_shared/mat.ts';
 import { errorText } from '../../_shared/util.ts';
-import { asMat, frameRect } from './frame.ts';
+import { asMat, frameRect, type Rect } from './frame.ts';
 import { blocks, REST, stepGesture, type GestureEvent, type GestureState, type Grip } from './gesture.ts';
 import { Marks } from './marks.ts';
 import type { Framing } from './settings.ts';
@@ -67,11 +67,10 @@ export class Session {
     return this.live;
   }
 
-  // 角标：截图流程用
-  readonly marks = {
-    busy: (rect: Parameters<Marks['busy']>[0]): void => { this.corners.busy(rect); },
-    hide: (): void => { this.corners.hide(); },
-  };
+  // 截图流程正在识别的矩形，角标在没有取景时显示在它的四个角上；null 为没有在识别
+  busy(rect: Rect | null): void {
+    this.corners.busy(rect);
+  }
 
   // 取用 VR 运行时；已经取用了时不做
   start(): void {
@@ -152,8 +151,9 @@ export class Session {
       }, this.deps.framing());
       this.state = state;
       if (event) {
-        this.mark(event);
+        // 截图时由截图流程清除上一次识别的矩形，取景的矩形随后清除：两次写入之间不出现上一次识别的角标
         this.deps.gesture(event);
+        this.corners.frame(event.kind === 'show' || event.kind === 'move' ? event.rect : null);
       }
       if (shoot && idle && state.phase === 'idle') this.deps.pull();
       if (HANDS.some(hand => pushed(read(ACTION_STICK, hand)))) this.deps.moving();
@@ -178,7 +178,8 @@ export class Session {
     }
   }
 
-  // 放掉手势、截图和译文的状态：取景框还在时先收起，角标隐藏，动作集不挡住游戏；reason 写进作废的截图的日志
+  // 释放手势、截图和译文的状态：取景框还在时先收起，动作集不挡住游戏；reason 写进作废的截图的日志。
+  // 识别期间的角标由截图流程在 detach 里清除
   private settle(reason: string): void {
     const framing = this.state.phase === 'framing';
     this.state = REST;
@@ -190,7 +191,7 @@ export class Session {
       this.deps.log(`vr: ${errorText(e)}`, 'error');
     }
     try {
-      this.corners.hide();
+      this.corners.frame(null);
       this.activate();
     } catch (e) {
       this.deps.log(`vr: ${errorText(e)}`, 'error');
@@ -234,15 +235,5 @@ export class Session {
     const down = frame !== null && frame.bound && frame.down;
     if (force === null || !frame || !down) return { force, key: down };
     return { force, key: frame.origin !== 0 && frame.origin !== squeeze?.origin };
-  }
-
-  // 角标依手势事件显示、移动；取消和截图时隐藏(截图后的角标由截图流程经 marks 显示)
-  private mark(event: GestureEvent): void {
-    switch (event.kind) {
-      case 'show': return this.corners.show(event.rect);
-      case 'move': return this.corners.move(event.rect);
-      case 'hide':
-      case 'capture': return this.corners.hide();
-    }
   }
 }

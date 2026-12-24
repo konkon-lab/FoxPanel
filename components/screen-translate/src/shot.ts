@@ -55,7 +55,7 @@ export interface ShotDeps {
   unavailable(): TranslatorFault | null;                           // 当前无法翻译的原因；可翻译时为 null
   translate(text: string, target: string): string | Promise<string>;
   settings(): Pick<Settings, 'target' | 'merge' | 'display'>;   // 目标语言、各行合并为段落的条件、译文的显示方式
-  marks: { busy(rect: Rect): void; hide(): void };                 // 取景框的角标
+  busy(rect: Rect | null): void;                                   // 正在识别的矩形，角标据此显示；null 为没有在识别
   sheet: SheetPort;
   publish(): void;                                                 // state 变了
   log(text: string, level?: LogLevel): void;
@@ -85,7 +85,6 @@ export class Shot {
   private reading: AbortController | null = null; // 进行中的识别
   private segments: Segment[] = [];
   private warned = false;                         // 本次截图已记录过无法翻译的日志
-  private framed = false;                         // 取景框显示中：角标由取景框使用，此处不作改动
   private hidden = false;                         // 取得图像之后玩家移动过或连接已断开：本次的译文不再显示，结果仅列在面板中
   private stopped = false;                        // 组件停用了
 
@@ -104,7 +103,7 @@ export class Shot {
       this.deps.log(`capture replaced, dropped ${pending} pending segments`);
     }
     this.halt();
-    this.framed = false;
+    this.deps.busy(null);
     this.deps.sheet.clear();
     this.deps.sheet.show(true);
     this.rect = rect;
@@ -115,11 +114,9 @@ export class Shot {
     this.set({ ...IDLE_SHOT, phase: 'settling' });
   }
 
-  // 取景框出现(on 为真)时隐藏译文，取景取消时恢复；取消时若前次截图仍在识别，角标恢复为识别期间的状态
+  // 取景框出现(on 为真)时隐藏译文，取景取消时恢复
   framing(on: boolean): void {
-    this.framed = on;
     this.deps.sheet.show(!on);
-    if (!on && this.current.phase === 'reading') this.mark(this.rect);
   }
 
   // 每个显示帧调用一次
@@ -142,9 +139,11 @@ export class Shot {
     if (step.kind === 'failed') return this.fail(step.fault, step.detail);
     const quad = resultQuad(rect, position(step.view.pose));
     if (!quad) return this.fail('view', 'the eye is not in front of the frame');
-    this.mark(rect);
-    // 在识别期间加载页面；测得文字的距离后移至文字所在的平面
-    if (!this.hidden) this.deps.sheet.open({ ...quad, head: step.view.head }, sheetSize(rect));
+    if (!this.hidden) {
+      this.deps.busy(rect);
+      // 在识别期间加载页面；测得文字的距离后移至文字所在的平面
+      this.deps.sheet.open({ ...quad, head: step.view.head }, sheetSize(rect));
+    }
     this.set({ ...this.current, phase: 'reading' });
     this.run(this.epoch, step, rect).catch((e: unknown) => this.deps.log(`capture stopped: ${errorText(e)}`, 'error'));
   }
@@ -154,7 +153,7 @@ export class Shot {
   leave(): void {
     if (this.hidden || !LAID.includes(this.current.phase)) return;
     this.hidden = true;
-    this.mark(null);
+    this.deps.busy(null);
     this.deps.sheet.clear();
     if (this.current.original) this.set({ ...this.current, original: false });
     this.deps.log('the player moved, translation hidden');
@@ -174,17 +173,18 @@ export class Shot {
     this.halt();
     this.rect = null;
     this.segments = [];
-    this.mark(null);
+    this.deps.busy(null);
     this.deps.sheet.clear();
     this.set(IDLE_SHOT);
   }
 
   // 与 SteamVR 的连接即将断开(或一帧出错后从头开始，reason 是写进日志的原因)：尚未取得图像的本次截图记为失败(image)，释放进行中的取图。
-  // 已取得图像的照常识别和翻译，已有结果予以保留，译文页随连接关闭，不再视为显示原文；组件停用后不执行任何操作
+  // 已取得图像的仍识别和翻译，已有结果予以保留，角标隐藏，译文页随连接关闭，不再视为显示原文；组件停用后不执行任何操作
   detached(reason = 'steamvr disconnected'): void {
     const { phase, original } = this.current;
     if (this.stopped) return;
     this.hidden = true;
+    this.deps.busy(null);
     if (original) this.set({ ...this.current, original: false });
     if (phase !== 'settling' && phase !== 'grabbing') return;
     this.halt();
@@ -192,10 +192,11 @@ export class Shot {
     this.set({ ...this.current, phase: 'failed', fault: 'image' });
   }
 
-  // 组件停用：未完成的流程作废，之后不再发布
+  // 组件停用：未完成的流程作废，角标隐藏，之后不再发布
   stop(): void {
     this.stopped = true;
     this.halt();
+    this.deps.busy(null);
     this.rect = null;
   }
 
@@ -213,17 +214,10 @@ export class Shot {
     this.deps.publish();
   }
 
-  // 角标显示为识别期间的状态(rect 为位置)或隐藏(null)；取景框显示时不作改动
-  private mark(rect: Rect | null): void {
-    if (this.framed) return;
-    if (rect && !this.hidden) this.deps.marks.busy(rect);
-    else this.deps.marks.hide();
-  }
-
   // 本次截图失败：记录日志，隐藏角标和译文
   private fail(fault: ShotFault, detail: string): void {
     this.deps.log(`capture failed (${fault}): ${detail}`, fault === 'view' ? 'warn' : 'error');
-    this.mark(null);
+    this.deps.busy(null);
     this.deps.sheet.clear();
     this.set({ ...this.current, phase: 'failed', fault, original: false });
   }
@@ -258,7 +252,7 @@ export class Shot {
       this.deps.log(`read ${segments.length} segments, translating to ${target}`);
       this.current = { ...this.current, phase: segments.length ? 'translating' : 'done', items: segments.map(s => ({ original: cut(s.text), translated: null, status: 'pending', fault: null, detail: null })) };
       this.draw();
-      this.mark(null);
+      this.deps.busy(null);
       this.deps.publish();
       let streak = 0;                    // 翻译服务连续出错的段数
       let gaveUp: string | null = null;  // 停止提交翻译服务时为最后一段的错误；仍在提交时为 null

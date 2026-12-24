@@ -38,7 +38,8 @@ interface Asked<A, R> {
 function rig() {
   const r = {
     logs: [] as string[],
-    trail: [] as string[],                       // 角标和译文页的调用，按次序
+    trail: [] as string[],                       // 识别的矩形(busy 有，not busy 无)和译文页的调用，按次序
+    busy: null as Rect | null,                   // 最近一次给出的识别的矩形
     drawn: [] as Block[][],                      // 各次 draw 的内容
     heads: [] as Mat34[],                        // 各次 open 给的头显的姿态
     published: 0,
@@ -105,7 +106,10 @@ function rig() {
       r.timers.push(timer);
       return () => { timer.cancelled = true; };
     },
-    marks: { busy: () => { r.trail.push('marks.busy'); }, hide: () => { r.trail.push('marks.hide'); } },
+    busy: rect => {
+      r.busy = rect;
+      r.trail.push(rect ? 'busy' : 'not busy');
+    },
     sheet: {
       open: (quad, size) => {
         r.trail.push(`sheet.open ${size.width}x${size.height} ${quad.meters.toFixed(3)}`);
@@ -129,7 +133,7 @@ test('截图：隐藏上一次的译文，等待 3 帧后取图；取图后角�
   const r = rig();
   assert.deepEqual([SETTLE_TICKS, r.shot.state], [3, IDLE_SHOT]);
   r.shot.capture(RECT);
-  assert.deepEqual([r.trail, r.phases(), r.published], [['sheet.clear', 'sheet.show true'], 'settling -', 1]);
+  assert.deepEqual([r.trail, r.phases(), r.published], [['not busy', 'sheet.clear', 'sheet.show true'], 'settling -', 1]);
   r.tick(3);
   assert.deepEqual([r.grabs, r.phases()], [0, 'settling -']);
   r.steps = [PENDING, PENDING, DONE];
@@ -140,7 +144,7 @@ test('截图：隐藏上一次的译文，等待 3 帧后取图；取图后角�
   r.tick();
   const size = sheetSize(RECT);
   // 矩形离眼睛 0.4 米，译文推到 1.5 米处：宽 0.3 × 1.5 / 0.4 米
-  assert.deepEqual(r.trail.slice(2), ['marks.busy', `sheet.open ${size.width}x${size.height} 1.125`]);
+  assert.deepEqual([r.trail.slice(3), r.busy], [['busy', `sheet.open ${size.width}x${size.height} 1.125`], RECT]);
   assert.deepEqual([r.grabs, r.stepped, r.phases(), r.reads.length], [1, 3, 'reading -', 1]);
   // 之后的帧不再调用取图
   r.tick(5);
@@ -157,7 +161,7 @@ test('取图失败：取景矩形超出图像(view)、未取得图像(image)、�
     r.steps = [step];
     r.shot.capture(RECT);
     r.tick(SETTLE_TICKS + 1);
-    assert.deepEqual([r.phases(), r.logs, r.trail.slice(2), r.reads.length], [phase, [log], ['marks.hide', 'sheet.clear'], 0]);
+    assert.deepEqual([r.phases(), r.logs, r.trail.slice(3), r.reads.length], [phase, [log], ['not busy', 'sheet.clear'], 0]);
   }
   const off = rig();
   off.connected = false;
@@ -170,11 +174,11 @@ test('识别出错视为失败(ocr)；未识别到文字时直接完成，不生
   const r = rig();
   (await r.toReading()).reject(new Error('the standard models are not downloaded'));
   await settle();
-  assert.deepEqual([r.phases(), r.logs, r.trail.slice(-2)], ['failed ocr', ['error: capture failed (ocr): the standard models are not downloaded'], ['marks.hide', 'sheet.clear']]);
+  assert.deepEqual([r.phases(), r.logs, r.trail.slice(-2)], ['failed ocr', ['error: capture failed (ocr): the standard models are not downloaded'], ['not busy', 'sheet.clear']]);
 
   const none = rig();
   await none.toTranslating([]);
-  assert.deepEqual([none.phases(), none.shot.state.items, none.drawn, none.trail.slice(-2), none.asked.length], ['done -', [], [[]], ['sheet.draw', 'marks.hide'], 0]);
+  assert.deepEqual([none.phases(), none.shot.state.items, none.drawn, none.trail.slice(-2), none.asked.length], ['done -', [], [[]], ['sheet.draw', 'not busy'], 0]);
 });
 
 test('合并段落使用设置中的条件：预设条件下无法合并的两行，在自定义放宽行距后合并为一段并翻译', async () => {
@@ -198,7 +202,7 @@ test('逐段翻译：上一段得到结果后才提交下一段；每段得到�
   await r.toTranslating([line('Hello', 0), line('World', 1), line('Bye', 2)]);
   assert.deepEqual([r.phases(), r.statuses(), r.asked.map(a => a.args)], ['translating -', ['pending', 'pending', 'pending'], [['Hello', 'zh-Hans']]]);
   // 还没有译文的段画虚线框(text 为 null)
-  assert.deepEqual([r.drawn.length, r.drawn[0]?.map(b => b.text), r.trail.slice(-2)], [1, [null, null, null], ['sheet.draw', 'marks.hide']]);
+  assert.deepEqual([r.drawn.length, r.drawn[0]?.map(b => b.text), r.trail.slice(-2)], [1, [null, null, null], ['sheet.draw', 'not busy']]);
   assert.ok(r.logs.includes('read 3 segments, translating to zh-Hans'));
   const before = r.published;
   r.asked[0]?.resolve('你好');
@@ -431,14 +435,14 @@ test('移动：译文收起且本次截图之后不再显示，识别和翻译�
   r.trail.length = 0;
   r.shot.leave();
   r.shot.leave();
-  assert.deepEqual([r.trail, r.logs], [['marks.hide', 'sheet.clear'], ['the player moved, translation hidden']]);
+  assert.deepEqual([r.trail, r.logs], [['not busy', 'sheet.clear'], ['the player moved, translation hidden']]);
   r.reads.at(-1)?.resolve([line('Hello', 0)]);
   await settle();
   r.asked.at(-1)?.resolve('你好');
   await settle();
   r.shot.flip();
   assert.deepEqual([r.phases(), r.shot.state.items[0]?.translated, r.shot.state.original, r.drawn], ['done -', '你好', false, []]);
-  assert.ok(!r.trail.some(s => s.startsWith('sheet.open') || s === 'marks.busy'));
+  assert.ok(!r.trail.some(s => s.startsWith('sheet.open') || s === 'busy'));
   await r.toTranslating([line('Hello', 0)]);
   assert.equal(r.drawn.length, 1);
 });
@@ -451,7 +455,7 @@ test('移动：取图期间推动摇杆同样收起；当前显示原文时状�
   assert.equal(r.phases(), 'grabbing -');
   r.shot.leave();
   r.tick();
-  assert.deepEqual([r.phases(), r.trail.some(s => s.startsWith('sheet.open'))], ['reading -', false]);
+  assert.deepEqual([r.phases(), r.busy, r.trail.some(s => s.startsWith('sheet.open'))], ['reading -', null, false]);
   await r.toTranslating([line('Hello', 0)]);
   r.asked.at(-1)?.resolve('你好');
   await settle();
@@ -484,7 +488,7 @@ test('清空：作废进行中的流程，隐藏角标和译文，恢复到初�
   const r = rig();
   await r.toTranslating([line('Hello', 0)]);
   r.shot.clear();
-  assert.deepEqual([r.shot.state, r.trail.slice(-2)], [IDLE_SHOT, ['marks.hide', 'sheet.clear']]);
+  assert.deepEqual([r.shot.state, r.trail.slice(-2)], [IDLE_SHOT, ['not busy', 'sheet.clear']]);
   const published = r.published;
   r.asked[0]?.resolve('你好');
   await settle();
@@ -499,40 +503,38 @@ test('取景时隐藏译文，取消取景时恢复显示', () => {
   assert.deepEqual(r.trail, ['sheet.show false', 'sheet.show true']);
 });
 
-test('取景框显示期间角标由取景框使用：上一次识别结束、失败或清空均不隐藏角标，取图完成也不变色；取消取景时若仍在识别，恢复识别中的样式', async () => {
-  const r = rig();
-  const reading = await r.toReading();
-  r.shot.framing(true);
-  const marks = (): string[] => r.trail.filter(t => t.startsWith('marks'));
-  assert.deepEqual(marks(), ['marks.busy']);
-  reading.resolve([line('Hello', 0)]);
+test('识别的矩形：取图完成起给出，不受取景影响；识别结束、失败、移动、清空、再次截图、断开、停用时清除', async () => {
+  const framed = rig();
+  framed.steps = [PENDING, DONE];
+  framed.shot.capture(RECT);
+  framed.tick(SETTLE_TICKS + 1);
+  framed.shot.framing(true);
+  assert.deepEqual([framed.phases(), framed.busy], ['grabbing -', null]);
+  framed.tick();
+  assert.deepEqual([framed.phases(), framed.busy], ['reading -', RECT]);
+  framed.shot.framing(false);
+  assert.equal(framed.busy, RECT);
   await settle();
-  assert.deepEqual([r.phases(), marks()], ['translating -', ['marks.busy']]);
-  r.shot.clear();
-  assert.deepEqual(marks(), ['marks.busy']);
 
-  const failing = rig();
-  const failed = await failing.toReading();
-  failing.shot.framing(true);
-  failed.reject(new Error('the standard models are not downloaded'));
-  await settle();
-  assert.deepEqual([failing.phases(), failing.trail.filter(t => t.startsWith('marks'))], ['failed ocr', ['marks.busy']]);
-
-  // 取图过程中显示取景框：取图完成时角标不变；取消取景后仍在识别时，角标切换为识别中的样式；再次截图后恢复正常
-  const grabbing = rig();
-  grabbing.steps = [PENDING, DONE];
-  grabbing.shot.capture(RECT);
-  grabbing.tick(SETTLE_TICKS + 1);
-  grabbing.shot.framing(true);
-  grabbing.tick();
-  assert.deepEqual([grabbing.phases(), grabbing.trail.filter(t => t.startsWith('marks'))], ['reading -', []]);
-  grabbing.shot.framing(false);
-  assert.deepEqual(grabbing.trail.slice(-2), ['sheet.show true', 'marks.busy']);
-  grabbing.shot.framing(true);
-  grabbing.shot.capture(RECT);
-  grabbing.tick(SETTLE_TICKS + 2);
-  assert.deepEqual(grabbing.trail.filter(t => t.startsWith('marks')), ['marks.busy', 'marks.busy']);
-  await settle();
+  const ends: Record<string, (r: ReturnType<typeof rig>, reading: Asked<AbortSignal, Line[]>) => void> = {
+    'translating -': (_r, reading) => reading.resolve([line('Hello', 0)]),
+    'failed ocr': (_r, reading) => reading.reject(new Error('the standard models are not downloaded')),
+    'idle -': r => r.shot.clear(),
+    'settling -': r => r.shot.capture(RECT),
+  };
+  for (const [phases, end] of Object.entries(ends)) {
+    const r = rig();
+    end(r, await r.toReading());
+    await settle();
+    assert.deepEqual([r.phases(), r.busy], [phases, null]);
+  }
+  // 识别仍在进行，角标不再显示
+  for (const end of [(r: ReturnType<typeof rig>) => r.shot.leave(), (r: ReturnType<typeof rig>) => r.shot.detached(), (r: ReturnType<typeof rig>) => r.shot.stop()]) {
+    const r = rig();
+    await r.toReading();
+    end(r);
+    assert.deepEqual([r.phases(), r.busy], ['reading -', null]);
+  }
 });
 
 test('识别超过 30 秒未返回结果：中止本次识别并视为失败(ocr)；已返回结果的不再计时', async () => {

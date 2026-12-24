@@ -431,21 +431,40 @@ test('角标：取景时用设置的颜色，取景和识别期间都用设置�
   rig.session.stop();
 });
 
-test('角标：识别和翻译期间用强调色的图像显示在截图矩形上，随后收起；再取景时换回取景的图像', t => {
+test('角标：识别期间用强调色的图像显示在截图矩形上，识别结束时收起；相同的矩形不重复写入', t => {
   const rig = connected(t);
   const rect = defaultRect();
-  rig.session.marks.busy(rect);
+  rig.session.busy(rect);
   rig.corners().forEach((o, i) => {
     assert.deepEqual([o.shown, o.source], [true, { image: MARK_IMAGES.busy }]);
     near(o.place?.mat ?? [], cornerPoses(rect)[i] ?? []);
   });
   const writes = rig.handle.layerWrites.length;
-  rig.session.marks.busy(rect);
-  rig.session.marks.hide();
-  rig.session.marks.hide();
+  rig.session.busy(rect);
+  rig.session.busy(null);
+  rig.session.busy(null);
   assert.deepEqual([rig.corners().map(o => o.shown), rig.handle.layerWrites.length], [[false, false, false, false], writes + 1]);
+  rig.session.stop();
+});
+
+test('角标：取景优先于识别，取景期间识别开始或结束均不改动角标；取消取景时若仍在识别，显示在识别的矩形上', t => {
+  const rig = connected(t);
+  const old = frameRect(HEAD, LEFT, at(0.25, 1.7, -0.4)) ?? assert.fail();
+  const look = (): unknown => {
+    const [corner] = rig.corners();
+    return [corner?.shown, corner?.source, corner?.place?.mat];
+  };
+  const framed = [true, { image: MARK_IMAGES.frame }, cornerPoses(defaultRect())[0]];
+  rig.session.busy(old);
   rig.frame();
-  assert.deepEqual(rig.corners()[0]?.source, { image: MARK_IMAGES.frame });
+  assert.deepEqual(look(), framed);
+  const writes = rig.handle.layerWrites.length;
+  rig.session.busy(null);
+  rig.session.busy(old);
+  assert.deepEqual([look(), rig.handle.layerWrites.length], [framed, writes]);
+  rig.grip('left', false);
+  rig.step(20);
+  assert.deepEqual([kinds(rig), look()], [['show', 'hide'], [true, { image: MARK_IMAGES.busy }, cornerPoses(old)[0]]]);
   rig.session.stop();
 });
 

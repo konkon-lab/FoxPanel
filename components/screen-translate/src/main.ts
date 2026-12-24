@@ -247,7 +247,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       return () => clearTimeout(timer);
     },
     settings: () => settings,
-    marks: session.marks,
+    busy: rect => session.busy(rect),
     sheet: layer,
     publish: changed,
     log,

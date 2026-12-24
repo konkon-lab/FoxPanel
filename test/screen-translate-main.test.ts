@@ -9,6 +9,7 @@ import type { Sheet } from '../components/screen-translate/src/blocks.ts';
 import { DRAWN, MODELS, OP, PROMPT, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
 import { SHOW_MS } from '../components/screen-translate/src/layer.ts';
 import { IDLE_MS, mount, SHEET_ENTRY, SHEET_KEY } from '../components/screen-translate/src/main.ts';
+import { MARK_IMAGES } from '../components/screen-translate/src/marks.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
 import { PACKS, packsOf, READERS, RTL_PACKS, type Pack } from '../components/screen-translate/src/ocr-models.ts';
 import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
@@ -531,6 +532,28 @@ test('翻译服务：设置里未选用时状态中没有翻译服务，各段�
   assert.deepEqual([r.calls.length, r.state().shot.items.map(i => [i.status, i.fault, i.detail])], [0, [['failed', 'unselected', 'no translator is selected']]]);
   assert.deepEqual(r.logs.filter(l => l.startsWith('warn: cannot translate')), ['warn: cannot translate: no translator is selected']);
   await r.finish();
+});
+
+test('角标：识别期间再次取景并截图，从取景收起到取得图像之间没有写过显示着的角标；识别期间断开、停用时角标隐藏', async t => {
+  const r = rig(t);
+  await settle();
+  // 各次写入的角标：显示着的为所用的图像，隐藏的为 null；与上一次相同的不列出
+  const looks = (): (string | null)[] => r.xr.handle.layerWrites
+    .map(layers => layers.find(l => l.key === 'corner.0') ?? assert.fail())
+    .map(({ shown, source }) => (shown && 'image' in source ? source.image : null))
+    .filter((look, i, all) => i === 0 || look !== all[i - 1]);
+  await r.toReading();
+  assert.deepEqual(looks(), [null, MARK_IMAGES.frame, null, MARK_IMAGES.busy]);
+  await r.toReading();
+  assert.deepEqual(looks().slice(4), [MARK_IMAGES.frame, null, MARK_IMAGES.busy]);
+  r.xr.disconnect();
+  assert.deepEqual([looks().at(-1), r.state().shot.phase], [null, 'reading']);
+  r.xr.tracking = true;
+  r.step();
+  await r.toReading();
+  assert.equal(looks().at(-1), MARK_IMAGES.busy);
+  await r.finish();
+  assert.equal(looks().at(-1), null);
 });
 
 test('提示词：读取已保存的提示词使用；保存后立即用于下一次翻译并写入组件数据，超过 1000 字的截断至 1000 字；null 恢复为默认提示词', async t => {
