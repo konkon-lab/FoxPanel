@@ -100,25 +100,25 @@ interface Fake {
   osc: OscService;
   logs: { text: string; level: string }[];
   status: StatusItem[];
-  dispose(): void;
+  dispose(): Promise<void>;   // 像宿主那样执行清理函数，等它们返回的 promise 完成
 }
 
 // 用假的宿主上下文加载 OSC 组件
 function load(config: Record<string, unknown>): Fake {
   const logs: Fake['logs'] = [];
   const status: StatusItem[] = [];
-  const disposers: (() => void)[] = [];
+  const disposers: (() => unknown)[] = [];
   let osc: OscService | null = null;
   const ctx = {
     config,
     log: (text: string, level = 'info') => { logs.push({ text, level }); },
     status: { set: (item: StatusItem) => { status.push(item); } },
     provide: (_name: string, service: OscService) => { osc = service; },
-    effect: (fn: () => () => void) => { disposers.push(fn()); },
+    effect: (fn: () => () => unknown) => { disposers.push(fn()); },
   };
   oscComponent.apply(ctx as unknown as MainContext);
   assert.ok(osc);
-  return { osc, logs, status, dispose: () => disposers.forEach(d => d()) };
+  return { osc, logs, status, dispose: async () => { await Promise.all(disposers.map(d => d())); } };
 }
 
 const has = (f: Fake, part: string): boolean => f.logs.some(l => l.text.includes(part));
@@ -148,7 +148,7 @@ test('OSC 服务：有订阅才开接收，一个订阅出错不影响别的，�
   offOther();
   await until(() => has(f, 'receiver stopped'));
   await close(out);
-  f.dispose();
+  await f.dispose();
 });
 
 test('OSC 服务：端口被占时同一个错误只记一次，重试间隔后端口释放即开始接收', async t => {
@@ -174,10 +174,10 @@ test('OSC 服务：端口被占时同一个错误只记一次，重试间隔后�
 
   off();
   await until(() => has(f, 'receiver stopped'));
-  f.dispose();
+  await f.dispose();
 });
 
-test('OSC 服务：卸载时关掉还开着的接收', async () => {
+test('OSC 服务：卸载时关闭还开着的接收，清理函数在接收关闭之后才完成', async t => {
   const port = await freePort();
   const target = await occupy();
   const f = load({ mode: 'fixed', port, forward: true, forwardPorts: [target.address().port] });
@@ -188,11 +188,25 @@ test('OSC 服务：卸载时关掉还开着的接收', async () => {
   out.send(packet, port, LOCAL);
   const [buf] = await forwarded as [Buffer];
   assert.deepEqual(buf, packet);
-  f.dispose();
-  await until(() => has(f, 'receiver stopped'));
-  // 端口已经放开
-  const again = await occupy(port);
-  await close(again);
+
+  // 关闭接收需要一段时间(OSCQuery 要等撤销广播发出)：在此之前清理函数未完成
+  const stop = OscLink.prototype.stop;
+  let release: () => void = () => undefined;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  t.mock.method(OscLink.prototype, 'stop', async function (this: OscLink) {
+    await held;
+    await stop.call(this);
+  });
+  let done = false;
+  const disposed = f.dispose().then(() => { done = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  const early = done;
+  release();
+  await disposed;
+  const stopped = has(f, 'receiver stopped');
   await close(out);
   await close(target);
+  assert.deepEqual([early, stopped], [false, true]);
+  // 端口已经放开
+  await close(await occupy(port));
 });

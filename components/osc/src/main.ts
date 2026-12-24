@@ -146,12 +146,12 @@ export default {
       if (retryAt && Date.now() >= retryAt) sync();
       report();
     }, STATUS_MS);
-    // 卸载时发送套接字在接收关闭后再关闭，因转发也使用该套接字
+    // 卸载时发送套接字在接收关闭后再关闭，因转发也使用该套接字；宿主等待两者均关闭
     ctx.effect(() => () => {
       clearInterval(timer);
       closed = true;
       sync();
-      void busy.then(() => out.close());
+      return busy.then(() => { out.close(); });
     });
   },
 };
