@@ -1,7 +1,7 @@
 // 一次截图的流程：隐藏取景框和上次的译文并等待若干帧 → 获取眼睛的图像 → 识别文字 → 计算文字所在的平面 → 各行并成段落 → 逐段翻译，
 // 每段有了结果就重画译文页、发布状态。再次截图或清空时，前次未完成的流程作废，其后返回的结果不予采用；
 // 断开时尚未取得图像的记为失败，已取得图像的仍识别和翻译(结果显示在面板中)。
-// 取图、识别、翻译、角标、译文页、计时均为注入项，本模块不直接调用原生库。
+// 取图、识别、翻译、角标、译文页均为注入项，本模块不直接调用原生库。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
@@ -22,15 +22,7 @@ import { IDLE_SHOT, type Item, type ItemFault, type ShotFault, type ShotPhase, t
 export const SETTLE_TICKS = 3;    // 隐藏取景框和上次译文后取图前等待的帧数
 export const MAX_SEGMENTS = 40;   // 单次截图保留段落数的上限，超出部分舍弃
 export const MAX_CHARS = 500;     // 单段字数上限，超出的段落不翻译
-export const READ_MS = 30_000;    // 识别的最长等待时间(毫秒)，超时则本次截图记为失败(ocr)
 export const FAIL_STREAK = 3;     // 翻译服务连续出错达到该段数后，其余段落不再提交
-
-// 识别等到了时限
-export class ReadTimeout extends Error {
-  constructor() {
-    super(`recognition did not finish in ${READ_MS} ms`);
-  }
-}
 
 // 译文页和它的悬浮窗口
 export interface SheetPort {
@@ -44,7 +36,6 @@ export interface SheetPort {
 export interface ShotDeps {
   grab(rect: Rect, signal: AbortSignal): Promise<GrabResult>;      // 取眼睛的图像；signal 中止时这一次作废
   read(bitmap: Bitmap, signal: AbortSignal): Promise<Seen>;        // 识别位图里的文字，传入的位图此后不可再用，结果里交回同一份像素；signal 中止时这一次作废、按 signal 的原因失败
-  after(ms: number, run: () => void): () => void;                  // ms 毫秒后调 run；返回的函数取消它
   surface(grabbed: Grabbed, lines: readonly Line[], rect: Rect): Promise<Rect | null>;   // 文字所在平面上容纳各行文字的矩形；无须计算或无法计算时为 null
   unavailable(): TranslatorFault | null;                           // 当前无法翻译的原因；可翻译时为 null
   translate(text: string, target: string): string | Promise<string>;
@@ -224,12 +215,11 @@ export class Shot {
   }
 
   // 取图、识别、合并段落、逐段翻译；epoch 为开始时的编号，中途编号不符即终止。
-  // 识别超过 READ_MS 记为失败(ocr)；译文无法绘制或状态无法发布记为失败(show)
+  // 识别出错(包括超时)记为失败(ocr)；译文无法绘制或状态无法发布记为失败(show)
   private async run(epoch: number, rect: Rect): Promise<void> {
     const work = this.work = new AbortController();
     const sent = await this.take(epoch, rect, work.signal);
     if (!sent) return;
-    const untimed = this.deps.after(READ_MS, () => work.abort(new ReadTimeout()));
     let target: string;
     try {
       const { lines, bitmap } = await this.deps.read(sent.bitmap, work.signal);
@@ -245,8 +235,6 @@ export class Shot {
       if (epoch !== this.epoch) return;
       this.fail('ocr', errorText(e));
       return;
-    } finally {
-      untimed();
     }
     try {
       const { segments } = this;

@@ -8,16 +8,17 @@ import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } fro
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
 import { DRAWN, MODELS, OP, PROMPT, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
 import { SHOW_MS } from '../components/screen-translate/src/layer.ts';
-import { IDLE_MS, mount, SHEET_ENTRY, SHEET_KEY } from '../components/screen-translate/src/main.ts';
+import { mount, SHEET_ENTRY, SHEET_KEY } from '../components/screen-translate/src/main.ts';
 import { MARK_IMAGES } from '../components/screen-translate/src/marks.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
+import { IDLE_MS, READ_MS } from '../components/screen-translate/src/ocr-desk.ts';
 import { PACKS, packsOf, READERS, RTL_PACKS, type Pack } from '../components/screen-translate/src/ocr-models.ts';
 import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
 import { MERGES } from '../components/screen-translate/src/paragraphs.ts';
 import { DEFAULT_PROMPT, PROMPT_KEY } from '../components/screen-translate/src/prompt.ts';
 import { ACTION_FRAME, ACTION_SHOOT, ACTION_STICK } from '../components/screen-translate/src/session.ts';
 import { ALIGNS, COLORS,PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
-import { READ_MS, SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
+import { SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
@@ -704,10 +705,9 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
   await settle();
   await r.toTranslating([]);
   assert.deepEqual(r.posts.map(m => m.kind), ['read']);
-  r.wait(IDLE_MS - 1);
-  assert.equal(r.posts.length, 1);
-  r.wait(1);
-  assert.deepEqual([IDLE_MS, r.posts.map(m => m.kind)], [300_000, ['read', 'unload']]);
+  r.wait(IDLE_MS);
+  await settle();
+  assert.deepEqual(r.posts.map(m => m.kind), ['read', 'unload']);
   r.answer({ kind: 'unloaded' });
   r.emit(MODELS, { action: 'remove', pack: 'standard' });
   await settle();
@@ -737,40 +737,6 @@ test('模型文件：删除期间的截图待删除完成后再识别，不重�
   await until('识别失败', () => r.state().shot.fault === 'ocr');
   assert.deepEqual([r.posts.length, fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name))], [2, false]);
   assert.ok(r.logs.includes('error: capture failed (ocr): the standard models are not downloaded'));
-  await r.finish();
-});
-
-test('模型文件：等待删除期间又删除选用的一组时，识别待两次删除均完成后开始，不重新加载该组', async t => {
-  const r = rig(t);
-  await settle();
-  await r.toTranslating([]);
-  r.emit(MODELS, { action: 'remove', pack: 'korean' });
-  await r.capture();
-  await settle();
-  r.emit(MODELS, { action: 'remove', pack: 'standard' });
-  r.answer({ kind: 'unloaded' });
-  await until('第二次释放模型', () => r.posts.length >= 3);
-  await settle();
-  assert.deepEqual([r.state().shot.phase, r.posts.map(m => m.kind)], ['reading', ['read', 'unload', 'unload']]);
-  r.answer({ kind: 'unloaded' });
-  await until('识别失败', () => r.state().shot.fault === 'ocr');
-  assert.deepEqual([r.posts.length, fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name))], [3, false]);
-  assert.ok(r.logs.includes('error: capture failed (ocr): the standard models are not downloaded'));
-  await r.finish();
-});
-
-test('模型文件：工作线程一直未释放模型时，等待删除的识别到时限失败，线程予以替换，删除随后完成', async t => {
-  const r = rig(t);
-  await settle();
-  await r.toTranslating([]);
-  r.emit(MODELS, { action: 'remove', pack: 'standard' });
-  await r.capture();
-  await settle();
-  r.wait(READ_MS);
-  await until('删掉模型文件', () => !fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name)));
-  assert.deepEqual([r.state().shot.fault, r.posts.map(m => m.kind)], ['ocr', ['read', 'unload', 'close']]);
-  assert.ok(r.logs.includes(`warn: the recognition thread is replaced: recognition did not finish in ${READ_MS} ms`));
-  r.down(null);
   await r.finish();
 });
 

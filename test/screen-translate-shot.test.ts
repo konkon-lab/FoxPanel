@@ -11,7 +11,7 @@ import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
 import { textWeight } from '../components/_shared/language.ts';
 import { joined, PART_WEIGHT, partsOf } from '../components/screen-translate/src/split.ts';
-import { FAIL_STREAK, MAX_CHARS, MAX_SEGMENTS, READ_MS, ReadTimeout, SETTLE_TICKS, Shot } from '../components/screen-translate/src/shot.ts';
+import { FAIL_STREAK, MAX_CHARS, MAX_SEGMENTS, SETTLE_TICKS, Shot } from '../components/screen-translate/src/shot.ts';
 import { IDLE_SHOT } from '../components/screen-translate/src/state.ts';
 import { defaultRect, settle, VIEW } from './screen-translate-helpers.ts';
 
@@ -50,7 +50,6 @@ function rig() {
     measured: [] as number[],                    // 各次计算平面时传入的行数
     surface: Promise.resolve<Rect | null>(null), // 计算平面的结果
     unavailable: null as TranslatorFault | null,
-    timers: [] as { ms: number; run(): void; cancelled: boolean }[],   // 各次 after 设置的计时，由测试触发到期
     failOpen: null as Error | null,              // 不是 null 时译文页的 open 抛出它
     failDraw: null as Error | null,              // 不是 null 时译文页的 draw 抛出它
     settings: readSettings({ merge: 'none' }, 'zh-Hans'),
@@ -100,11 +99,6 @@ function rig() {
     unavailable: () => r.unavailable,
     translate: (text, target) => new Promise((resolve, reject) => { r.asked.push({ args: [text, target], resolve, reject }); }),
     settings: () => r.settings,
-    after: (ms, run) => {
-      const timer = { ms, run, cancelled: false };
-      r.timers.push(timer);
-      return () => { timer.cancelled = true; };
-    },
     busy: rect => {
       r.busy = rect;
       r.trail.push(rect ? 'busy' : 'not busy');
@@ -533,20 +527,6 @@ test('识别的矩形：取图完成起给出，不受取景影响；识别结�
     end(r);
     assert.deepEqual([r.phases(), r.busy], ['reading -', null]);
   }
-});
-
-test('识别超过 30 秒未返回结果：中止本次识别并视为失败(ocr)；已返回结果的不再计时', async () => {
-  const r = rig();
-  const reading = await r.toReading();
-  assert.deepEqual([READ_MS, r.timers.map(t => [t.ms, t.cancelled])], [30_000, [[30_000, false]]]);
-  r.timers[0]?.run();
-  await settle();
-  assert.ok(reading.args.reason instanceof ReadTimeout);
-  assert.deepEqual([r.phases(), r.logs, r.timers[0]?.cancelled], ['failed ocr', ['error: capture failed (ocr): recognition did not finish in 30000 ms'], true]);
-
-  const quick = rig();
-  await quick.toTranslating([line('Hello', 0)]);
-  assert.deepEqual(quick.timers.map(t => t.cancelled), [true]);
 });
 
 test('翻译服务连续 3 段出错：其余待翻译段落不再提交，以最后一次错误标记为失败，仅额外记录一行日志；无需翻译的段落不受影响', async () => {
