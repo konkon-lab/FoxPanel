@@ -26,7 +26,7 @@ export type SenderInfo =
 export class Senders {
   private readonly pages = new Map<number, SenderInfo>();
 
-  // 登记主窗口或媒体页面；媒体页面附带该页加载的组件 id 及可访问的远程服务名
+  // 登记主窗口或媒体页面，或媒体页面的计划变了：媒体页面附带该页加载的组件 id 及可访问的远程服务名
   add(id: number, kind: 'window' | 'media', ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
     this.pages.set(id, kind === 'window' ? { kind } : { kind, ids: new Set(ids), remotes: new Set(remotes) });
   }
@@ -54,12 +54,6 @@ export class Senders {
   // 读得到这个组件的状态的窗口(webContents 的 id)
   readers(component: string): number[] {
     return [...this.pages].flatMap(([id, info]) => (readsState(info, component) ? [id] : []));
-  }
-
-  // 媒体页面的加载列表变了：以新的组件 id 和远程服务名整体替换
-  loadMedia(ids: Iterable<string>, remotes: Iterable<string> = []): void {
-    const next: SenderInfo = { kind: 'media', ids: new Set(ids), remotes: new Set(remotes) };
-    for (const [id, info] of this.pages) if (info.kind === 'media') this.pages.set(id, next);
   }
 }
 

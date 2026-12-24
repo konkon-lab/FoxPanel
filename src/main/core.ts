@@ -309,6 +309,8 @@ export function createCore(platform: Platform): Core {
       updater.configure(config.value.app);
       registerIpc();
       window.open();
+      // 页面的文件和通道就绪之后打开
+      coordinator.loadMedia();
       everyStats(coordinator);
       if (config.value.app.autoCheck) cancelCheck = clock.setTimer(() => void updater.check(), UPDATE_DELAY_MS);
     },

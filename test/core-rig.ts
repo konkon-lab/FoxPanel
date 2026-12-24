@@ -109,7 +109,7 @@ export function coreRig(t: TestContext, config: Record<string, unknown> = {}, ov
     createMedia: opened => {
       let open = false;
       return {
-        get webContents() { return open ? { send: (...message: unknown[]) => { toMedia.push(message); } } : null; },
+        get webContents() { return open ? { id: MEDIA, send: (...message: unknown[]) => { toMedia.push(message); } } : null; },
         sync: plan => {
           trail.push(`media.sync(${plan.components.map(c => c.id).join()})`);
           if (!open) opened(contents.media);

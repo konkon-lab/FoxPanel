@@ -14,6 +14,7 @@ import { FakeContents } from './fake-contents.ts';
 import { EMPTY, installed } from './store-views.ts';
 
 const WINDOW = 1;   // 主窗口的 webContents 的 id
+const MEDIA = 9;    // 媒体页面的
 
 const CLOCK = installed('a.clock', { panel: { page: 'panel.js', width: 480, height: 200, slots: { corner: {} } } });
 const BADGE = installed('a.badge', { page: 'page.js', slot: 'corner' });
@@ -41,16 +42,16 @@ function rig(over: Partial<CoordinatorDeps> = {}): Rig {
       active: new Active(LOADED, { ...EMPTY, order: LOADED.map(c => c.manifest.id) }),
       mainComponents: () => new Promise(resolve => { secrets.push(resolve); }),
     },
-    senders: { add: note('add'), addPanel: note('addPanel'), addCanvas: note('addCanvas'), remove: note('remove'), loadMedia: note('loadMedia') },
+    senders: { add: note('add'), addPanel: note('addPanel'), addCanvas: note('addCanvas'), remove: note('remove') },
     pageBus: { deliver: note('deliver'), drop: note('bus.drop') },
-    relay: { sync: note('relay.sync'), pagesChanged: note('pagesChanged') },
+    relay: { sync: note('relay.sync'), forgetPage: note('relay.forget') },
     panels: { sync: note('panels.sync'), sendAll: note('sendAll') },
     hosts: { load: note('load') },
     xr: { fragments: note('fragments'), halted: false },
     appBridge: { refresh: note('refresh') },
     status: { items: new Map() },
     window: { get webContents() { return state.window ? { id: WINDOW } : null; }, send: note('window.send') },
-    media: { get webContents() { return state.media ? { send: note('media.send') } : null; }, sync: note('media.sync') },
+    media: { get webContents() { return state.media ? { id: MEDIA, send: note('media.send') } : null; }, sync: note('media.sync') },
     usage: () => ({ cpu: 3, mem: 40 }),
     systemLocale: () => state.system,
     stopped: () => state.stopped,
@@ -122,30 +123,41 @@ test('登记页面：主窗口不带组件 id，媒体页面、面板页面、�
   ]);
 });
 
-test('主窗口和媒体页面的窗口建好时登记并加上页面限制；重新加载时清除总线频道；销毁时依次注销、清除总线频道、重新统计远程服务的订阅', () => {
+test('主窗口和媒体页面的窗口建好时登记并加上页面限制；重新加载时清除总线频道和远程服务的订阅；销毁时另行注销', () => {
   const { coordinator, calls } = rig();
-  for (const [wc, kind] of [[new FakeContents(WINDOW), 'window'], [new FakeContents(9), 'media']] as const) {
+  for (const [wc, kind] of [[new FakeContents(WINDOW), 'window'], [new FakeContents(MEDIA), 'media']] as const) {
     coordinator.opened(wc, kind);
-    assert.deepEqual(calls.splice(0), [kind === 'window' ? ['add', WINDOW, 'window'] : ['add', 9, 'media', ['a.voice'], ['osc']]]);
+    assert.deepEqual(calls.splice(0), [kind === 'window' ? ['add', WINDOW, 'window'] : ['add', MEDIA, 'media', ['a.voice'], ['osc']]]);
     assert.equal(wc.fire('will-navigate', 'https://example.com/'), true);
     assert.deepEqual(wc.openHandler?.(), { action: 'deny' });
     wc.startNavigation(true, false);
-    assert.deepEqual(calls.splice(0), [['bus.drop', wc.id]]);
+    assert.deepEqual(calls.splice(0), [['bus.drop', wc.id], ['relay.forget', wc.id]]);
     wc.fire('destroyed');
-    assert.deepEqual(calls.splice(0), [['remove', wc.id], ['bus.drop', wc.id], ['pagesChanged']]);
+    assert.deepEqual(calls.splice(0), [['remove', wc.id], ['bus.drop', wc.id], ['relay.forget', wc.id]]);
   }
 });
 
-test('组件变化：依次更新媒体页面的登记、面板页面、远程服务、VR 运行时的动作声明、应用信息，最后加载组件进程和媒体页面', async () => {
+test('组件变化：媒体页面以新计划登记并随即更新，然后依次更新面板页面、远程服务、VR 运行时的动作声明、应用信息，解密之后加载组件进程', async () => {
   const { coordinator, calls, secrets } = rig();
   coordinator.componentsChanged();
-  assert.deepEqual(calls.map(c => c[0]), ['loadMedia', 'panels.sync', 'relay.sync', 'fragments', 'refresh']);
-  assert.deepEqual(calls[0], ['loadMedia', ['a.voice'], ['osc']]);
-  assert.deepEqual(calls[1], ['panels.sync', coordinator.panelSpecs()]);
+  assert.deepEqual(calls.map(c => c[0]), ['add', 'media.sync', 'panels.sync', 'relay.sync', 'fragments', 'refresh']);
+  assert.deepEqual(calls.slice(0, 3), [
+    ['add', MEDIA, 'media', ['a.voice'], ['osc']], ['media.sync', coordinator.mediaPlan()], ['panels.sync', coordinator.panelSpecs()],
+  ]);
   calls.length = 0;
   secrets[0]?.([]);
   await settled();
-  assert.deepEqual(calls, [['load', []], ['media.sync', coordinator.mediaPlan()]]);
+  assert.deepEqual(calls, [['load', []]]);
+});
+
+test('加载媒体页面：窗口不在时不登记，由窗口建好时登记；进入退出流程后不打开', () => {
+  const { coordinator, calls, state } = rig();
+  state.media = false;
+  coordinator.loadMedia();
+  assert.deepEqual(calls.splice(0), [['media.sync', coordinator.mediaPlan()]]);
+  state.stopped = true;
+  coordinator.loadMedia();
+  assert.deepEqual(calls, []);
 });
 
 test('加载组件进程：等待解密期间再次调用时只有最后一次生效；进入退出流程后不加载', async () => {
@@ -158,7 +170,7 @@ test('加载组件进程：等待解密期间再次调用时只有最后一次�
   assert.deepEqual(calls, []);
   secrets[1]?.(list);
   await settled();
-  assert.deepEqual(calls.splice(0).map(c => c[0]), ['load', 'media.sync']);
+  assert.deepEqual(calls.splice(0), [['load', list]]);
   void coordinator.loadHost();
   state.stopped = true;
   secrets[2]?.(list);

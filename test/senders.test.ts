@@ -20,20 +20,16 @@ test('登记：记录每个窗口的页面类别，媒体页面和面板页面�
   assert.deepEqual(s.get(5), { kind: 'window' });
 });
 
-test('媒体页面的加载列表变了：媒体页面都换成新的组件 id，主窗口和面板页面不动；之后登记的用登记时给的', () => {
+test('媒体页面的计划变化时重新登记：组件 id 和远程服务名整体替换，主窗口和面板页面不受影响', () => {
   const s = new Senders();
   s.add(1, 'window');
-  s.add(2, 'media', ['a.tts']);
-  s.add(4, 'media', ['a.tts']);
-  s.addPanel(3, 'a.shell', ['a.shell'], []);
-  s.loadMedia(['a.tts', 'a.asr']);
-  assert.deepEqual([ids(s.get(2)), ids(s.get(4))], [['a.tts', 'a.asr'], ['a.tts', 'a.asr']]);
-  assert.deepEqual(ids(s.get(3)), ['a.shell']);
-  assert.deepEqual(s.get(1), { kind: 'window' });
-  s.loadMedia([]);
-  assert.deepEqual(ids(s.get(2)), []);
-  s.add(6, 'media', ['a.other']);
-  assert.deepEqual(ids(s.get(6)), ['a.other']);
+  s.add(2, 'media', ['a.tts'], ['keyboard', 'usage']);
+  s.addPanel(3, 'a.shell', ['a.shell'], ['keyboard']);
+  s.add(2, 'media', ['a.tts', 'a.asr'], ['usage']);
+  assert.deepEqual([ids(s.get(2)), remotes(s.get(2))], [['a.tts', 'a.asr'], ['usage']]);
+  assert.deepEqual([ids(s.get(3)), remotes(s.get(3)), s.get(1)], [['a.shell'], ['keyboard'], { kind: 'window' }]);
+  s.add(2, 'media', []);
+  assert.deepEqual([ids(s.get(2)), remotes(s.get(2))], [[], []]);
 });
 
 test('注销：窗口销毁后查不到；同一个 id 可以重新登记成别的页面', () => {
@@ -42,7 +38,6 @@ test('注销：窗口销毁后查不到；同一个 id 可以重新登记成别�
   s.remove(2);
   assert.equal(s.get(2), undefined);
   s.remove(2);
-  s.loadMedia(['a.tts']);
   assert.equal(s.get(2), undefined);
   s.addPanel(2, 'a.shell', ['a.shell'], []);
   assert.equal(s.get(2)?.kind, 'panel');
@@ -61,7 +56,7 @@ test('组件 id：主窗口都能用，媒体页面和面板页面只能用自�
   assert.deepEqual([owns(1, 'a.tts'), owns(1, 'a.none'), owns(1, 5)], [true, true, true]);
   assert.deepEqual([owns(2, 'a.tts'), owns(2, 'a.shell'), owns(2, undefined)], [true, false, false]);
   assert.deepEqual([owns(3, 'a.shell'), owns(3, 'a.tts'), owns(3, ['a.shell'])], [true, false, false]);
-  s.loadMedia(['a.asr']);
+  s.add(2, 'media', ['a.asr']);
   assert.deepEqual([owns(2, 'a.tts'), owns(2, 'a.asr')], [false, true]);
 });
 
@@ -103,11 +98,11 @@ test('总线频道：主窗口都能发，媒体页面和面板页面只能发�
   // 不是字符串
   assert.deepEqual([owns(2, undefined), owns(2, ['a.asr/pcm']), owns(2, { toString: () => 'a.asr/pcm' })], [false, false, false]);
   assert.deepEqual([owns(3, 'a.shell/x'), owns(3, 'a.keys/x'), owns(3, 'a.asr/mic'), owns(3, 'core/x')], [true, true, false, false]);
-  s.loadMedia(['a.tts']);
+  s.add(2, 'media', ['a.tts']);
   assert.deepEqual([owns(2, 'a.asr/pcm'), owns(2, 'a.tts/play')], [false, true]);
 });
 
-test('远程服务：媒体页面和面板页面仅能使用登记时给定的名称，媒体页面的加载列表变化时随之更新；主窗口均不可使用', () => {
+test('远程服务：媒体页面和面板页面仅能使用登记时给定的名称；主窗口均不可使用', () => {
   const s = new Senders();
   s.add(1, 'window', [], ['keyboard']);
   s.add(2, 'media', ['a.asr'], ['keyboard', 'usage']);
@@ -124,12 +119,6 @@ test('远程服务：媒体页面和面板页面仅能使用登记时给定的�
   assert.deepEqual([uses(3, 'keyboard'), uses(3, 'usage'), uses(4, 'keyboard')], [true, false, false]);
   // 不是字符串、组件 id 不当服务名
   assert.deepEqual([uses(3, ['keyboard']), uses(3, undefined), uses(3, { toString: () => 'keyboard' }), uses(3, 'a.shell'), uses(3, '')], [false, false, false, false, false]);
-  // 加载列表变了：媒体页面都换成新的名字；没给名字时一个都用不了
-  s.loadMedia(['a.asr'], ['usage']);
-  assert.deepEqual([remotes(s.get(2)), remotes(s.get(4)), remotes(s.get(3))], [['usage'], ['usage'], ['keyboard']]);
-  assert.deepEqual([uses(2, 'keyboard'), uses(2, 'usage'), uses(4, 'usage')], [false, true, true]);
-  s.loadMedia(['a.asr']);
-  assert.deepEqual([ids(s.get(2)), remotes(s.get(2)), uses(2, 'usage')], [['a.asr'], [], false]);
 });
 
 // 缺失、空值、错误字段、未知媒体类型和稀疏列表都不能取得权限
@@ -315,14 +304,14 @@ test('面板页面：登记时附带面板 id、本页加载的组件 id 和可�
   assert.deepEqual([usesRemote(kb, 'keyboard'), usesRemote(kb, 'panels'), usesRemote(kb, 'usage'), usesRemote(clock, 'keyboard'), usesRemote(clock, 'panels')], [true, true, false, false, false]);
 });
 
-test('面板页面：计划变化时重新登记该页，其他面板和媒体页面加载列表的更新不影响它；窗口销毁时注销', () => {
+test('面板页面：计划变化时重新登记该页，其他页面重新登记不影响它；窗口销毁时注销', () => {
   const s = new Senders();
   s.add(2, 'media', ['a.asr'], ['keyboard']);
   s.addPanel(10, 'a.kb', ['a.kb'], ['keyboard']);
   s.addPanel(11, 'a.clock', ['a.clock'], []);
   s.addPanel(10, 'a.kb', ['a.kb', 'a.side'], []);
   assert.deepEqual([ids(s.get(10)), remotes(s.get(10)), ids(s.get(11))], [['a.kb', 'a.side'], [], ['a.clock']]);
-  s.loadMedia([], []);
+  s.add(2, 'media', []);
   assert.deepEqual([ids(s.get(10)), ids(s.get(11)), panelOf(s.get(10))], [['a.kb', 'a.side'], ['a.clock'], 'a.kb']);
   assert.deepEqual(ids(s.get(2)), []);
   s.remove(10);
@@ -370,9 +359,8 @@ test('画布页面：登记时附带打开它的组件 id 和可访问的远程�
   assert.deepEqual([hearsChannel(sheet, 'a.snap/sheet'), hearsChannel(sheet, 'core/component-removed'), hearsChannel(sheet, 'a.asr/pcm')], [true, true, false]);
   // 远程服务：只有登记时给的
   assert.deepEqual([usesRemote(sheet, 'translator'), usesRemote(sheet, 'notes'), usesRemote(sheet, 'panels'), usesRemote(sheet, 'keyboard'), usesRemote(sheet, 'a.snap')], [true, true, false, false, false]);
-  // 计划变了重新登记；媒体页面加载列表的更新不动它
+  // 计划变化时重新登记
   s.addCanvas(20, 'a.snap', ['notes']);
-  s.loadMedia(['a.tts'], ['translator']);
   assert.deepEqual([ids(s.get(20)), remotes(s.get(20)), s.get(20)?.kind], [['a.snap'], ['notes'], 'canvas']);
   s.remove(20);
   assert.deepEqual([s.get(20), s.get(10)?.kind], [undefined, 'panel']);

@@ -339,8 +339,9 @@ test('页面：该页面的组件无法访问清单中未声明的远程服务�
   r.relay.message({ t: 'rvResult', req: sent?.req ?? -1, value: 'ok' }, host);
   assert.equal(await asked, 'ok');
   // 媒体页面的加载列表变更后，新组件无权访问 clock：订阅过也不给它发；面板页面关了：不给它发
-  r.senders.loadMedia(['a.tts'], ['keyboard']);
+  r.senders.add(MEDIA, 'media', ['a.tts'], ['keyboard']);
   r.senders.remove(SHELL);
+  r.relay.forgetPage(SHELL);
   const before = r.pageStates.length;
   r.relay.message({ t: 'rvState', component: 'a.clock', name: 'clock', state: '13:00' }, host);
   r.relay.message({ t: 'rvState', component: 'a.ime', name: 'keyboard', state: { text: 'k2' } }, host);
@@ -1077,67 +1078,32 @@ test('生效的提供方是谁：和状态一起发给订阅的进程和页面�
   assert.deepEqual([late.seen('keyboard'), r.pageStates.at(-1), r.pageWho.at(-1)], [[[{}, 'a.ime']], [MEDIA, 'keyboard', {}], 'a.ime']);
 });
 
-test('页面：无权访问某服务名期间不向其发送，订阅保留；恢复可访问后补发遗漏的当前状态，此后的发布继续收到；页面关闭时才清除订阅', () => {
+test('页面：重新加载时清除它的订阅，别的页面的订阅保留；加载后重新订阅时收到当前状态', () => {
   const r = rig();
-  const host = fakeHost('a.clock');
+  const host = fakeHost('a.ime', 'a.clock');
   serve(r, host, 'a.clock', 'clock', 1);
+  serve(r, host, 'a.ime', 'keyboard', 'k1');
+  const publish = (component: string, name: string, state: unknown): void => r.relay.message({ t: 'rvState', component, name, state }, host);
   r.fire(IPC.relayUse, MEDIA, 'clock', true);
-  assert.deepEqual(r.pageStates, [[MEDIA, 'clock', 1]]);
-  const publish = (state: unknown): void => r.relay.message({ t: 'rvState', component: 'a.clock', name: 'clock', state }, host);
-  // 媒体页面的计划里没有 clock 了(页面没重载)：发布的状态不给它
-  r.senders.loadMedia([], []);
-  r.relay.sync();
-  publish(2);
-  assert.deepEqual(r.pageStates, [[MEDIA, 'clock', 1]]);
-  // 计划恢复原状：该页面未重新订阅，补发遗漏的当前状态，此后的发布仍可收到，均附带生效的提供方
-  const back = (): void => {
-    r.senders.loadMedia(['a.asr'], ['keyboard', 'clock']);
-    r.relay.sync();
-  };
-  const away = (): void => {
-    r.senders.loadMedia([], []);
-    r.relay.sync();
-  };
-  back();
-  assert.deepEqual(r.pageStates, [[MEDIA, 'clock', 1], [MEDIA, 'clock', 2]]);
-  publish(3);
-  assert.deepEqual(r.pageStates.slice(2), [[MEDIA, 'clock', 3]]);
-  assert.deepEqual(r.pageWho, ['a.clock', 'a.clock', 'a.clock']);
-  // 不可访问期间无遗漏：恢复可访问后不补发
-  away();
-  back();
-  assert.equal(r.pageStates.length, 3);
-  // 只发布状态、没有 sync 的来回：够得着之后发布的那一份照样收到，之后的 sync 不重复补
-  r.senders.loadMedia(['a.asr'], ['keyboard']);
-  publish(4);
-  r.senders.loadMedia(['a.asr'], ['keyboard', 'clock']);
-  publish(5);
-  r.relay.sync();
-  assert.deepEqual(r.pageStates.slice(3), [[MEDIA, 'clock', 5]]);
-  // 够不着期间提供方的进程退出了：够得着之后补一份，状态和提供方都是 null
-  away();
-  r.relay.hostGone(host);
-  back();
-  assert.deepEqual([r.pageStates.slice(4), r.pageWho.slice(4)], [[[MEDIA, 'clock', null]], [null]]);
-  serve(r, host, 'a.clock', 'clock', 6);
-  assert.deepEqual(r.pageStates.at(-1), [MEDIA, 'clock', 6]);
-  // 不可访问期间遗漏了状态，恢复可访问后页面退订再订阅：订阅时发送的即为当前状态，此后不再补发
-  away();
-  publish(7);
-  r.senders.loadMedia(['a.asr'], ['keyboard', 'clock']);
-  r.fire(IPC.relayUse, MEDIA, 'clock', false);
-  r.fire(IPC.relayUse, MEDIA, 'clock', true);
-  const told = r.pageStates.length;
-  assert.deepEqual(r.pageStates.at(-1), [MEDIA, 'clock', 7]);
-  r.relay.sync();
-  assert.equal(r.pageStates.length, told);
-  // 页面关了：订阅清掉，同一个 id 的页面登记回来没订阅过，收不到
-  r.senders.remove(MEDIA);
-  r.relay.pagesChanged();
+  r.fire(IPC.relayUse, MEDIA, 'keyboard', true);
+  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
+  r.pageStates.length = 0;
+  // 以不含 clock 的计划重新登记，重载尚未开始：clock 不发给它
+  r.senders.add(MEDIA, 'media', ['a.asr'], ['keyboard']);
+  publish('a.clock', 'clock', 2);
+  assert.deepEqual(r.pageStates, []);
+  // 重载期间：两个名字都不发给它
   r.senders.add(MEDIA, 'media', ['a.asr'], ['keyboard', 'clock']);
-  publish(8);
+  r.relay.forgetPage(MEDIA);
+  publish('a.clock', 'clock', 3);
+  publish('a.ime', 'keyboard', 'k2');
   r.relay.sync();
-  assert.equal(r.pageStates.length, told);
+  assert.deepEqual(r.pageStates, [[SHELL, 'keyboard', 'k2']]);
+  // 加载后的页面只订阅 clock：收到当前状态和之后的发布，未订阅的 keyboard 不发
+  r.fire(IPC.relayUse, MEDIA, 'clock', true);
+  publish('a.clock', 'clock', 4);
+  publish('a.ime', 'keyboard', 'k3');
+  assert.deepEqual(r.pageStates.slice(1), [[MEDIA, 'clock', 3], [MEDIA, 'clock', 4], [SHELL, 'keyboard', 'k3']]);
 });
 
 test('超时的调用最多保留 256 条记录：更早的调用此后即使提供方返回也不记录警告', () => {

@@ -35,10 +35,10 @@ test('创建：读取设置并选定显卡，不创建窗口和进程；启动�
   assert.deepEqual([r.trail, r.core.knows(WINDOW)], [[], false]);
 });
 
-test('启动：会话的限制、fox:// 和各通道在打开主窗口之前就绪，组件解密之后才启动组件进程和媒体页面；窗口登记成对应的页面', async t => {
+test('启动：会话的限制、fox:// 和各通道在打开主窗口和媒体页面之前就绪，组件解密之后才启动组件进程；窗口登记成对应的页面', async t => {
   const r = coreRig(t);
   await r.start();
-  assert.deepEqual(r.trail, ['window.followTheme', 'limitPermissions', 'serveFiles', 'window.open(ipc)', 'forkHost', `media.sync(${VOICE})`]);
+  assert.deepEqual(r.trail, ['window.followTheme', 'limitPermissions', 'serveFiles', 'window.open(ipc)', `media.sync(${VOICE})`, 'forkHost']);
   assert.deepEqual(r.info(WINDOW), { kind: 'window' });
   assert.deepEqual(r.info(MEDIA), { kind: 'media', ids: new Set([VOICE]), remotes: new Set(['svc']) });
   assert.deepEqual([r.core.knows(WINDOW), r.core.knows(MEDIA), r.core.knows(PANEL)], [true, true, false]);

@@ -1,5 +1,5 @@
 // 核心各部分之间的协调：界面语言和外观发给各页面，总线消息发给各页面，媒体页面和面板的计划，四种页面的登记和收尾，
-// 组件变化后各部分的更新，组件进程和媒体页面的加载，状态栏数据的汇总。不导入 electron，窗口按用到的成员声明。
+// 组件变化后各部分的更新，组件进程的加载，状态栏数据的汇总。不导入 electron，窗口按用到的成员声明。
 
 import type { AppBridge } from './app.ts';
 import type { ComponentHosts } from './components/hosts.ts';
@@ -20,9 +20,9 @@ import { matchLocale } from '../shared/util.ts';
 export interface CoordinatorDeps {
   config: Pick<Config, 'value'>;
   components: Pick<ComponentManager, 'active' | 'mainComponents'>;
-  senders: Pick<Senders, 'add' | 'addPanel' | 'addCanvas' | 'remove' | 'loadMedia'>;
+  senders: Pick<Senders, 'add' | 'addPanel' | 'addCanvas' | 'remove'>;
   pageBus: Pick<PageBus, 'deliver' | 'drop'>;
-  relay: Pick<ServiceRelay, 'sync' | 'pagesChanged'>;
+  relay: Pick<ServiceRelay, 'sync' | 'forgetPage'>;
   panels: Pick<PanelPages, 'sync' | 'sendAll'>;
   hosts: Pick<ComponentHosts, 'load'>;
   xr: Pick<XrThread, 'fragments' | 'halted'>;
@@ -31,7 +31,7 @@ export interface CoordinatorDeps {
   // 主窗口；窗口不在时 webContents 为 null、send 不发送
   window: { readonly webContents: { readonly id: number } | null; send(channel: string, ...args: unknown[]): void };
   // 媒体页面；没有组件需要它时 webContents 为 null
-  media: { readonly webContents: { send(channel: string, ...args: unknown[]): void } | null; sync(plan: MediaPlan): void };
+  media: { readonly webContents: { readonly id: number; send(channel: string, ...args: unknown[]): void } | null; sync(plan: MediaPlan): void };
   usage(): Pick<SysStats, 'cpu' | 'mem'>;
   systemLocale(): string;   // 系统的界面语言
   stopped(): boolean;       // 已进入退出流程
@@ -101,16 +101,17 @@ export class Coordinator {
     }
   }
 
-  // 页面开始重新加载：清除其登记的总线频道
+  // 页面开始重新加载：清除其登记的总线频道和远程服务的订阅，页面加载后重新登记
   restarted(page: number): void {
     this.deps.pageBus.drop(page);
+    this.deps.relay.forgetPage(page);
   }
 
-  // 页面的窗口已销毁：注销，清除其登记的总线频道，其远程服务订阅不再计入
+  // 页面的窗口已销毁：注销，清除其登记的总线频道和远程服务的订阅
   dropped(page: number): void {
     this.deps.senders.remove(page);
     this.deps.pageBus.drop(page);
-    this.deps.relay.pagesChanged();
+    this.deps.relay.forgetPage(page);
   }
 
   // 主窗口或媒体页面的窗口建好(加载地址之前)：登记，加上页面限制，此后的重新加载和销毁由窗口的事件触发。
@@ -120,11 +121,10 @@ export class Coordinator {
     attach(wc, this);
   }
 
-  // 组件变了：媒体页面能用的组件 id 和远程服务随新计划更新，面板页面(重载计划有变化的页面)、
-  // 远程服务的提供方、VR 运行时的动作声明、应用信息、组件进程、媒体页面按新组件更新
+  // 组件变了：媒体页面、面板页面(均仅重载计划有变化的页面)、远程服务的提供方、VR 运行时的动作声明、
+  // 应用信息、组件进程按新组件更新
   componentsChanged(): void {
-    const plan = this.mediaPlan();
-    this.deps.senders.loadMedia(plan.components.map(c => c.id), plan.remotes);
+    this.loadMedia();
     this.deps.panels.sync(this.panelSpecs());
     this.deps.relay.sync();
     this.deps.xr.fragments(plans.xrFragments(this.deps.components.active));
@@ -132,13 +132,21 @@ export class Coordinator {
     void this.loadHost();
   }
 
-  // 组件进程和媒体页面按当前的组件加载。解密 secret 需要等待：等待期间再次调用时，仅最后一次生效
+  // 媒体页面按当前的组件加载：已打开的页面以新计划登记，计划有变化时随即重载；进入退出流程后不打开窗口
+  loadMedia(): void {
+    if (this.deps.stopped()) return;
+    const { media } = this.deps;
+    const plan = this.mediaPlan();
+    if (media.webContents) this.adopt(media.webContents.id, plan);
+    media.sync(plan);
+  }
+
+  // 组件进程按当前的组件加载。解密 secret 需要等待：等待期间再次调用时，仅最后一次生效
   async loadHost(): Promise<void> {
     const turn = ++this.hostLoadTurn;
     const list = await this.deps.components.mainComponents();
     if (turn !== this.hostLoadTurn || this.deps.stopped()) return;
     this.deps.hosts.load(list);
-    this.deps.media.sync(this.mediaPlan());
   }
 
   // 状态栏：CPU、内存；组件上报的项按组件顺序；VR 运行时停下了没有

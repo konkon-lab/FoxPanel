@@ -92,7 +92,6 @@ export class ServiceRelay {
   private readonly pageUsers = new Map<string, Set<number>>();        // 服务名 → 订阅了状态的页面(webContents 的 id)
   private readonly everyUsers = new Map<string, Set<RelayHost>>();    // 服务名 → 订阅了全部提供方的组件进程
   private readonly listed = new Map<string, string>();                // 服务名 → 最近一份全部提供方的名单(组件 id，JSON)
-  private readonly missed = new Map<string, Set<number>>();           // 服务名 → 无权访问该服务期间未收到状态的页面
   private readonly pending = new Map<number, Pending>();              // 请求号 → 等结果的调用
   private readonly late = new Map<number, Late>();                    // 请求号 → 超时了的调用，按超时的先后
   private readonly fresh: (key: string) => boolean;                   // 一句警告这一次是否写(限频)
@@ -113,16 +112,14 @@ export class ServiceRelay {
     return this.serving.get(name)?.component ?? null;
   }
 
-  // 组件变了(开关、顺序、装卸)：每个名字重新认生效的提供方，重新核对页面的订阅
+  // 组件变了(开关、顺序、装卸)：每个名字重新认生效的提供方
   sync(): void {
     for (const name of [...this.registered.keys()]) this.settle(name);
-    this.prune();
   }
 
-  // 页面的登记变了(页面关了、它够得着的远程服务换了)：重新核对页面的订阅。已关闭页面的订阅清除；
-  // 无权访问期间未收到状态的页面恢复访问后，重新发送当前状态
-  pagesChanged(): void {
-    this.prune();
+  // 页面(webContents 的 id)开始重新加载或已关闭：清除它的订阅
+  forgetPage(page: number): void {
+    for (const pages of this.pageUsers.values()) pages.delete(page);
   }
 
   // 认 name 生效的提供方：登记了的里面，组件为 deps.serving 指定者；其未登记时该服务无提供方。
@@ -175,24 +172,6 @@ export class ServiceRelay {
     }
   }
 
-  // 核对页面的订阅：已关闭页面的清除；仍已登记但当前无权访问该服务的保留。
-  // 无权访问期间未收到状态的页面恢复访问后，重新发送当前状态
-  private prune(): void {
-    for (const [name, pages] of this.pageUsers) {
-      const missed = this.missed.get(name);
-      for (const id of [...pages]) {
-        const info = this.deps.senders.get(id);
-        if (!info) {
-          pages.delete(id);
-          missed?.delete(id);
-        } else if (missed?.has(id) && usesRemote(info, name)) {
-          missed.delete(id);
-          this.deps.toPage(id, name, this.state(name), this.provider(name));
-        }
-      }
-    }
-  }
-
   // name 的全部提供方和各自的状态(没发布过、发布的是 undefined 的为 null)
   private provided(name: string): RelayProvider[] {
     return this.every(name).map(p => ({ component: p.component, state: p.state ?? null }));
@@ -206,23 +185,16 @@ export class ServiceRelay {
     for (const host of this.everyUsers.get(name) ?? []) host.post({ t: 'rvList', name, list });
   }
 
-  // name 的状态和生效的提供方发给订阅了的组件进程和页面。页面关了的订阅清掉；
-  // 仍已登记但当前无权访问的页面不发送，保留订阅并记录其遗漏(恢复访问时重新发送当前状态)
+  // name 的状态和生效的提供方发给订阅了的组件进程和页面。
+  // 页面以不含这个名字的计划重新登记之后、重载开始之前仍有订阅，不发给它
   private broadcast(name: string): void {
     const state = this.state(name);
     const provider = this.provider(name);
     for (const host of this.hostUsers.get(name) ?? []) host.post({ t: 'rvState', name, state, provider });
-    const pages = this.pageUsers.get(name);
-    const missed = this.missed.get(name) ?? new Set<number>();
-    for (const id of [...pages ?? []]) {
+    for (const id of this.pageUsers.get(name) ?? []) {
       const info = this.deps.senders.get(id);
-      if (!info) pages?.delete(id);
       if (info && usesRemote(info, name)) this.deps.toPage(id, name, state, provider);
-      if (info && !usesRemote(info, name)) missed.add(id);
-      else missed.delete(id);
     }
-    if (missed.size) this.missed.set(name, missed);
-    else this.missed.delete(name);
   }
 
   // 写一行警告；同样的内容 WARN_MS 内只写一次
@@ -428,7 +400,6 @@ export class ServiceRelay {
     } else {
       this.pageUsers.get(name)?.delete(id);
     }
-    this.missed.get(name)?.delete(id);
   }
 
   // 页面一侧的通道经 ipc 注册(谁能调见 POLICY)；服务名不在这一页够得着的远程服务里的调用，到这里之前已经被拒。
