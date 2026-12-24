@@ -19,6 +19,7 @@ export interface ImePort {
   request(req: StateRequest): Promise<ImeResult>;
   importDict(dict: string, file: string): Promise<number>;   // 返回导入的条数，失败为 -1
   dropEmoji(): Promise<DroppedWords>;   // 从全部用户词库里删除含 emoji 的词
+  onDown(fn: () => void): void;   // 线程意外终止(出错或自行退出)时通知一次，此后的请求均失败；主动停止时不通知
   stop(): Promise<void>;   // 令线程结束 rime 并退出(等待正在执行的请求完成)；线程退出后返回
 }
 
@@ -29,6 +30,7 @@ export class ImeClient implements ImePort {
   private nextId = 0;
   private tail: Promise<unknown> = Promise.resolve();
   private dead: Error | null = null;   // 不再接受请求的原因(已停止、线程出错或退出)；有值时请求直接失败
+  private notifyDown = (): void => undefined;
 
   constructor(link: Link, log: MainContext['log'], closeMs = CLOSE_MS) {
     this.link = link;
@@ -41,12 +43,18 @@ export class ImeClient implements ImePort {
     });
     this.life = workerStop(link, {
       close: { kind: 'close' }, ms: closeMs, name: 'ime', log,
-      // 出错即未捕获的异常(加载 koffi 失败、原生调用出错)，线程随之终止；停止期间的出错由 workerStop 记日志
+      // 出错即未捕获的异常(加载 koffi 失败、原生调用出错)，线程随之终止，出错之后还会再报一次退出；停止期间的出错由 workerStop 记日志
       down: error => {
-        if (error !== null && !this.life.stopped) log(`ime worker error: ${error}`, 'error');
+        const unexpected = this.dead === null;
+        if (unexpected) log(error === null ? 'ime worker exited unexpectedly' : `ime worker error: ${error}`, 'error');
         this.fail(new Error(error === null ? EXITED : `输入法线程出错：${error}`));
+        if (unexpected) this.notifyDown();
       },
     });
+  }
+
+  onDown(fn: () => void): void {
+    this.notifyDown = fn;
   }
 
   // 线程已终止：等待中的请求全部失败

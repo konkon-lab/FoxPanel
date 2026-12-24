@@ -23,6 +23,7 @@ class FakeIme implements ImePort {
   dropped: DroppedWords = { count: 0, failed: [] };   // 从用户词库删除词的结果
   readonly kinds: string[] = [];
   stopped = false;
+  private notifyDown = (): void => assert.fail('没有订阅 onDown');
   private readonly held = new Map<string, Promise<void>>();
 
   // 暂缓响应某类请求，调用返回的函数后才继续
@@ -90,6 +91,16 @@ class FakeIme implements ImePort {
   dropEmoji(): Promise<DroppedWords> {
     this.kinds.push('dropEmoji');
     return this.failing.has('dropEmoji') ? Promise.reject(new Error('dropEmoji failed')) : Promise.resolve(this.dropped);
+  }
+
+  onDown(fn: () => void): void {
+    this.notifyDown = fn;
+  }
+
+  // 线程意外终止：之后的请求均失败
+  crash(): void {
+    for (const kind of ['init', 'schema', 'deploy', 'clear', 'key', 'char', 'select', 'raw'] as const) this.failing.add(kind);
+    this.notifyDown();
   }
 
   stop(): Promise<void> {
@@ -659,6 +670,37 @@ test('初始化失败：rime 的语言为 failed，用到 rime 的键不生效�
   await r.kb.redeploy();
   assert.deepEqual([r.last.lang, r.last.status, r.last.composition], ['zh', 'failed', '']);
   assert.deepEqual(r.ime.kinds, ['init']);
+  await r.kb.stop();
+});
+
+test('工作线程意外终止：rime 的语言变为 failed，未完成的输入串和候选被清除；韩文仍可输入；重新部署不恢复为 ready', async () => {
+  const r = await ready('zh');
+  await r.type('ni');
+  assert.equal(r.last.composition, 'ni');
+  r.ime.crash();
+  await r.settle();
+  assert.deepEqual([r.last.status, r.last.composition, r.last.candidates.length, r.last.text], ['failed', '', 0, '']);
+  const { length } = r.logs;
+  await r.type('ni');
+  assert.deepEqual([r.last.composition, r.logs.length], ['', length]);
+  await r.kb.redeploy();
+  assert.equal(r.last.status, 'failed');
+  await r.kb.act({ kind: 'lang', lang: 'ko' });
+  await r.type('dk');
+  assert.deepEqual([r.last.status, r.last.composition], ['ready', '아']);
+  await r.kb.stop();
+});
+
+test('工作线程在重新部署期间意外终止：部署结束后为 failed', async () => {
+  const r = await ready('zh');
+  const release = r.ime.hold('deploy');
+  const done = r.kb.redeploy();
+  await until(() => r.ime.kinds.at(-1) === 'deploy');
+  assert.equal(r.last.status, 'deploying');
+  r.ime.crash();
+  release();
+  await done;
+  assert.equal(r.last.status, 'failed');
   await r.kb.stop();
 });
 

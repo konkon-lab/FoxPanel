@@ -327,7 +327,7 @@ test('输入法组件：rime 无法启动时，用 rime 的语言先为部署中
   const h = new Host(t);
   h.appInfo = h.make([langs(h).zh]);
   await h.start();
-  assert.deepEqual(h.states.map(s => [s.lang, s.status]), [['test.zh', 'deploying'], ['test.zh', 'failed']]);
+  assert.deepEqual([h.states[0], h.last].map(s => [s?.lang, s?.status]), [['test.zh', 'deploying'], ['test.zh', 'failed']]);
 });
 
 test('内置方案不带翻页键：四叶草没有按键绑定，日语仅有两条回车，小鹤双拼的方案文件不写按键绑定', async t => {

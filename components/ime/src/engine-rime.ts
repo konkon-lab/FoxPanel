@@ -139,8 +139,9 @@ export class RimeEngine implements InputEngine {
     }
   }
 
+  // rime 无法使用、清除失败时仍清除显示的输入串和候选
   async discard(): Promise<void> {
-    if (this.host.composing) await this.ask({ kind: 'clear' });
+    if (this.host.composing && !await this.ask({ kind: 'clear' })) this.host.show('', 0, []);
   }
 
   release(): void {

@@ -1,6 +1,6 @@
 // VR 键盘的输入：键盘面板发来的键位交给当前语言和模式的输入引擎(engine.ts：直接打字母、rime、内置韩文、外接输入引擎)，
 // 引擎给出的输入串和候选放进键盘状态，上屏文字插入输入框。发送、自动送出、PIN 在 outbox.ts。
-// 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、部署前后的切换)
+// 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、部署前后的切换、工作线程终止后的处理)
 // 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)。
 
 import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, KeyboardStatus, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
@@ -72,6 +72,7 @@ export class KeyboardService {
     this.hangul = new HangulEngine(deps.hanjaFile, host);
     this.external = new ExternalEngine(deps.engine, host);
     this.active = this.rime;
+    deps.ime.onDown(() => this.rimeDown());
   }
 
   // 语言列表就绪后调用一次：初始化 rime 并部署词库(首次较慢)，并按设置确定当前语言。
@@ -114,6 +115,16 @@ export class KeyboardService {
         this.rime.mark('ready');
         return this.useCurrent();
       });
+    });
+  }
+
+  // 工作线程意外终止：rime 此后无法使用。当前语言由 rime 处理时丢弃未完成的输入并发布新状态
+  private rimeDown(): void {
+    this.rime.mark('failed');
+    this.background(async () => {
+      if (this.active !== this.rime) return;
+      await this.rime.discard();
+      this.emit();
     });
   }
 

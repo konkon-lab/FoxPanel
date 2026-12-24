@@ -131,6 +131,28 @@ test('调用端：线程已出错或退出时停止，不发送关闭请求', as
   assert.deepEqual([r.sent, r.closed(), r.logs], [[], 1, ['error ime worker error: boom']]);
 });
 
+test('调用端：线程意外终止时通知一次并记一条错误，通知时请求已不可用；主动停止后的退出不通知', async () => {
+  const crashed = rig();
+  let told = 0;
+  crashed.ime.onDown(() => { told++; });
+  crashed.down('boom');
+  crashed.down(null);
+  assert.deepEqual([told, crashed.logs], [1, ['error ime worker error: boom']]);
+  await assert.rejects(crashed.ime.request({ kind: 'deploy' }), /输入法线程出错：boom/);
+
+  const left = rig();
+  left.ime.onDown(() => { told++; });
+  left.down(null);
+  assert.deepEqual([told, left.logs], [2, ['error ime worker exited unexpectedly']]);
+
+  const stopped = rig();
+  stopped.ime.onDown(() => { told++; });
+  const stopping = stopped.ime.stop();
+  stopped.down(null);
+  await stopping;
+  assert.deepEqual([told, stopped.logs], [2, []]);
+});
+
 test('调用端：线程超过时限未退出时记警告并终止', async () => {
   const r = rig(20);
   await r.ime.stop();
