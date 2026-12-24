@@ -61,3 +61,32 @@ test('组件详情：设置在别处改了时，未编辑的项显示新值，�
   await flush();
   assert.deepEqual(patches, [{ kind: 'configs', id: 'x.demo', values: { sound: true } }]);
 });
+
+test('分组页的成员列表：同类只用一个的组件在用时开关不可点击，未在用时点了发选用；保护名单里的组件不可点击', async () => {
+  const rows = [
+    row('x.skin', { form: 'skin', single: 'skin:' }), row('x.dark', { form: 'skin', single: 'skin:', active: false }),
+    row('x.demo'), row('yanuo.window-shell'),
+  ];
+  const root = await open(rows, 'x.demo');
+  store.settings.components.groups = [{ id: 'g', name: '甲', items: rows.map(r => r.id) }];
+  nav.at = 'u:g';
+  await flush();
+  const switches = byTag(root, 'n-switch').filter(n => n.props['aria-label'] !== 'cp.groupFold');
+  assert.deepEqual(switches.map(n => [n.props['aria-label'], n.props['value'], n.props['disabled']]), [
+    ['x.skin', true, true], ['x.dark', false, false], ['x.demo', true, false], ['yanuo.window-shell', true, true],
+  ]);
+  fire(switches[1]!, 'onUpdate:value', true);
+  fire(switches[2]!, 'onUpdate:value', false);
+  assert.deepEqual(patches, [{ kind: 'use', id: 'x.dark' }, { kind: 'on', id: 'x.demo', on: false }]);
+});
+
+test('组件详情：同类只用一个的组件，在用时「停用」发该类均不使用，未在用时是「选用」；其余的组件是开和关', async () => {
+  const rows = [row('x.skin', { form: 'skin', single: 'skin:' }), row('x.dark', { form: 'skin', single: 'skin:', active: false }), row('x.demo'), row('x.off', { on: false, active: false })];
+  const root = await open(rows, 'x.skin');
+  for (const [at, title] of [['x.skin', 'cp.disable'], ['x.dark', 'cp.select'], ['x.demo', 'cp.disable'], ['x.off', 'cp.enable']] as const) {
+    nav.at = at;
+    await flush();
+    fire(button(root, title), 'onClick');
+  }
+  assert.deepEqual(patches, [{ kind: 'none', key: 'skin:' }, { kind: 'use', id: 'x.dark' }, { kind: 'on', id: 'x.demo', on: false }, { kind: 'on', id: 'x.off', on: true }]);
+});

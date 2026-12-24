@@ -6,7 +6,7 @@ import type { PackNode, TreeGroup, TreeItem } from '../components/window-compone
 
 const tree = await import('../components/window-components/src/comp-tree.ts');
 const { dropLine, filterItems, groupsOf, itemKey } = await import('../components/window-components/src/pack-tree.ts');
-const { isOn, lastError, patch, removePack, run, setOn } = await import('../components/window-components/src/ops.ts');
+const { isOn, lastError, patch, removePack, run, switchPatch } = await import('../components/window-components/src/ops.ts');
 
 const row = (id: string, form: ComponentForm, of?: string): ComponentRow => ({ id, form, ...(of === undefined ? {} : { of }), name: id.toUpperCase(), on: true, active: true }) as ComponentRow;
 // a、b、d 是服务，c 是皮肤；e、f 是挂进 side 的部件，g 是挂进 top 的部件，h 是给 side 数据的
@@ -487,12 +487,10 @@ test('落点线：同一段里往下拖画在目标后面，其余画在前面�
   assert.equal(dropLine(['a', 'u:g', 'b'], 'u:g', 'b'), 'after');
 });
 
-test('列表里的开关和卸载整个组合包', async () => {
+test('组件的开关：同类只用一个的组件，打开是选用、关闭是该类均不使用，其余的组件是开和关；卸载整个组合包', async () => {
   resetPacks();
-  setOn({ id: 'x' }, false);
-  setOn({ id: 'c', single: 'skin:' }, true);
-  setOn({ id: 'c', single: 'skin:' }, false);
-  assert.deepEqual(patches, [{ kind: 'on', id: 'x', on: false }, { kind: 'use', id: 'c' }]);
+  assert.deepEqual([true, false].map(on => switchPatch({ id: 'x' }, on)), [{ kind: 'on', id: 'x', on: true }, { kind: 'on', id: 'x', on: false }]);
+  assert.deepEqual([true, false].map(on => switchPatch({ id: 'c', single: 'skin:' }, on)), [{ kind: 'use', id: 'c' }, { kind: 'none', key: 'skin:' }]);
   assert.equal(isOn({ on: true, active: false }), true);
   assert.equal(isOn({ single: 'skin:', on: true, active: false }), false);
 

@@ -1,4 +1,4 @@
-// 组件页各处操作共用的出错提示：最近一次操作的错误(显示于右栏上方)，以及将操作结果写入该错误的包装函数。
+// 组件页各处共用的操作：最近一次操作的错误(显示于右栏上方)和将操作结果写入该错误的包装函数，组件开关的状态和改动，卸载组合包。
 
 import { ref } from 'vue';
 import { fox } from '@konkon-lab/foxpanel-window';
@@ -18,17 +18,14 @@ export async function run(op: Promise<ComponentResult>): Promise<boolean> {
 // 改组件设置
 export const patch = (p: ComponentPatch): Promise<boolean> => run(fox.compSet(p));
 
-// 列表中组件的开关：同类仅启用一个的组件只能选用，其余组件可启用或停用
-export function setOn(r: Pick<ComponentRow, 'id' | 'single'>, on: boolean): void {
-  if (r.single !== undefined) {
-    if (on) void patch({ kind: 'use', id: r.id });
-    return;
-  }
-  void patch({ kind: 'on', id: r.id, on });
-}
-
-// 列表中组件开关显示的值：同类仅启用一个的组件以是否为当前选用者为准
+// 组件的开关状态：同类仅启用一个的组件以是否为当前选用者为准
 export const isOn = (r: Pick<ComponentRow, 'single' | 'active' | 'on'>): boolean => (r.single !== undefined ? r.active : r.on);
+
+// 打开或关闭一个组件的改动：同类仅启用一个的组件，打开是选用它，关闭是该类均不使用
+export function switchPatch(r: Pick<ComponentRow, 'id' | 'single'>, on: boolean): ComponentPatch {
+  if (r.single === undefined) return { kind: 'on', id: r.id, on };
+  return on ? { kind: 'use', id: r.id } : { kind: 'none', key: r.single };
+}
 
 // 卸载整个组合包(对领头的组件发卸载)；返回是否成功
 export function removePack(p: PackInfo): Promise<boolean> {

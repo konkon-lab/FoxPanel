@@ -12,7 +12,7 @@ import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksRe
 import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
 import { saveSteps, useDrafts } from './drafts.ts';
 import type { HeadAction } from './head-action.ts';
-import { lastError, patch, removePack, run } from './ops.ts';
+import { isOn, lastError, patch, removePack, run, switchPatch } from './ops.ts';
 import { sections as addedSections } from './sections.ts';
 import { openComponent, PAGE, select, selection } from './selection.ts';
 import { inSettings } from './settings.ts';
@@ -100,14 +100,10 @@ onBeforeUnmount(beforeNavigate((next, proceed) => {
 // 启用 / 停用：单选类别未在用时为「选用」，在用时「停用」表示该类别不启用任何组件；保护名单中的组件不可停用或卸载
 const locked = computed(() => isProtected(props.row.id));
 const power = computed<HeadAction>(() => {
-  const { id, single, active, on } = props.row;
-  const stop = { title: t('cp.disable'), icon: Square, disabled: locked.value };
-  if (single !== undefined) {
-    if (active) return { ...stop, run: () => void patch({ kind: 'none', key: single }) };
-    return { title: t('cp.select'), icon: Play, run: () => void patch({ kind: 'use', id }) };
-  }
-  if (on) return { ...stop, run: () => void patch({ kind: 'on', id, on: false }) };
-  return { title: t('cp.enable'), icon: Play, run: () => void patch({ kind: 'on', id, on: true }) };
+  const on = isOn(props.row);
+  const flip = (): void => void patch(switchPatch(props.row, !on));
+  if (on) return { title: t('cp.disable'), icon: Square, disabled: locked.value, run: flip };
+  return { title: t(props.row.single === undefined ? 'cp.enable' : 'cp.select'), icon: Play, run: flip };
 });
 // 这个组件属于的组合包、包里装着的组件；主组件的详情多一节「组合包」列出子组件
 const pack = computed(() => packOf(props.row, store.comps.packs));
