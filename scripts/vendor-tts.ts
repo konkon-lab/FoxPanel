@@ -58,6 +58,9 @@ export const OPTIONS: readonly string[] = [
   '-DGGML_NATIVE=OFF', '-DGGML_OPENMP=OFF', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
 ];
 
+// 不影响产物的选项，不计入构建记录：不经 ccache 或 sccache 调用编译器，构建过程与机器上是否安装它们无关
+const NO_CACHE = '-DGGML_CCACHE=OFF';
+
 // 许可证：保存到 vendor/tts/licenses 下的文件名 → [地址, sha256]；引擎和 ggml 的取自源码
 export const LICENSES: Readonly<Record<string, readonly [string, string]>> = {
   // 模型的许可证，Apache 许可证第 2 版全文
@@ -191,7 +194,7 @@ function compile(dirs: Record<'cmake' | 'ninja' | 'vulkan' | 'engine' | 'ggml', 
     `set "VULKAN_SDK=${dirs.vulkan}"`,
     `set "PATH=${bin};${dirs.ninja};${path.join(dirs.vulkan, 'Bin')};%PATH%"`,
     `set "CL=/d1trimfile:"${cache}""`,
-    `cmake -S "${dirs.engine}" -B "${out}" -G Ninja "-DGGML_SOURCE_DIR=${dirs.ggml}" ${OPTIONS.join(' ')} || exit /b 1`,
+    `cmake -S "${dirs.engine}" -B "${out}" -G Ninja "-DGGML_SOURCE_DIR=${dirs.ggml}" ${OPTIONS.join(' ')} ${NO_CACHE} || exit /b 1`,
     `cmake --build "${out}" --target qwen || exit /b 1`,
     `dumpbin /nologo /dependents "${path.join(out, DLL)}" > "${path.join(out, 'dependents.txt')}" || exit /b 1`,
     '',
