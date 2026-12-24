@@ -8,13 +8,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { download, type Wanted } from '../components/_shared/download.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import { sha256, strays } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'vbcable');
 const cache = path.join(root, 'node_modules', '.cache', 'foxpanel-vbcable');
-// Windows 自带的 bsdtar，可解 zip
-const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 
 export const PACK = 46;                                              // 驱动包的版本(文件名中的 Pack 号)
 export const PRODUCT_URL = 'https://vb-cable.com';                   // 产品页面，含捐赠入口
@@ -138,7 +137,7 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 export function extract(zip: string, to: string, pack: Pack): void {
   fs.rmSync(to, { recursive: true, force: true });
   fs.mkdirSync(to, { recursive: true });
-  execFileSync(TAR, ['-xf', zip, '-C', to]);
+  execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', to]);
   const { extra, missing } = mismatch(listed(to), pack);
   if (extra.length || missing.length) {
     throw new Error(`${path.basename(zip)} 里的文件和名单不一致\n  名单里没有的：${extra.join('、') || '无'}\n  包里没有的：${missing.join('、') || '无'}`);

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { systemProgram } from '../src/main/paths.ts';
 import { fetchVerified, sha256 } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -15,8 +16,6 @@ const OUT = 'src/shared/xr-protocol.ts';
 const VERSION = '25.9.23';   // flatc 的版本，和 package.json 里 flatbuffers 的相同
 const URL = `https://github.com/google/flatbuffers/releases/download/v${VERSION}/Windows.flatc.binary.zip`;
 const ZIP_SHA256 = '3d6383193ecd274f5de544a6e03464a87f581befb9fc1dda9cf508fa3cce3127';
-// Windows 自带的 bsdtar，可解 zip
-const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 
 const pinned = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies['flatbuffers'];
 if (pinned !== VERSION) throw new Error(`package.json 里 flatbuffers 是 ${pinned}，flatc 是 ${VERSION}，两者要相同`);
@@ -25,7 +24,7 @@ const cache = path.join(root, 'node_modules', '.cache', `flatc-${VERSION}`);
 const zip = path.join(cache, 'flatc.zip');
 await fetchVerified(URL, zip, ZIP_SHA256);
 const flatc = path.join(cache, 'flatc.exe');
-if (!fs.existsSync(flatc)) execFileSync(TAR, ['-xf', zip, '-C', cache]);
+if (!fs.existsSync(flatc)) execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', cache]);
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-protocol-'));
 try {

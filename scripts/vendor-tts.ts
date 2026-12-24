@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { download, type Wanted } from '../components/_shared/download.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import { fetchVerified, sha256 } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -17,9 +18,6 @@ const dest = path.join(root, 'vendor', 'tts');
 const cache = path.join(root, 'node_modules', '.cache', 'foxpanel-tts');
 const DLL = 'qwen.dll';
 const STAMP = 'build.json';   // vendor/tts 中记录构建所用的来源和选项
-// Windows 自带的 bsdtar，可解 zip
-const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
-const VSWHERE = path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
 const GH = 'https://github.com';
 const RAW = 'https://raw.githubusercontent.com';
 const MB = 1_048_576;
@@ -167,16 +165,19 @@ async function tool(name: keyof typeof TOOLS, unpack: (file: string, dir: string
   return dir;
 }
 
-const unzip = (file: string, dir: string): void => { execFileSync(TAR, ['-xf', file, '-C', dir]); };
+const unzip = (file: string, dir: string): void => { execFileSync(systemProgram('tar.exe'), ['-xf', file, '-C', dir]); };
 // Vulkan SDK 的安装程序：只拷贝文件，不写注册表和环境变量
 const copySdk = (file: string, dir: string): void => {
   execFileSync(file, ['--root', dir, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1'], { windowsHide: true });
 };
 
-// 装着的 Visual Studio 里建立 64 位编译环境的脚本；没有带 C++ 工具集的时抛出异常
+// 装着的 Visual Studio 里建立 64 位编译环境的脚本；没有带 C++ 工具集的、没有环境变量 ProgramFiles(x86) 时抛出异常
 function vcvars(): string {
+  const programs = process.env['ProgramFiles(x86)'];
+  if (programs === undefined) throw new Error('没有环境变量 ProgramFiles(x86)，找不到 Visual Studio');
+  const vswhere = path.join(programs, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
   const args = ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'];
-  const vs = fs.existsSync(VSWHERE) ? execFileSync(VSWHERE, args, { encoding: 'utf8' }).trim() : '';
+  const vs = fs.existsSync(vswhere) ? execFileSync(vswhere, args, { encoding: 'utf8' }).trim() : '';
   if (!vs) throw new Error('要有带 C++ 工具集的 Visual Studio 2022 或更新的版本');
   return path.join(vs, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
 }

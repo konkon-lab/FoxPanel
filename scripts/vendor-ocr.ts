@@ -8,13 +8,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { download, type Wanted } from '../components/_shared/download.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import { fetchVerified, sha256, strays } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'ocr');
 const cache = path.join(root, 'node_modules', '.cache', 'foxpanel-ocr');
-// Windows 自带的 bsdtar，可解 zip
-const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 const GH = 'https://github.com';
 const RAW = 'https://raw.githubusercontent.com';
 
@@ -126,7 +125,7 @@ async function unpack(pkg: Package): Promise<void> {
   const out = path.join(cache, 'unpacked');
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
-  execFileSync(TAR, ['-xf', zip, '-C', out, pkg.nuspec, ...Object.values(pkg.files).map(([from]) => from)]);
+  execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', out, pkg.nuspec, ...Object.values(pkg.files).map(([from]) => from)]);
   const version = nuspecVersion(fs.readFileSync(path.join(out, pkg.nuspec), 'utf8'));
   if (version !== pkg.version) throw new Error(`${path.basename(zip)} 里的版本号是 ${version}，不是 ${pkg.version}`);
   for (const [to, [from, hash]] of Object.entries(pkg.files)) {

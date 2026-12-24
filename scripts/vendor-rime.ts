@@ -10,13 +10,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { systemProgram } from '../src/main/paths.ts';
 import { fetchVerified, requestOf, verify } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'rime');
 const headers = path.join(root, 'vendor', 'librime');
-// Windows 自带的 bsdtar，可解 7z 和 zip
-const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 
 export const LIBRIME = '1.17.0';
 const LIBRIME_BUILD = '33e7814';
@@ -97,9 +96,10 @@ async function download(url: string, file: string, want?: string): Promise<void>
   fs.writeFileSync(file, data);
 }
 
+// Windows 自带的 bsdtar 可解压 7z 和 zip
 function extract(archive: string, to: string): void {
   fs.mkdirSync(to, { recursive: true });
-  execFileSync(TAR, ['-xf', archive, '-C', to]);
+  execFileSync(systemProgram('tar.exe'), ['-xf', archive, '-C', to]);
 }
 
 // hanja.txt 开头的 # 注释为其 BSD 许可证
