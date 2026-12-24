@@ -131,8 +131,10 @@ export interface KeyboardCalls {
   // 从 after 这个位置往后续取候选，最多 limit 个(不写是 200，上限 200)；候选已经换了一批时是空的一段
   candidateSlice(after: number, limit?: number): CandidateSlice;
   act(a: KeyboardAction): void;                   // 按键等操作
-  insert(text: string): void;                     // 在光标处插入
-  dictated(text: string, final: boolean): void;   // 识别结果：final = false 只显示，true 插入；只收生效的 dictation 提供方发的
+  insert(text: string): void;                     // 输入中的内容上屏后，在光标处插入
+  // 语音输入的识别结果，只收生效的 dictation 提供方发的。final = false：没说完的一句，仅在语音输入中接受，只显示在光标处(空文字清除显示着的半句)；
+  // true：说完的一句，清除显示着的半句后按 insert 插入，停止语音输入之后到达的同样插入
+  dictated(text: string, final: boolean): void;
   dictationEnded(): void;                         // 语音输入在别处停了；只收生效的 dictation 提供方发的
 }
 
@@ -195,7 +197,7 @@ export interface OutputCalls {
 // 远程服务 dictation 的状态：没有内容，发布即表示语音输入可用
 export type DictationState = Record<string, never>;
 
-// 远程服务 dictation 能调的方法。识别结果通过远程服务 keyboard 的 dictated / insert 返回；非按钮触发的停止通过 dictationEnded 通知。
+// 远程服务 dictation 能调的方法。识别结果通过远程服务 keyboard 的 dictated 返回；非按钮触发的停止通过 dictationEnded 通知。
 // 输入法组件关了、停了时发不出 stop：实现要订阅远程服务 keyboard，它的状态变成 null 时自己停下
 export interface DictationCalls {
   start(): void;   // 语音输入按钮按下

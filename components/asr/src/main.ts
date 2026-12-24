@@ -68,7 +68,7 @@ export default {
     const look = (): void => {
       for (const step of results.read(chosenState(), { session, floor, on, autoSend })) {
         switch (step.kind) {
-          case 'dictated': kb.tell('dictated', step.text, false); break;
+          case 'dictated': kb.tell('dictated', step.text, step.final); break;
           case 'insert': kb.tell('insert', step.text); break;
           case 'send': kb.tell('act', { kind: 'send' }); break;
           case 'warn': ctx.log(`${provider}: ${step.text}`, 'warn'); break;

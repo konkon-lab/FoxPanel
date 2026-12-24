@@ -274,6 +274,13 @@ export class KeyboardService {
     this.changed(emit);
   }
 
+  // 不经过输入引擎的一段文字：输入中的内容上屏后插入
+  private async typeText(s: string): Promise<void> {
+    this.outbox.typed();
+    await this.active.commit();
+    this.insert(s);
+  }
+
   // 输入框的文字变了
   private changed(emit = true): void {
     this.outbox.textChanged();
@@ -304,10 +311,7 @@ export class KeyboardService {
       case 'key':
         if (isIdleKey(a.code)) this.idlePressed(a.code, a.repeat === true);
         return this.key(a.code, a.shift);
-      case 'text':
-        this.outbox.typed();
-        await this.active.commit();
-        return this.insert(a.text);
+      case 'text': return this.typeText(a.text);
       case 'select': return this.active.select(a.index);
       case 'caret':
         this.buf.moveTo(a.position);
@@ -357,11 +361,8 @@ export class KeyboardService {
 
   // 一个键：Tab 是四个空格，输入中的内容上屏后插入；别的交给当前语言的引擎
   private async key(code: KeyCode, shift: boolean): Promise<void> {
+    if (code === 'Tab') return this.typeText(TAB);
     this.outbox.typed();
-    if (code === 'Tab') {
-      await this.active.commit();
-      return this.insert(TAB);
-    }
     return this.active.key(code, shift, keyMeaning(code, shift));
   }
 
@@ -396,19 +397,17 @@ export class KeyboardService {
 
   // ---------- 语音输入 ----------
 
-  // 识别结果：没说完的一句只显示，说完的插入到光标处
+  // 识别结果：没说完的一句仅在语音输入中显示；说完的一句清除显示着的半句后插入，语音输入已停止时同样插入
   dictated(text: string, final: boolean): void {
     this.background(() => {
-      if (!this.dictating) return;
       if (!final) {
+        if (!this.dictating) return;
         this.dictation = text;
         return this.emit();
       }
       this.dictation = '';
-      const t = text.trim();
-      if (!t) return this.emit();
-      this.outbox.typed();
-      this.insert(t);
+      const sentence = text.trim();
+      return sentence ? this.typeText(sentence) : this.emit();
     });
   }
 

@@ -797,7 +797,9 @@ test('切换语言和模式：关着的语言不能切；同一语言换模式�
 
 test('语音输入：开启时未完成的语句仅显示，完成的语句插入；在其他位置停止时随之结束；语音输入不可用时无法开启', async () => {
   const r = await ready('zh');
-  r.kb.dictated('忽略', true);
+  r.kb.dictated('忽略', false);
+  await r.settle();
+  assert.equal(r.last.dictation, '');
   await r.kb.act({ kind: 'dictate' });
   assert.equal(r.last.dictating, true);
   assert.equal(r.dictation.on, true);
@@ -815,6 +817,27 @@ test('语音输入：开启时未完成的语句仅显示，完成的语句插�
   r.dictation.can = false;
   await r.kb.act({ kind: 'dictate' });
   assert.equal(r.last.dictating, false);
+  await r.kb.stop();
+});
+
+test('语音输入：说完的一句清除半句，未完成的输入上屏后插入；停止之后到达的同样插入，空的只清除半句', async () => {
+  const r = await ready('zh');
+  await r.kb.act({ kind: 'dictate' });
+  await r.type('ni');
+  r.kb.dictated('你好', false);
+  r.kb.dictated('你好。', true);
+  await r.settle();
+  assert.deepEqual([r.last.text, r.last.composition, r.last.dictation], ['[ni]你好。', '', '']);
+  r.kb.dictated('半句', false);
+  r.kb.dictated(' ', true);
+  await r.settle();
+  assert.deepEqual([r.last.text, r.last.dictation], ['[ni]你好。', '']);
+  await r.kb.act({ kind: 'dictate' });
+  assert.equal(r.last.dictating, false);
+  r.kb.dictated('迟到的半句', false);
+  r.kb.dictated('迟到的一句', true);
+  await r.settle();
+  assert.deepEqual([r.last.text, r.last.dictation, r.last.dictating], ['[ni]你好。迟到的一句', '', false]);
   await r.kb.stop();
 });
 

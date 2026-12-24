@@ -14,11 +14,11 @@ export interface Now {
 
 // 读完一份状态要做的事，按先后做
 export type Step =
-  | { kind: 'dictated'; text: string }   // 交给键盘显示：本句目前的内容，为空时清除正在显示的半句
-  | { kind: 'insert'; text: string }     // 插入输入框：说完的一句
-  | { kind: 'send' }                     // 发送
-  | { kind: 'failed' }                   // 识别服务已自行停止当前识别或无法开始
-  | { kind: 'warn'; text: string };      // 记一行警告
+  | { kind: 'dictated'; text: string; final: boolean }   // 当前识别的一句：未说完的由键盘显示(为空时清除正在显示的半句)，说完的由键盘清除半句后插入
+  | { kind: 'insert'; text: string }                     // 此前识别的说完的一句：插入输入框，不影响正在显示的半句
+  | { kind: 'send' }                                     // 发送
+  | { kind: 'failed' }                                   // 识别服务已自行停止当前识别或无法开始
+  | { kind: 'warn'; text: string };                      // 记一行警告
 
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
@@ -67,14 +67,14 @@ export class Results {
 }
 
 // 一条没用过的结果要做的事：编号在 floor 和当前这一次之间的才用。没说完的只在是当前这一次并且在语音输入时交给键盘显示；
-// 说完的非空一句均以 insert 插入(键盘已停止语音输入时同样接收)；属于当前识别且正在语音输入时先清除正在显示的半句，启用自动发送时随后发送
+// 说完的非空一句，当前这一次的(含已停止的)以 dictated 交给键盘，更早的以 insert 插入，新一次识别正在显示的半句保持不变；启用自动发送时随后发送
 function use(state: RecognizerState, now: Now): Step[] {
   if (state.session < now.floor || state.session > now.session) return [];
   const text = state.text.trim();
-  const live = now.on && state.session === now.session;
-  if (!state.final) return live ? [{ kind: 'dictated', text }] : [];
+  const current = state.session === now.session;
+  if (!state.final) return now.on && current ? [{ kind: 'dictated', text, final: false }] : [];
   if (!text) return [];
-  const steps: Step[] = live ? [{ kind: 'dictated', text: '' }, { kind: 'insert', text }] : [{ kind: 'insert', text }];
+  const steps: Step[] = [current ? { kind: 'dictated', text, final: true } : { kind: 'insert', text }];
   if (now.autoSend) steps.push({ kind: 'send' });
   return steps;
 }

@@ -286,7 +286,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | `kb.watch(fn)` | 状态到了回调；输入法组件关了、它的进程停了时参数是 `null` |
 | `kb.tell('act', action)` | 发操作(见「操作」) |
 | `kb.tell('insert', text)` | 在光标处插入；输入中的拼写上屏后再插入 |
-| `kb.tell('dictated', text, final)` | 识别结果：`final = false` 只显示在光标处(空结果清除显示中的半句)，`true` 插入。仅接受生效的 `dictation` 提供方发的，别的组件和页面发的被丢弃；仅在语音输入中(状态的 `dictating` 为真)时接受 |
+| `kb.tell('dictated', text, final)` | 识别结果。`final = false` 是没说完的一句：只显示在光标处(空文字清除显示中的半句)，仅在语音输入中(状态的 `dictating` 为真)时接受。`true` 是说完的一句：清除显示中的半句，再和 `insert` 一样把输入中的拼写上屏、将去掉首尾空白的文字插入光标处，停止语音输入之后到达的同样插入；空文字只清除半句。仅接受生效的 `dictation` 提供方发的，别的组件和页面发的被丢弃 |
 | `kb.tell('dictationEnded')` | 语音输入已由其他方停止。同样仅接受生效的 `dictation` 提供方发的 |
 | `kb.call('candidateSlice', after, limit?)` | 续取候选(等结果)：状态的 `candidatesNext` 不是 `null` 时把它当 `after` 传，回 `{ items, next }`；`limit` 不写是 200，上限 200，参数不对时调用失败 |
 
@@ -374,7 +374,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 | 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
 |---|---|---|---|
 | `output` 发送目标 | 登记均生效，所有已登记者均接收(输入法组件的清单写 `every`)；快捷设置里的「发送到」开关的是这些组件 | `OutputState`：`live` 也收自动送出和 PIN 的实时内容，`typing` 能显示「正在输入」，`clear` 能清除显示的内容。输入法组件仅采纳值为 `true` 的项；没发布、发布的不是对象的不视为可用，什么都不发给它 | `send({ text, spoken, notify })`：`text` 原文，`spoken` 译文(没翻译时等于原文)，`notify` 提示音；`typing(on)`、`clear()` 只在状态里对应的项为真时被调。都是不等结果的调用 |
-| `dictation` 语音输入 | 选用的那个生效，其余处于待命状态；它开着但没登记上时没有语音输入 | 空对象 | `start()` 语音输入按钮按下，`stop()` 再按一次(没在语音输入时也可能被调)。识别结果用 `ctx.relay.use('keyboard').tell('dictated', text, final)` 返回，不是按钮停下的用 `tell('dictationEnded')` 告诉；这两个调用输入法组件仅接受生效的提供方发的，`dictated` 还仅在语音输入中时接受。说完的一句也可以用 `tell('insert', text)` 交：停下之后才出的、键盘刚停下时出的那一句通过 `dictated` 提交会被丢弃，`insert` 仍会接受(预装的语音输入组件说完的一句都用 `insert` 交：语音输入中出的那一句前面先发 `dictated('', false)` 清除显示中的半句，停下之后才出的只 `insert`)。登记变成待命时、远程服务 `keyboard` 的状态变成 `null`(输入法组件关了、停了)时自行停止 |
+| `dictation` 语音输入 | 选用的那个生效，其余处于待命状态；它开着但没登记上时没有语音输入 | 空对象 | `start()` 语音输入按钮按下，`stop()` 再按一次(没在语音输入时也可能被调)。识别结果用 `ctx.relay.use('keyboard').tell('dictated', text, final)` 返回，不是按钮停下的用 `tell('dictationEnded')` 告诉；这两个调用输入法组件仅接受生效的提供方发的。没说完的一句(`final` 为假)仅在语音输入中接受；说完的一句(`final` 为真)停下之后才出的同样插入。已经开始新一次语音输入、上一次的一句才说完时，用 `tell('insert', text)` 交：`dictated(text, true)` 会清除新一次正在显示的半句。登记变成待命时、远程服务 `keyboard` 的状态变成 `null`(输入法组件关了、停了)时自行停止 |
 | `translation` 翻译 | 选用的那个生效，其余处于待命状态 | 空对象 | `translate(text)` 返回译文(可以是 Promise)。发送、自动送出、PIN 前输入法组件先调它；出错、超过 15 秒、返回的不是字符串时这一句用原文，输入法组件的日志里记 `translate failed: …`。发送目标拿到的 `spoken` 就是译文 |
 
 - **仅接受主进程组件的调用。**这三个接口的方法仅应由输入法组件来调。键盘面板的页面也可访问这三个名字(输入法组件的清单 `requires` 里写着)，页面发来的调用送得到提供方，所以实现需自行检查调用者：`caller.where` 不是 `'process'` 的，`send`、`typing`、`clear`、`start`、`stop` 忽略，`translate` 抛出异常(按失败回)。

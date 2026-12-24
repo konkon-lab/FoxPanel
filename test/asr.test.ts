@@ -40,10 +40,10 @@ test('语音输入的清单：选用识别服务为一个 provider 设置项，�
 
 // 处于语音输入、当前为第 7 次、仅采用第 5 次及以后的结果
 const LIVE: Now = { session: 7, floor: 5, on: true, autoSend: false };
-const dictated = (text: string): Step => ({ kind: 'dictated', text });
+const dictated = (text: string): Step => ({ kind: 'dictated', text, final: false });
 const insert = (text: string): Step => ({ kind: 'insert', text });
-// 当前识别且处于语音输入时的整句：清除当前显示的半句后插入
-const spoken = (text: string): Step[] => [dictated(''), insert(text)];
+// 当前识别的整句：仅此一步
+const spoken = (text: string): Step[] => [{ kind: 'dictated', text, final: true }];
 
 // 已读取一份无结果状态(首次状态)的 Results
 function seen(): Results {
@@ -68,17 +68,17 @@ test('识别服务的状态收窄：六个字段均合规才有效；三个数�
   for (const raw of bad) assert.equal(readState(raw), null, JSON.stringify(raw));
 });
 
-test('状态中的结果：当前识别且处于语音输入时，半句交给键盘显示，整句先清除半句再插入，文字去除首尾空白；空半句照常发送，空整句视为无结果', () => {
+test('状态中的结果：当前识别且处于语音输入时，半句和整句均交给键盘，整句标为说完，文字去除首尾空白；空半句照常发送，空整句视为无结果', () => {
   const r = seen();
   assert.deepEqual(r.read(st(1, 7, ' 你 ', false), LIVE), [dictated('你')]);
-  assert.deepEqual(r.read(st(2, 7, '你好。\n', true), LIVE), [dictated(''), insert('你好。')]);
+  assert.deepEqual(r.read(st(2, 7, '你好。\n', true), LIVE), spoken('你好。'));
   assert.deepEqual(r.read(st(3, 7, '  ', false), LIVE), [dictated('')]);
   assert.deepEqual(r.read(st(4, 7, '', false), LIVE), [dictated('')]);
   assert.deepEqual(r.read(st(5, 7, ' \n ', true), LIVE), []);
   assert.deepEqual(r.read(st(6, 7, '', true), LIVE), []);
 });
 
-test('状态中的结果：已停止的识别仅采用非空整句，仅插入，不影响当前显示的半句；当前识别停止后同理', () => {
+test('状态中的结果：更早的识别仅采用非空整句，以 insert 插入，不影响当前显示的半句；当前识别停止后仅采用非空整句，仍标为说完交给键盘', () => {
   const r = seen();
   // 第 6 次已经停下，第 7 次在语音输入
   assert.deepEqual(r.read(st(1, 6, '上一次的半句', false), LIVE), []);
@@ -89,7 +89,7 @@ test('状态中的结果：已停止的识别仅采用非空整句，仅插入�
   const stopped = { ...LIVE, on: false };
   assert.deepEqual(r.read(st(5, 7, '半句', false), stopped), []);
   assert.deepEqual(r.read(st(6, 7, '', false), stopped), []);
-  assert.deepEqual(r.read(st(7, 7, '这一次的一句', true), stopped), [insert('这一次的一句')]);
+  assert.deepEqual(r.read(st(7, 7, '这一次的一句', true), stopped), spoken('这一次的一句'));
 });
 
 test('状态中的结果：编号低于 floor 或大于当前识别编号的均不采用，序号仍予记录', () => {
@@ -110,14 +110,13 @@ test('状态中的结果：说完自动发送——采用的非空整句之后�
   const auto = { ...LIVE, autoSend: true };
   const r = seen();
   assert.deepEqual(r.read(st(1, 7, '半句', false), auto), [dictated('半句')]);
-  // 发送之前为键盘必定接受的插入
-  assert.deepEqual(r.read(st(2, 7, '一句。', true), auto), [dictated(''), insert('一句。'), { kind: 'send' }]);
+  assert.deepEqual(r.read(st(2, 7, '一句。', true), auto), [...spoken('一句。'), { kind: 'send' }]);
   assert.deepEqual(r.read(st(3, 7, '  ', true), auto), []);
   assert.deepEqual(r.read(st(4, 7, '', false), auto), [dictated('')]);
   assert.deepEqual(r.read(st(5, 6, '停下之后才出的', true), auto), [insert('停下之后才出的'), { kind: 'send' }]);
   assert.deepEqual(r.read(st(6, 6, '停下之后的半句', false), auto), []);
   assert.deepEqual(r.read(st(7, 4, 'floor 以下的', true), auto), []);
-  assert.deepEqual(r.read(st(8, 7, '停下之后', true), { ...auto, on: false }), [insert('停下之后'), { kind: 'send' }]);
+  assert.deepEqual(r.read(st(8, 7, '停下之后', true), { ...auto, on: false }), [...spoken('停下之后'), { kind: 'send' }]);
 });
 
 test('状态中的结果：首次读取的状态仅记录序号，不采用其结果；重复序号不采用', () => {
@@ -198,8 +197,8 @@ test('状态中的 failed：处于语音输入且等于当前识别编号时才�
 
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
-// 发往键盘的调用：清除当前显示的半句
-const WIPE = ['dictated', '', false];
+// 发往键盘的调用：当前识别说完的一句
+const said = (text: string): unknown[] => ['dictated', text, true];
 
 // 已启用模拟时钟和定时器的测试
 const timed = new WeakSet<TestContext>();
@@ -400,7 +399,7 @@ test('语音输入：选用的识别服务不需要音频(audio 为假)——不
   assert.deepEqual([asr.calls, asr.bus], [[['b.asr', 'begin', FIRST]], []]);
   asr.stop();
   asr.publish({ ...own, seq: 1, session: FIRST, text: '停下之后的一句', final: true });
-  assert.deepEqual([asr.calls.slice(1), asr.bus, asr.tells], [[['b.asr', 'end', FIRST]], [[MIC, false]], [['insert', '停下之后的一句']]]);
+  assert.deepEqual([asr.calls.slice(1), asr.bus, asr.tells], [[['b.asr', 'end', FIRST]], [[MIC, false]], [said('停下之后的一句')]]);
 
   // 键盘没有状态了：取消这一次
   asr.clear();
@@ -487,22 +486,22 @@ test('语音输入：页面发的开始、停止不做', t => {
   assert.deepEqual([asr.calls, asr.bus, asr.tells], [[], [], []]);
 });
 
-test('语音输入：当前识别的半句交给键盘显示，整句先清除半句再以 insert 插入；停止后产生的整句仅插入，半句不采用；低于 floor 或尚未开始的不采用', t => {
+test('语音输入：当前识别的半句和整句以 dictated 交给键盘；停止后产生的整句同样交给键盘，半句不采用；更早一次的整句以 insert 插入；低于 floor 或尚未开始的不采用', t => {
   const asr = ready(t);
   asr.start();
   asr.publish(st(1, FIRST, ' 你 ', false));
   asr.publish(st(2, FIRST, '你好。', true));
   asr.publish(st(3, FIRST, '  ', false));
   asr.publish(st(4, FIRST, ' ', true));
-  assert.deepEqual(asr.tells, [['dictated', '你', false], WIPE, ['insert', '你好。'], WIPE]);
+  assert.deepEqual(asr.tells, [['dictated', '你', false], said('你好。'), ['dictated', '', false]]);
 
   asr.stop();
   asr.tells.length = 0;
   asr.publish(st(5, FIRST, '迟到的半句', false));
   asr.publish(st(6, FIRST, ' 迟到的一句 ', true));
-  assert.deepEqual(asr.tells, [['insert', '迟到的一句']]);
+  assert.deepEqual(asr.tells, [said('迟到的一句')]);
 
-  // 随即再次开始：上一次的整句仅插入，本次整句之前清除半句
+  // 随即再次开始：上一次的整句以 insert 插入，本次的以 dictated 交给键盘
   asr.start();
   asr.tells.length = 0;
   asr.publish(st(7, FIRST, '上一次的', true));
@@ -510,11 +509,11 @@ test('语音输入：当前识别的半句交给键盘显示，整句先清除�
   asr.publish(st(9, FIRST + 2, '还没开始的', true));
   asr.publish(st(10, LOADED_AT, '加载之前的', true));
   asr.publish(st(11, 0, '没有编号的', true));
-  assert.deepEqual(asr.tells, [['insert', '上一次的'], WIPE, ['insert', '这一次的']]);
+  assert.deepEqual(asr.tells, [['insert', '上一次的'], said('这一次的')]);
   assert.deepEqual(asr.logs, []);
 });
 
-test('语音输入：说完自动发送——每采用一句非空整句后随即发送，发送之前为 insert；停止后产生的整句同样发送', t => {
+test('语音输入：说完自动发送——每采用一句非空整句后随即发送；停止后产生的整句同样发送', t => {
   const asr = ready(t, { autoSend: true });
   const send = ['act', { kind: 'send' }];
   asr.start();
@@ -525,14 +524,14 @@ test('语音输入：说完自动发送——每采用一句非空整句后随�
   asr.publish(st(4, FIRST, '半句', false));
   asr.publish(st(5, FIRST, '停下之后的一句', true));
   asr.publish(st(6, FIRST, '', true));
-  assert.deepEqual(asr.tells, [['dictated', '半句', false], WIPE, ['insert', '一句。'], send, ['insert', '停下之后的一句'], send]);
+  assert.deepEqual(asr.tells, [['dictated', '半句', false], said('一句。'), send, said('停下之后的一句'), send]);
 
   const plain = ready(t);
   plain.start();
   plain.publish(st(1, FIRST, '一句。', true));
   plain.stop();
   plain.publish(st(2, FIRST, '又一句', true));
-  assert.deepEqual(plain.tells, [WIPE, ['insert', '一句。'], ['insert', '又一句']]);
+  assert.deepEqual(plain.tells, [said('一句。'), said('又一句')]);
 });
 
 test('语音输入：加载时所选识别服务已有的结果不采用；重复序号不采用；不符合约定的状态予以忽略；序号跳增、减小各记录一条警告', t => {
@@ -543,16 +542,16 @@ test('语音输入：加载时所选识别服务已有的结果不采用；重�
   // 加载时的状态视为首次状态：其后的下一条正常采用
   asr.publish(st(9, FIRST, '新的', true));
   asr.publish(st(9, FIRST, '新的', true));
-  assert.deepEqual(asr.tells, [WIPE, ['insert', '新的']]);
+  assert.deepEqual(asr.tells, [said('新的')]);
 
   for (const junk of ['x', 0, [], {}, { ...st(10, FIRST, '坏的', true), text: 5 }, { ...st(10, FIRST, '坏的', true), seq: -1 }]) asr.publish(junk);
   asr.publish(st(9, FIRST, '新的', true));
-  assert.deepEqual([asr.tells.length, asr.open.length, asr.logs], [2, 1, []]);
+  assert.deepEqual([asr.tells.length, asr.open.length, asr.logs], [1, 1, []]);
   asr.publish(st(12, FIRST, '跳过了两条', true));
   asr.publish(st(11, FIRST, '倒回去的', true));
   asr.publish(st(15, FIRST, '又跳了', true));
   asr.publish(st(13, FIRST, '又倒回去', true));
-  assert.deepEqual(asr.tells.slice(2), [WIPE, ['insert', '跳过了两条'], WIPE, ['insert', '又跳了']]);
+  assert.deepEqual(asr.tells.slice(1), [said('跳过了两条'), said('又跳了')]);
   assert.deepEqual(asr.logs, ['warn b.asr: results skipped: seq 9 -> 12', 'warn b.asr: seq went back: 12 -> 11']);
 });
 
@@ -579,7 +578,7 @@ test('语音输入：所选识别服务停止——关闭麦克风、取消本�
   assert.deepEqual(asr.calls, [['b.asr', 'begin', FIRST + 1]]);
   // 小于停止前记录的序号，正常采用
   asr.publish(st(4, FIRST + 1, '回来之后的', true));
-  assert.deepEqual([asr.tells, asr.logs], [[WIPE, ['insert', '回来之后的']], []]);
+  assert.deepEqual([asr.tells, asr.logs], [[said('回来之后的')], []]);
 });
 
 test('语音输入：语音输入期间改选其他识别服务——关闭麦克风、撤销登记，新生效的识别服务的结果不采用，也不向其发送音频', t => {
@@ -612,7 +611,7 @@ test('语音输入：识别服务自行停止(failed 为当前识别编号)—�
   assert.deepEqual([asr.bus.length, asr.tells.length, asr.calls], [1, 1, []]);
   // 其后产生的整句仍正常插入
   asr.publish(st(2, FIRST, '最后一句', true, FIRST));
-  assert.deepEqual(asr.tells.slice(1), [['insert', '最后一句']]);
+  assert.deepEqual(asr.tells.slice(1), [said('最后一句')]);
 
   // 未填写密钥等导致无法开始的情况：下一次仍可正常开始
   asr.clear();
@@ -658,7 +657,7 @@ test('语音输入：键盘状态消失(输入法组件停用或停止运行)—
   asr.keyboard({ dictating: false });
   asr.start();
   asr.publish(st(3, FIRST + 2, '新的', true));
-  assert.deepEqual(asr.tells, [WIPE, ['insert', '新的']]);
+  assert.deepEqual(asr.tells, [said('新的')]);
 });
 
 test('语音输入：语音输入期间键盘状态显示未处于语音输入——按说话结束处理(关闭麦克风、发送 end)，继续等待结果；键盘状态显示处于语音输入而本组件未处于语音输入时不作处理', t => {
@@ -673,7 +672,7 @@ test('语音输入：语音输入期间键盘状态显示未处于语音输入�
   asr.keyboard({ dictating: false });
   assert.deepEqual([asr.bus, asr.calls, asr.tells], [[[MIC, false]], [['b.asr', 'end', FIRST]], []]);
   asr.publish(st(1, FIRST, '说完的', true));
-  assert.deepEqual(asr.tells, [['insert', '说完的']]);
+  assert.deepEqual(asr.tells, [said('说完的')]);
 });
 
 test('语音输入：语音输入的登记转为待命——关闭麦克风、取消本次识别；组件卸载时同理', t => {
