@@ -112,6 +112,7 @@ function createPlatform(): Platform {
   };
 }
 
+// 打开诊断记录：交给核心，崩溃和退出也写入它
 function openDiagnostics({ log }: Core): Diagnostics {
   return diagnostics = new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'), systemClock.now);
 }
@@ -150,30 +151,31 @@ function installCrashLog({ log, knows }: Core): void {
   });
 }
 
-// 设置了以管理员身份运行而当前实例无管理员权限：放开单实例锁，以管理员身份启动新实例(返回 true，当前实例应退出)；
-// 用户拒绝 UAC 时重新获取锁，以普通权限继续。启动新实例期间诊断记录由新实例使用，当前实例先关闭
-async function relaunchedAsAdmin(core: Core): Promise<boolean> {
-  if (!core.config.value.app.admin || isElevated()) return false;
-  diagnostics?.close();
+// 放开单实例锁，以管理员身份启动新实例(返回 true，当前实例应退出)；用户拒绝 UAC 时重新获取锁
+async function relaunchedAsAdmin(): Promise<boolean> {
   app.releaseSingleInstanceLock();
   if (await relaunchElevated()) return true;
   app.requestSingleInstanceLock();
-  openDiagnostics(core);
-  core.log('no admin rights granted, running as a normal user', 'warn');
   return false;
 }
 
 async function boot(): Promise<void> {
   crashReporter.start({ uploadToServer: false });   // 崩溃转储仅保存在本地(userData/Crashpad)
   const started = core = createCore(createPlatform());
-  openDiagnostics(started);
+  let opened = openDiagnostics(started);
   installCrashLog(started);
   await app.whenReady();
-  if (await relaunchedAsAdmin(started)) {
-    app.exit(0);
-    return;
+  // 设置了以管理员身份运行而当前实例无管理员权限：启动新实例期间诊断记录由新实例使用，当前实例先关闭；用户拒绝时以普通权限继续
+  if (started.config.value.app.admin && !isElevated()) {
+    opened.close();
+    if (await relaunchedAsAdmin()) {
+      app.exit(0);
+      return;
+    }
+    opened = openDiagnostics(started);
+    started.log('no admin rights granted, running as a normal user', 'warn');
   }
-  started.start(diagnostics ?? openDiagnostics(started));
+  started.start(opened);
 }
 
 // 核心停止之后程序才退出
