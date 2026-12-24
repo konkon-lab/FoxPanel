@@ -228,7 +228,7 @@ test('正在输入：打字时显示，6 秒内无输入则取消；关闭提示
   assert.equal(r.typing.length, 4);
 });
 
-test('发送：发给全部开着的输出，带译文；翻译失败用原文，同一句只试一次', async t => {
+test('发送：发给全部开着的输出，带译文；翻译失败用原文，再次发送同一句时重新翻译', async t => {
   const r = rig(t);
   r.env.translate = text => Promise.resolve(`<${text}>`);
   r.box.send(' hi ');
@@ -240,18 +240,73 @@ test('发送：发给全部开着的输出，带译文；翻译失败用原文�
     { payload: { text: '', spoken: '', notify: true }, live: false },
   ]);
 
-  let calls = 0;
-  r.env.translate = () => {
-    calls++;
-    return Promise.reject(new Error('no key'));
+  r.env.translate = () => Promise.reject(new Error('no key'));
+  r.box.send('bad');
+  await flush();
+  r.box.send('bad');
+  await flush();
+  // 翻译恢复后，失败过的一句带译文
+  r.env.translate = text => Promise.resolve(`<${text}>`);
+  r.box.send('bad');
+  await flush();
+  assert.deepEqual(r.sent.slice(2).map(s => s.payload.spoken), ['bad', 'bad', '<bad>']);
+  assert.deepEqual(r.logs, ['translate failed: no key', 'translate failed: no key']);
+});
+
+test('PIN 和自动送出：同一段文字翻译失败后只试一次；文字变化或手动发送之后重新翻译', async t => {
+  const r = rig(t, { pinMessage: true, autoSend: true });
+  const asked: string[] = [];
+  let works = false;
+  r.env.translate = text => {
+    asked.push(text);
+    return works ? Promise.resolve(`<${text}>`) : Promise.reject(new Error('timeout'));
   };
-  r.box.send('bad');
+  // 经过 ms 毫秒，返回这段时间内请求翻译的文字和送出的译文
+  const pass = async (ms: number): Promise<[string[], string[]]> => {
+    asked.length = r.sent.length = 0;
+    t.mock.timers.tick(ms);
+    await flush();
+    return [[...asked], r.sent.map(s => s.payload.spoken)];
+  };
+  setText(r, 'a');
+  assert.deepEqual(await pass(1500), [['a'], ['a']]);
+  assert.deepEqual(await pass(4000), [[], ['a', 'a']]);
+  assert.deepEqual(r.logs, ['translate failed: timeout']);
+  // 文字未变的编辑不清除记录
+  r.box.textChanged();
+  assert.deepEqual(await pass(2000), [[], ['a']]);
+
+  // 换成另一段再换回来：重新翻译
+  setText(r, 'ab');
+  setText(r, 'a');
+  assert.deepEqual(await pass(2000), [['a'], ['a']]);
+  assert.deepEqual(await pass(2000), [[], ['a']]);
+
+  // 手动发送同一段成功后，实时内容同样带译文
+  works = true;
+  r.box.send('a');
   await flush();
-  r.box.send('bad');
+  assert.equal(r.sent.at(-1)?.payload.spoken, '<a>');
+  assert.deepEqual(await pass(2000), [['a'], ['<a>']]);
+  r.box.stop();
+});
+
+test('PIN：翻译失败时文字已变化的不计入：改回这段文字后重新翻译', async t => {
+  const r = rig(t, { pinMessage: true });
+  let fail = (_e: Error): void => undefined;
+  r.env.translate = () => new Promise((_resolve, reject) => { fail = reject; });
+  setText(r, 'a');
+  t.mock.timers.tick(2000);
+  setText(r, 'ab');
+  fail(new Error('timeout'));
   await flush();
-  assert.equal(calls, 1);
-  assert.deepEqual(r.sent.slice(2).map(s => s.payload.spoken), ['bad', 'bad']);
-  assert.deepEqual(r.logs, ['translate failed: no key']);
+  assert.equal(r.sent.length, 0);
+  setText(r, 'a');
+  r.env.translate = text => Promise.resolve(`<${text}>`);
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.deepEqual(r.sent.map(s => s.payload.spoken), ['<a>']);
+  r.box.stop();
 });
 
 test('翻译失败且错误没有文字：按原文发送；发送和实时内容交给输出后不等结果、不另记日志', async t => {

@@ -27,7 +27,7 @@ export class Outbox {
   private typingTimer: NodeJS.Timeout | undefined;
   private autoTimer: NodeJS.Timeout | undefined;
   private pinTimer: NodeJS.Timeout | undefined;
-  private failedText: string | null = null;   // 翻译失败的句子：同一句再次出现时使用原文
+  private untranslated: string | null = null; // 实时内容中翻译失败的文字：重发时使用原文；输入框的文字变化或手动发送后为 null
   private lastAutoSent: string | null = null; // 上次自动送出的文字：内容相同时不重复送出；输入框清空后为 null
 
   constructor(deps: OutboxDeps) {
@@ -58,6 +58,7 @@ export class Outbox {
   textChanged(): void {
     clearTimeout(this.autoTimer);
     this.autoTimer = undefined;
+    if (this.deps.text() !== this.untranslated) this.untranslated = null;
     if (!this.deps.text()) {
       this.lastAutoSent = null;
       return;
@@ -76,9 +77,11 @@ export class Outbox {
     if (patch.pinMessage !== undefined) this.updatePin();
   }
 
-  // 发给各发送目标(空文字 = 清空聊天框这类显示)
+  // 发给各发送目标(空文字 = 清空聊天框这类显示)；每次均请求翻译，失败时使用原文
   send(raw: string): void {
-    void this.render(raw).then(({ text, spoken }) => this.deps.output({ text, spoken, notify: true }, false));
+    this.untranslated = null;
+    const text = raw.trim();
+    void this.translated(text).then(spoken => this.deps.output({ text, spoken: spoken ?? text, notify: true }, false));
   }
 
   // 已启用自动送出且存在接收实时内容的发送目标
@@ -86,28 +89,29 @@ export class Outbox {
     return this.deps.settings().autoSend && this.deps.hasLive();
   }
 
-  // 原文和要朗读的译文；翻译失败时用原文(同一句只试一次)
-  private async render(raw: string): Promise<{ text: string; spoken: string }> {
-    const text = raw.trim();
-    if (!text || this.failedText === text) return { text, spoken: text };
+  // 译文；空文字不翻译。失败时记录警告并返回 null
+  private async translated(text: string): Promise<string | null> {
+    if (!text) return text;
     try {
-      return { text, spoken: await this.deps.translate(text) };
+      return await this.deps.translate(text);
     } catch (e) {
-      this.failedText = text;
       this.deps.log(`translate failed: ${errorText(e)}`, 'warn');
-      return { text, spoken: text };
+      return null;
     }
   }
 
-  // 实时内容：auto = 自动送出(带提示音，同一句只送一次)，否则是 PIN；翻译返回时若输入框内容已变化则不发送
+  // 实时内容：auto = 自动送出(带提示音，同一句只送一次)，否则是 PIN；翻译返回时若输入框内容已变化则不发送。
+  // 翻译失败时使用原文，之后重发同一段文字时直接使用原文
   private async publish(raw: string, auto: boolean): Promise<void> {
-    const { text, spoken } = await this.render(raw);
+    const text = raw.trim();
+    const spoken = raw === this.untranslated ? null : await this.translated(text);
     if (this.deps.text() !== raw) return;
+    if (spoken === null) this.untranslated = raw;
     if (auto) {
       if (raw === this.lastAutoSent) return;
       this.lastAutoSent = raw;
     }
-    this.deps.output({ text, spoken, notify: auto }, true);
+    this.deps.output({ text, spoken: spoken ?? text, notify: auto }, true);
   }
 
   // PIN：启用时立即显示一次，之后定时重发；输入框为空或无接收实时内容的发送目标时不发送
