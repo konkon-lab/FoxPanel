@@ -18,7 +18,8 @@
 // 再把左手抬到眼前、左手扣一下扳机、右手指着手腕时钟扣一下扳机、放下左手，查各块读回的画面、纹理的大小、各页面收到的按下和松开(各一次)、
 // 时钟的位置、手腕时钟的悬浮层是相对左手放的、抬手时显示放下后隐藏、左手的射线点不到它、运行日志。
 // 这一次模拟脚本里还有两只眼 5200 × 5200 的镜像纹理(左眼 RGBA、右眼 BGRA)，数据文件夹里装着开发用的眼睛图像探针(dist/dev/eye-probe)：
-// 它读回两只眼的整张图像，查字节数、全部字节的和、两角的颜色、两只眼取自同一帧，和运行时记的一帧里拷像素最久用了多久。
+// 它读回两只眼的整张图像，查字节数、全部字节的和、两角的颜色、两只眼取自同一帧，和运行时记的一帧里拷像素最久用了多久；
+// 另有画布页面探针(dist/dev/canvas-probe)：逐版更换自己画布页面的颜色，查每次请求重画的画面都进入悬浮层的纹理、停画后纹理里是最后一版的颜色。
 // 调试协议只用 Node 自带的 fetch 和 WebSocket；窗口在系统里显示没有经 koffi 问 user32。按步骤打印通过或失败，有失败时退出码为 1。
 // 用法：node scripts/smoke.ts [--boundary]；--boundary 加查页面的权限边界：面板页面和媒体页面的 window.fox 上有哪些接口、
 // 开发用的显示方在不在组件列表里、面板页面读写别的组件的数据(键盘面板和时钟面板互相也读写不了)、卸载组件、
@@ -43,6 +44,7 @@ import { anchorDefault, facing } from '../components/steamvr/src/geometry.ts';
 import { decodePng } from '../components/steamvr/src/png.ts';
 import { ACTIONS } from '../components/steamvr/src/session.ts';
 import { panelKey } from '../components/steamvr/src/surface.ts';
+import { COLORS, LAYER, SIDE } from '../dev/canvas-probe/src/main.ts';
 import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import { LOCALES, type LogEntry } from '../src/shared/public/base.ts';
 import { BUS_COMPONENT_REMOVED, type PageApi } from '../src/shared/types.ts';
@@ -158,6 +160,9 @@ const SIM_WAIT_MS = SIM_END_MS + 60_000;      // 等模拟脚本跑完写出记�
 const SIM_HZ = 90;                            // 模拟脚本里头显的刷新率(Hz)
 const SIM_PRESS = { toggle: ACTIONS.toggle, click: ACTIONS.click, grab: ACTIONS.grab } as const;   // 模拟脚本里按的键 → 动作的完整路径
 const EYE_PROBE_ID = 'yanuo.eye-probe';        // 开发用的眼睛图像探针：只在离屏方式的这次启动里装进数据文件夹
+const CANVAS_PROBE_ID = 'yanuo.canvas-probe';  // 开发用的画布页面探针：同样只在离屏方式的这次启动里装进数据文件夹
+const CANVAS_PROBE_MS = 60_000;                // 等画布页面探针完成各版最多这么久(毫秒)
+const COLOR_SLACK = 2;                         // 读回的颜色每个通道和页面里写的最多差这么多(0–255)
 const SIM_EYES: SimEyes = { width: 5200, height: 5200, formats: [27, 87] };   // 模拟脚本里两只眼的镜像纹理：高分辨率头显的大小，左眼 RGBA、右眼 BGRA
 const EYE_PROBE_MS = 60_000;                   // 等探针读回两只眼的图像最多这么久(毫秒)
 const EYE_COPY_MS_MAX = 100;                   // 运行时一帧里拷眼睛图像最久不该超过这么久(毫秒；平常几毫秒，留足余量)
@@ -402,6 +407,19 @@ export function pngAlpha(png: Buffer): { width: number; height: number; opaque: 
   let opaque = 0;
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i]) opaque++;
   return { width, height, opaque };
+}
+
+// 画布页面探针的结果哪里不对：state 是它发布的状态，image 是模拟脚本结束时它的悬浮层读回的画面(PNG)。
+// 各版均完成，画面每边和页面差不超过 FRAME_SLACK，正中是最后一版的颜色；都对时为空
+export function canvasProblems(state: unknown, image: Buffer): string[] {
+  const ms = isObject(state) && state['phase'] === 'done' && Array.isArray(state['ms']) ? state['ms'] : null;
+  if (ms?.length !== COLORS.length) return [`探针没有完成 ${COLORS.length} 版：${JSON.stringify(state)}`];
+  const { width, height, rgba } = readPng(image);
+  if (Math.abs(width - SIDE) > FRAME_SLACK || Math.abs(height - SIDE) > FRAME_SLACK) return [`悬浮层的画面是 ${width}×${height}，该是 ${SIDE}×${SIDE}`];
+  const at = ((height >> 1) * width + (width >> 1)) * 4;
+  const got = [...rgba.subarray(at, at + 3)];
+  const want = COLORS.at(-1) ?? [];
+  return want.every((v, i) => Math.abs((got[i] ?? NaN) - v) <= COLOR_SLACK) ? [] : [`悬浮层的画面正中是 ${got.join(' ')}，该是最后一版的 ${want.join(' ')}`];
 }
 
 // 解码一张 PNG；失败时抛出带原因的异常
@@ -701,13 +719,15 @@ type Prepare = (dir: string) => { env: Record<string, string>; devFolder: string
 const windowMode: Prepare = dir => ({ env: { FOXPANEL_PANELS: '1' }, devFolder: seedExamples(dir) });
 
 // 离屏方式：SteamVR 组件跑模拟脚本，脚本和它的结果都放在数据文件夹的 sim 文件夹里；时钟和手腕时钟两个示例、
-// 构建好的眼睛图像探针装在组件目录里、开着
+// 构建好的眼睛图像探针和画布页面探针装在组件目录里、开着
 const simDir = (dir: string): string => path.join(dir, 'sim');
 const simResult = (dir: string): string => path.join(simDir(dir), 'result.json');
 const framesMode: Prepare = dir => {
-  const probe = path.join(ROOT, 'dist', 'dev', 'eye-probe');
-  if (!fs.existsSync(path.join(probe, 'main.js'))) throw new Error(`没有 ${probe}，要 npm run build`);
-  fs.cpSync(probe, path.join(dir, 'components', EYE_PROBE_ID), { recursive: true });
+  for (const [name, id] of [['eye-probe', EYE_PROBE_ID], ['canvas-probe', CANVAS_PROBE_ID]] as const) {
+    const probe = path.join(ROOT, 'dist', 'dev', name);
+    if (!fs.existsSync(path.join(probe, 'main.js'))) throw new Error(`没有 ${probe}，要 npm run build`);
+    fs.cpSync(probe, path.join(dir, 'components', id), { recursive: true });
+  }
   fs.cpSync(path.join(ROOT, 'examples', 'panel-clock'), path.join(dir, 'components', CLOCK_ID), { recursive: true });
   fs.cpSync(path.join(ROOT, 'examples', 'panel-wrist'), path.join(dir, 'components', WRIST_ID), { recursive: true });
   const script = path.join(simDir(dir), 'script.json');
@@ -2843,6 +2863,19 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         const ms = isObject(state) ? state['ms'] : null;
         return [mirror.text, `两只眼各 ${SIM_EYES.width * SIM_EYES.height * 4} 字节，从请求到都读到 ${String(ms)} 毫秒；运行时一帧里拷像素最久 ${longest} 毫秒`];
       }, notes => ({ detail: '', notes }));
+      await live(`离屏方式：画布页面探针逐版更换颜色并请求重画，${COLORS.length} 版的画面均进入悬浮层的纹理，停画后纹理里是最后一版的颜色`, async () => {
+        const state = await until(app, '画布页面探针完成各版', CANVAS_PROBE_MS, async () => {
+          const states = await win.run(() => window.fox.stateList());
+          return isObject(states) ? states[CANVAS_PROBE_ID] : null;
+        }, s => isObject(s) && s['phase'] !== 'painting');
+        const record: unknown = JSON.parse(fs.readFileSync(simResult(app.dir), 'utf8'));
+        const layers = isObject(record) && Array.isArray(record['layers']) ? (record['layers'] as unknown[]).filter(isObject) : [];
+        const image = layers.findLast(l => typeof l['key'] === 'string' && l['key'].endsWith(`:${LAYER}`))?.['image'];
+        if (typeof image !== 'string') throw new Error('模拟脚本的记录里没有探针的悬浮层的画面');
+        const problems = canvasProblems(state, fs.readFileSync(image));
+        if (problems.length) throw new Error(problems.join('；'));
+        return isObject(state) && Array.isArray(state['ms']) ? state['ms'].join('、') : '';
+      }, ms => `从发送到画面进入纹理依次用了 ${ms} 毫秒`);
       await live('离屏方式：各页面没有报错，运行日志里没有 error，也没有面板页面的警告', async () => {
         const errors = pageErrors(all);
         if (errors.length) throw new Error(errors.join('；'));

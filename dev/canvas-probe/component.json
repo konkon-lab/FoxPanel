@@ -1,0 +1,17 @@
+{
+  "id": "yanuo.canvas-probe",
+  "name": {
+    "zh-Hans": "画布页面探针",
+    "en": "Canvas page probe"
+  },
+  "description": {
+    "zh-Hans": "开发用：打开一张画布页面作为悬浮层的来源，逐版换颜色，核对重画请求的画面到达悬浮层的纹理，把各版的用时发布为状态",
+    "en": "For development: uses a canvas page as an overlay source, changes its colour version by version, checks that each requested repaint reaches the overlay texture and publishes how long every version took"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "sdk": "^0.5.0-beta.1",
+  "main": "main.js",
+  "process": "own"
+}

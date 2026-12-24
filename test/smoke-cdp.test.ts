@@ -11,8 +11,9 @@ import { emptyLayout, sharedSettings, shownSet, withCatalog } from '../component
 import { anchorDefault, anchorPose, arrange, glanceShown, ray, rayQuad } from '../components/steamvr/src/geometry.ts';
 import { axis, mul, position, type Mat34 } from '../components/_shared/mat.ts';
 import { aimPose, encodePng, parseScript, simEyeColor } from '../src/xr/sim.ts';
+import { COLORS, SIDE } from '../dev/canvas-probe/src/main.ts';
 import {
-  Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, eyeCopyTimes, eyeProblems, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,
+  canvasProblems, Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, eyeCopyTimes, eyeProblems, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,
   stepLines, summary, wristPoses,
 } from '../scripts/smoke.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
@@ -274,6 +275,19 @@ test('眼睛图像探针的结果：模拟脚本带两只眼的大尺寸镜像�
     { source: 'c.d', text: 'vr: eye 1 image 64x64, 16384 bytes: queued 0.0 ms, setup 0.3 ms, gpu 1.0 ms, map 0.1 ms, copy 1.0 ms in 1 frames (longest 99.0 ms), publish 0.2 ms' },
     { source: '', text: 'vr: eye image 5200x5200, format 27 (rgba); each eye has its own texture; a second request returns the same texture' },
   ], 'a.b'), [8.5, 7.25]);
+});
+
+test('画布页面探针的结果：各版均完成，悬浮层读回的画面大小和页面相同、正中是最后一版的颜色', () => {
+  const image = (side: number, [r, g, b]: readonly [number, number, number]): Buffer =>
+    encodePng(side, side, Uint8Array.from({ length: side * side * 4 }, (_, i) => [r, g, b, 255][i % 4] ?? 0), false);
+  const last = COLORS.at(-1) ?? assert.fail('没有颜色');
+  const good = { phase: 'done', ms: COLORS.map(() => 120) };
+  assert.deepEqual(canvasProblems(good, image(SIDE, last)), []);
+  assert.deepEqual(canvasProblems(good, image(SIDE, [last[0] + 2, last[1] - 2, last[2]])), []);
+  assert.match(canvasProblems(good, image(SIDE, COLORS[0] ?? last)).join(), /正中是 200 40 40，该是最后一版的 200 160 40/);
+  assert.match(canvasProblems(good, image(SIDE * 2, last)).join(), /画面是 128×128，该是 64×64/);
+  assert.match(canvasProblems({ phase: 'done', ms: [120] }, image(SIDE, last)).join(), /没有完成 4 版/);
+  assert.match(canvasProblems({ phase: 'failed', reason: 'version 0 was not drawn' }, image(SIDE, last)).join(), /version 0 was not drawn/);
 });
 
 test('模拟脚本中手腕时钟的姿态：左手抬起时面板正对眼睛(显示)，放下时背对(不显示)；左手射线始终从正面命中自身手上面板的中心；左手指向时钟及抓取移动期间面板均不朝向眼睛', () => {

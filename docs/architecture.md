@@ -411,7 +411,7 @@ components/            预装组件
 │                        worker-link.ts 是工作线程的连接和停止过程，worker-koffi.ts 在工作线程里加载程序自带的 koffi，t9-keys.ts 是九宫格的键位，key-hold.ts 是键区的按住连发
 ├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
 └─ deepseek/             组合包：account/(DeepSeek)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
-dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)、eye-probe(读回眼睛图像的探针，冒烟检查用)，不进预装列表和安装包；
+dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)、eye-probe(读回眼睛图像的探针，冒烟检查用)、canvas-probe(核对画布页面重画请求的探针，冒烟检查用)，不进预装列表和安装包；
                        虚拟麦克风的探针 audio-probe.ts、cable-probe.ts、mic-e2e.ts、audio-capture.ts(直接用 Node 跑，见 virtual-mic.md)
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
