@@ -1,12 +1,17 @@
 // 设置页「虚拟麦克风」一节：显示什么(components/window-settings/src/mic-view.ts)——每种情况的标签、说明、按钮、安装说明和行下的提示，录音音量一行；
-// 情况的读取和操作(virtual-mic.ts)；用到的文案五种语言都有。界面挂载后点按钮的测试在 winpages-mount.test.ts，这一节的登记在 winpages-settings.test.ts。
-// 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window(只有 virtual-mic.ts 用的 fox)，所以 virtual-mic.ts 在各测试里用 await import() 加载。
+// 情况的读取和操作(virtual-mic.ts)；这一节的文案。界面挂载后点按钮的测试在 winpages-mount.test.ts，这一节的登记在 winpages-settings.test.ts。
+// 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window 和 naive-ui，所以 virtual-mic.ts、界面和文案在各测试里加载。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { registerHooks } from 'node:module';
+import { defineComponent, h, ref } from 'vue';
+import { byClass, flush, load, mount } from './fake-nodes.ts';
+import { textOf } from '../src/shared/manifest.ts';
+import { defineMessages } from '../src/shared/messages.ts';
+import type { Locale } from '../src/shared/public/base.ts';
 import { dbText, hexCode, micCredit, micLines, type MicLines, type MicView } from '../components/window-settings/src/mic-view.ts';
 import type * as VirtualMicModule from '../components/window-settings/src/virtual-mic.ts';
 import { VIRTUAL_MIC_DEVICES, VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/public/fox.ts';
@@ -14,8 +19,17 @@ import { VIRTUAL_MIC_DEVICES, VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep 
 type Row = MicView['mics'][number];
 type Setup = MicView['setup'];
 
-const SRC = path.resolve(import.meta.dirname, '../components/window-settings/src');
 const NAME = 'CABLE Output (VB-Audio Virtual Cable)';
+
+// 组件代码取的文案接口：t 记下界面用到的键
+const shownKeys = new Set<string>();
+export const t = (key: string): string => {
+  shownKeys.add(key);
+  return key;
+};
+export { defineMessages, textOf };
+export const locale = ref<Locale>('zh-Hans');
+export const NButton = defineComponent({ setup: (_, { slots }) => () => h('button', slots['default']?.()) });
 
 // 组件代码拿的 fox：推送的监听、读情况的应答、发出的操作、打开的地址都记下来
 const listeners: ((view: MicView) => void)[] = [];
@@ -43,7 +57,7 @@ export const fox = {
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '@konkon-lab/foxpanel-window') return { url: import.meta.url, shortCircuit: true };
+    if (specifier === '@konkon-lab/foxpanel-window' || specifier === 'naive-ui') return { url: import.meta.url, shortCircuit: true };
     return nextResolve(specifier, context);
   },
 });
@@ -54,8 +68,6 @@ async function loadModule(): Promise<typeof VirtualMicModule> {
   const url = new URL(`../components/window-settings/src/virtual-mic.ts?load=${++loads}`, import.meta.url);
   return (await import(url.href)) as typeof VirtualMicModule;
 }
-// 等排着的 promise 跑完
-const flush = (): Promise<void> => new Promise(r => setImmediate(r));
 
 // 一种设备情况；problem 的问题码为 10，playbackoff 的播放设备为 Test Playback
 type Kind = Row['device']['kind'];
@@ -385,7 +397,7 @@ test('操作：恢复录音音量、安装各发一条给主进程；打开网�
 
 // ---------- 文案和登记 ----------
 
-test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数只在该带的键里；结尾不带句号；没有「重新安装」', () => {
+test('文案：vm.* 与界面用到的一致，没有用不到的；参数只在该带的键里；结尾不带句号；没有「重新安装」', async () => {
   // 各种情况对出来的键
   const used = new Set<string>();
   const endpoints: Row['endpoint'][] = [
@@ -411,17 +423,19 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
       }
     }
   }
-  const credit = micCredit(viewOf());
-  assert.ok(credit);
-  used.add(credit.text.key).add(credit.link.key);
-  // 界面和登记里直接写的键
-  for (const file of ['VirtualMicRows.vue', 'window.ts']) {
-    for (const m of fs.readFileSync(path.join(SRC, file), 'utf8').matchAll(/'(vm\.\w+)'/g)) used.add(m[1] ?? '');
+  // 界面自己写的键：未安装时的按钮、静音时的录音音量一行、驱动的来源；标题由 window.ts 登记
+  shownKeys.clear();
+  const root = mount(await load('../components/window-settings/src/VirtualMicRows.vue'));
+  for (const view of [viewOf({ device: ABSENT, endpoint: null }), viewOf({ endpoint: { state: 'active', db: 0, mute: true } })]) {
+    for (const fn of listeners) fn(view);
+    await flush();
+    assert.equal(byClass(root, 'credit').length, 1);
   }
-  const locales = fs.readFileSync(path.join(SRC, 'locales.ts'), 'utf8');
-  const entries = [...locales.matchAll(/'(vm\.\w+)': '([^']*)'/g)].map(m => ({ key: m[1] ?? '', text: m[2] ?? '' }));
+  for (const key of ['vm.title', ...shownKeys]) used.add(key);
+  const { default: own } = await import('../components/window-settings/src/locales.ts');
+  const entries = Object.values(own).flatMap(texts => Object.entries(texts)).filter(([key]) => key.startsWith('vm.')).map(([key, text]) => ({ key, text }));
   assert.deepEqual([...new Set(entries.map(e => e.key))].sort(), [...used].sort());
-  for (const key of used) assert.equal(entries.filter(e => e.key === key).length, 5, key);
+  assert.ok(entries.every(e => e.text));
   const PARAMS: Record<string, string[]> = {
     'vm.descUsage': ['name'], 'vm.descAbsent': ['driver'], 'vm.descPlaybackOff': ['name'], 'vm.descProblem': ['code'], 'vm.failed': ['detail'],
     'vm.creditDonationware': ['name', 'vendor'], 'vm.donateLink': ['site'],
@@ -431,8 +445,7 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
     assert.doesNotMatch(text, /[。.]$/, key);
     assert.doesNotMatch(text, /重新安装|重新安裝|再インストール|[Rr]einstall|재설치/, key);
   }
-  // 简体中文(每个键第一次出现的那一条)
-  const zh = (key: string): string => entries.find(e => e.key === key)?.text ?? '';
+  const zh = (key: keyof typeof own['zh-Hans']): string => own['zh-Hans'][key];
   assert.equal(zh('vm.descUsage'), '在需要使用麦克风的程序(如 VRChat)中，将麦克风选为「{name}」');
   assert.equal(zh('vm.creditDonationware'), '虚拟麦克风由 {vendor} 的 {name} 提供。{name} 为捐赠软件');
   assert.match(zh('vm.installNote'), /管理员权限.*选择「是」.*自动完成.*重启/);
@@ -453,18 +466,9 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   assert.match(zh('vm.descEndpointOff'), /系统声音设置/);
 });
 
-test('界面：驱动的来源和网站的链接取自 micCredit，不在麦克风情况的判断里，链接经 openSite 用浏览器打开', () => {
-  const rows = fs.readFileSync(path.join(SRC, 'VirtualMicRows.vue'), 'utf8');
-  const template = /<template>\n([\s\S]*)\n<\/template>/.exec(rows)?.[1] ?? '';
-  const guarded = /<template v-if="lines">[\s\S]*?\n {4}<\/template>/.exec(template)?.[0] ?? '';
-  assert.ok(guarded.length > 0);
-  assert.doesNotMatch(guarded, /credit/);
-  assert.match(template, /<p v-if="credit" class="credit">\s*<span>\{\{ t\(credit\.text\.key, credit\.text\.params\) \}\}<\/span>\s*<a class="site" :href="credit\.href" @click\.prevent="openSite\(credit\.href\)">\{\{ t\(credit\.link\.key, credit\.link\.params\) \}\}<\/a>/);
-  assert.doesNotMatch(rows, /v-html|innerHTML/);
-});
-
 test('设置组件的源码里不写具体驱动的名称、端点名和网址', () => {
-  for (const file of fs.readdirSync(SRC)) {
-    assert.doesNotMatch(fs.readFileSync(path.join(SRC, file), 'utf8'), /VB-?CABLE|VB-Audio|CABLE (?:In|Out)put/i, file);
+  const src = path.resolve(import.meta.dirname, '../components/window-settings/src');
+  for (const file of fs.readdirSync(src)) {
+    assert.doesNotMatch(fs.readFileSync(path.join(src, file), 'utf8'), /VB-?CABLE|VB-Audio|CABLE (?:In|Out)put/i, file);
   }
 });

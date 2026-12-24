@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Context } from 'cordis';
 import type { MainContext, VirtualMicService } from '@konkon-lab/foxpanel-sdk';
 import type { FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
 import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/main.ts';
@@ -1104,6 +1105,12 @@ fs.writeFileSync(path.join(dir, 'provide.mjs'), PROVIDE_PLUGIN);
 const waitComp: HostComponent = { id: 't.wait', file: path.join(dir, 'wait.mjs'), mtime: 1, requires: {}, config: {}, exposed: {} };
 const provideComp = (name: string): HostComponent => ({ id: `t.${name}`, file: path.join(dir, 'provide.mjs'), mtime: 1, requires: {}, config: { name }, exposed: {} });
 const WAIT_MS = 5000;   // 组件加载之后过这么久还在等服务才记日志(毫秒)
+
+test('组件进程的根上下文不提供服务：组件的 inject 里只有别的组件提供的服务', async () => {
+  fs.writeFileSync(path.join(dir, 'services.mjs'), "export default { name: 'services', apply(ctx) { ctx.log(Object.keys(ctx.reflect.props).join()); } };");
+  const r = await start([{ id: 't.services', file: path.join(dir, 'services.mjs'), mtime: 1, requires: {}, config: {}, exposed: {} }]);
+  assert.deepEqual(r.logs, [`t.services ${Object.keys(new Context().reflect.props).join()}`]);
+});
 
 test('等服务的组件：不阻塞后续组件；5 秒后为每个仍在等待的服务记录一行日志；服务均可用后自动启动', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

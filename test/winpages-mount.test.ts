@@ -79,6 +79,9 @@ registerHooks({
   },
 });
 
+// 带这个 class 的各节点的文字
+const textsOf = (root: FakeNode, name: string): string[] => byClass(root, name).map(textOf);
+
 // ---- 日志框 ----
 
 // 一行日志；drawn 记录每一行的渲染次数(每次渲染读取一次该行内容)
@@ -321,6 +324,19 @@ test('依赖图：拖动后在连线上松开，连线的提示框保持显示�
   assert.equal(byClass(root, 'hot').length, 0);
 });
 
+test('依赖图：FoxPanel 节点的提示框列出宿主给组件的服务：页面根上下文的 i18n、overlay(与 panelpage-host.test.ts 核对的一致)，和各组件均有的 relay', async () => {
+  fakeBrowser();
+  locale.value = 'zh-Hans';
+  comps.value = running();
+  const root = mount(await load('../components/window-deps/src/DepsPage.vue'));
+  await flush();
+  const [host] = byClass(root, 'node');
+  assert.ok(host);
+  fire(host, 'onMouseenter', pointer);
+  await flush();
+  assert.deepEqual(textsOf(root, 'tip'), ['zh-Hans deps.tipComponent FoxPanelzh-Hans deps.tipProvides i18nzh-Hans comp.commaoverlayzh-Hans comp.commarelay']);
+});
+
 test('依赖图：首次获得画布尺寸时执行一次收拢；此后尺寸变化时已停止的图保持不变，新的宽高在下次建图时生效', async () => {
   const browser = fakeBrowser();
   comps.value = running();
@@ -366,9 +382,6 @@ async function showMic(row: Partial<VirtualMicRow>, setup: VirtualMicView['setup
   micActs.length = 0;
   return root;
 }
-// 带这个 class 的各节点的文字
-const textsOf = (root: FakeNode, name: string): string[] => byClass(root, name).map(textOf);
-
 test('设置页的虚拟麦克风：未安装时第一行是「未安装」、说明和主按钮「安装」，下面是安装说明，点了发 install；没有行下提示和录音音量', async () => {
   const root = await showMic({ device: { kind: 'absent' }, endpoint: null });
   assert.deepEqual(textsOf(root, 'tag'), ['zh-Hans vm.absent']);
@@ -446,11 +459,15 @@ test('设置页的虚拟麦克风：运行中是「可用」和带名字的用�
   assert.deepEqual(micActs, [{ action: 'gain', mic: 0 }]);
 });
 
-test('设置页的虚拟麦克风：有驱动信息时哪种情况都显示驱动的来源，没有驱动可用时不显示；链接点了用浏览器打开状态给的网站', async () => {
+test('设置页的虚拟麦克风：有驱动信息时哪种情况都显示驱动的来源，没有编号 0 的麦克风时也显示，没有驱动可用时不显示；链接点了用浏览器打开状态给的网站', async () => {
+  const CREDIT = 'zh-Hans vm.creditDonationware Test Vendor Test Driverzh-Hans vm.donateLink driver.example';
   for (const row of [{ device: { kind: 'absent' }, endpoint: null }, {}] satisfies Partial<VirtualMicRow>[]) {
-    assert.deepEqual(textsOf(await showMic(row), 'credit'), ['zh-Hans vm.creditDonationware Test Vendor Test Driverzh-Hans vm.donateLink driver.example']);
+    assert.deepEqual(textsOf(await showMic(row), 'credit'), [CREDIT]);
   }
   const root = await showMic({});
+  for (const fn of micListeners) fn({ driver: MIC_DRIVER, mics: [], setup: { running: null, last: null } });
+  await flush();
+  assert.equal(textOf(root), CREDIT);
   const [site] = byClass(root, 'site');
   assert.ok(site);
   assert.equal(site.props['href'], 'https://driver.example');

@@ -4,9 +4,7 @@
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { registerHooks } from 'node:module';
-import path from 'node:path';
 import { defineComponent, h, reactive, ref } from 'vue';
 import { badgeOf, buttonOf, progressOf, promptButtonOf, promptOf, releaseOf } from '../components/window-settings/src/update-view.ts';
 import { textOf as textIn } from '../src/shared/manifest.ts';
@@ -69,18 +67,10 @@ test('按钮：下载完成时为重启并安装，有新版本未下载时为�
   for (const state of ['dev', 'unconfigured'] as const) assert.deepEqual(buttonOf(state), { action: 'updateCheck', text: 'upd.checkUpdate', disabled: true }, state);
 });
 
-test('徽标和按钮使用的文案五种语言齐全，失败的文案不限于检查失败', () => {
-  const keys = new Set<string>();
-  for (const u of Object.values(STATES)) {
-    const badge = badgeOf(u);
-    if (badge) keys.add(badge.key);
-    keys.add(buttonOf(u.state).text);
-  }
-  const locales = fs.readFileSync(path.resolve(import.meta.dirname, '../components/window-settings/src/locales.ts'), 'utf8');
-  for (const key of keys) assert.equal([...locales.matchAll(new RegExp(`'${key.replace('.', '\\.')}': `, 'g'))].length, 5, key);
-  assert.match(locales, /'upd\.failed': '更新失败'/);
-  assert.match(locales, /'upd\.failed': 'Update failed'/);
-  assert.doesNotMatch(locales, /'upd\.none': '[^']*开发版/);
+test('徽标的文案：失败的不限于检查失败，未配置更新源的不称为开发版', async () => {
+  const { default: own } = await import('../components/window-settings/src/locales.ts');
+  assert.deepEqual([own['zh-Hans']['upd.failed'], own.en['upd.failed']], ['更新失败', 'Update failed']);
+  assert.doesNotMatch(own['zh-Hans']['upd.none'], /开发版/);
 });
 
 // ---------- 新版本弹窗 ----------
@@ -178,15 +168,4 @@ test('新版本弹窗：左下角在下载中显示进度和进度条，下载�
   assert.deepEqual(promptButtonOf('available'), { action: 'updateDownload', text: 'upd.downloadUpdate', disabled: false });
   assert.deepEqual(promptButtonOf('downloading'), { action: 'updateInstall', text: 'upd.restartInstall', disabled: true });
   assert.deepEqual(promptButtonOf('downloaded'), { action: 'updateInstall', text: 'upd.restartInstall', disabled: false });
-});
-
-test('新版本弹窗：使用的文案五种语言齐全；弹窗登记在整个窗口上，发布说明不以 HTML 形式插入页面', () => {
-  const locales = fs.readFileSync(path.resolve(import.meta.dirname, '../components/window-settings/src/locales.ts'), 'utf8');
-  for (const key of ['upd.found', 'upd.current', 'upd.noNotes', 'upd.later', 'upd.bgDownloading', 'upd.ready', 'upd.released', 'upd.releasePage', 'upd.skip']) {
-    assert.equal([...locales.matchAll(new RegExp(`'${key.replace('.', '\\.')}': `, 'g'))].length, 5, key);
-  }
-  const dialog = fs.readFileSync(path.resolve(import.meta.dirname, '../components/window-settings/src/UpdateDialog.vue'), 'utf8');
-  assert.doesNotMatch(dialog, /v-html|innerHTML/);
-  const entry = fs.readFileSync(path.resolve(import.meta.dirname, '../components/window-settings/src/window.ts'), 'utf8');
-  assert.match(entry, /ctx\.window\.slot\(\{ type: 'app', component: UpdateDialog \}\);/);
 });

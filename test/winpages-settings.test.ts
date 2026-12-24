@@ -4,7 +4,7 @@ import test, { beforeEach, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive, ref } from 'vue';
-import type { WindowSettingRow, WindowSettings } from '@konkon-lab/foxpanel-sdk';
+import type { WindowSettingRow, WindowSettings, WindowSlot } from '@konkon-lab/foxpanel-sdk';
 import { loadWindow } from './component-context.ts';
 import { byTag, fire, flush, load, mount, textOf as shownText, type FakeNode } from './fake-nodes.ts';
 import { storedParts } from './window-context.ts';
@@ -136,15 +136,17 @@ test('设置页：搜索按名字和说明逐行过滤组件自行读写的设�
   assert.deepEqual(await search(root, '没有这一项'), []);
 });
 
-// 加载设置组件，它登记的各节按顺序放进登记表；自定义内容不放进去
+// 加载设置组件，它登记的各节按顺序放进登记表；自定义内容不放进去。slots 是它登记的插槽内容
 const SETTINGS = 'a.settings';
+const slots: WindowSlot[] = [];
 async function register(t: TestContext): Promise<WindowSettings[]> {
   const sections: WindowSettings[] = [];
+  slots.length = 0;
   const off = (): void => undefined;
   const { default: plugin } = await import('../components/window-settings/src/window.ts');
   await loadWindow(t, plugin, {
     ...storedParts().parts, i18n: { define: () => undefined },
-    window: { page: () => off, slot: () => off, settings: s => { sections.push(s); return off; } },
+    window: { page: () => off, slot: s => { slots.push(s); return off; }, settings: s => { sections.push(s); return off; } },
   });
   sections.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   store.comps.rows = [component(SETTINGS)];
@@ -158,6 +160,12 @@ test('设置组件：登记的各节依次为常规、显卡、虚拟麦克风�
     ['general', false, ['language', 'closeAction', 'admin']], ['graphics', true, []], ['virtual-mic', true, []], ['look', false, ['theme', 'zoom']],
     ['about', true, ['autoCheck', 'autoDownload', 'prerelease']], ['about', true, []],
   ]);
+});
+
+test('设置组件：关闭询问和新版本弹窗登记在整个窗口上', async t => {
+  await register(t);
+  const dialogs = await Promise.all(['CloseDialog', 'UpdateDialog'].map(name => load(`../components/window-settings/src/${name}.vue`)));
+  assert.deepEqual(slots.map(s => [s.type, dialogs.findIndex(d => d === s.component)]), [['app', 0], ['app', 1]]);
 });
 
 test('设置组件：应用设置各行显示宿主保存的值，改动只交给宿主，不写入组件的配置；加载时不修改宿主的值', async t => {

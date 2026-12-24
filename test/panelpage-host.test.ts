@@ -3,7 +3,7 @@
 import { fakeDocument, FakeElement, fakeWindow } from './vue-dom.ts';
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Plugin } from 'cordis';
+import { Context, type Plugin } from 'cordis';
 import { nextTick } from 'vue';
 import type { CanvasContext, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
 import { WAIT_LOG_MS } from '../src/shared/component-services.ts';
@@ -75,6 +75,8 @@ async function open(page: 'panel' | 'canvas', plan: PanelPagePlan | CanvasPlan, 
   return { root: fakeDocument.getElementById('root') ?? assert.fail(`${page}.html 没有根元素`), overlay: fakeDocument.getElementById('overlay') };
 }
 
+// 根上下文上由宿主提供的服务的名字
+const hostServices = (ctx: Context): string[] => Object.keys(ctx.reflect.props).filter(name => !(name in new Context().reflect.props)).sort();
 const fake = (el: HTMLElement): FakeElement => el as unknown as FakeElement;
 // 一个插槽元素
 function slotEl(name: string): FakeElement {
@@ -88,7 +90,7 @@ const rootWith = (slots: readonly string[], got: (ctx: PageContext) => void = ()
   got(ctx);
 }, inject, { 'zh-Hans': '演示', en: 'Demo' });
 
-test('面板页面：加载计划里的服务、根组件和部件；部件的元素带插槽的类名和组件 id，对应的插槽元素出现后才放入并加载，一直没有的 5 秒后记一行警告', async () => {
+test('面板页面：全局服务是 i18n 和 overlay；加载计划里的服务、根组件和部件；部件的元素带插槽的类名和组件 id，对应的插槽元素出现后才放入并加载，一直没有的 5 秒后记一行警告', async () => {
   const loaded: string[] = [];
   const part = (id: string): PageComponent => code(id, () => { loaded.push(id); });
   let ctx: PageContext | undefined;
@@ -97,6 +99,7 @@ test('面板页面：加载计划里的服务、根组件和部件；部件的�
   }));
   await until(() => loaded.includes('a.service') && loaded.includes('a.bar'));
   assert.equal(loaded.length, 2);
+  assert.deepEqual(hostServices(ctx ?? assert.fail('根组件没有加载')), ['i18n', 'overlay']);
   const parts = (slot: string): unknown[] => (ctx?.panel.parts(slot) ?? []).map(p => [p.id, p.slot, fake(p.el).classes, fake(p.el).dataset['component'], fake(p.el).parentElement === root.querySelector(`[data-slot="${slot}"]`)]);
   assert.deepEqual([parts('bar'), parts('none')], [[['a.bar', 'bar', ['fox-part', 'fox-bar'], 'a.bar', true]], []]);
 
@@ -253,9 +256,10 @@ test('画布页面：只加载计划里的一个入口，它的元素是整页�
     ctx = c;
     c.effect(() => c.slot.mount(el => { fake(el).append(new FakeElement('p')); }));
   }, ['i18n'])), { dark: true, locale: 'en' });
-  const { slot, i18n, id, config } = ctx ?? assert.fail('入口没有加载');
+  const own = ctx ?? assert.fail('入口没有加载');
+  const { slot, i18n, id, config } = own;
   assert.deepEqual([id, config, fake(slot.el) === root, root.children.map(e => e.tagName), overlay], ['a.sheet', { n: plugins.length - 1 }, true, ['p'], null]);
-  assert.deepEqual(['i18n', 'overlay', 'panel'].map(name => ctx?.get(name) !== undefined), [true, false, false]);
+  assert.deepEqual([hostServices(own), own.get('panel')], [['i18n'], undefined]);
   assert.equal(fakeDocument.count('mousedown'), pressed);
   assert.deepEqual([fakeDocument.documentElement.lang, root.lang, root.classes, i18n.text({ 'zh-Hans': '译文', en: 'Text' })], ['en', 'en', ['fox-canvas', 'fox-theme', 'dark'], 'Text']);
   push.look(LIGHT);
