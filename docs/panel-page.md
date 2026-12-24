@@ -66,7 +66,7 @@
 
 **面板大小随内容调整**：部件用 `ctx.slot.prefer({ width?, height? })` 报自己想要的大小(收窄在 `parts.ts` 的 `partSize`)，根组件在 `ctx.panel.parts(插槽名)` 每一项的 `preferred` 里看到(响应式)，自己决定怎么排、要不要调 `ctx.panel.resize(宽, 高)` 改这一页的宽高。`resize` 经 `window.fox.resize` 交给核心，核心返回调整后的宽高，宿主据此修改 `#root` 的大小和 `ctx.panel.width` / `height`；核心那边窗口同步调整大小、显示方得到新的纹理像素(见 [组件进程](component-process.md#面板页面))。宽高记在核心的页面上：页面重载后还是改后的，页面关闭后重新打开时恢复为清单的宽高。
 
-加载一个组件(`src/panel/services.ts` 的 `loadPlugin`)：从根上下文分出带 `id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel`(面板页面里另有 `state`)的子上下文，`import()` 入口取默认导出，`ctx.plugin(入口, config)`。入口没有默认导出、导入或启动出错时：取消它登记的总线监听，往运行日志记一行 `page load failed: …`，在它的元素里放 `.fox-notice.fox-failed`(「⚠ 组件名」)；别的组件照常加载。宿主自己没有别的文字。
+加载一个组件(`src/panel/services.ts` 的 `loadPlugin`)：从根上下文分出带 `id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel`(面板页面里另有 `state`)的子上下文，`import()` 入口取默认导出，`ctx.plugin(入口, config)`。入口没有默认导出、导入或启动出错时：取消它登记的总线监听，往运行日志记一行 `page load failed: …`；根组件和部件另在自己的元素里放 `.fox-notice.fox-failed`(「⚠ 组件名」)，服务组件的元素不在页面里，只记日志。别的组件仍正常加载。宿主自己没有别的文字。
 
 没有页面代码的部件(清单写了 `data` 和 `renderer`)没有入口，宿主替它生成一个插件：`inject` 只写清单 `renderer` 的该服务名，启动时调这个服务的 `mount(部件的上下文, 数据)`，由其绘制；服务没有 `mount` 时抛出 `service "<名>" cannot render data`，按加载出错处理。宿主不识别具体服务：只有布局 JSON 的布局组件写的是 `keys`，由按键渲染服务来画(见下面「按键渲染」)。
 

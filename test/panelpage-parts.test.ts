@@ -5,7 +5,6 @@ import path from 'node:path';
 import { nextTick, ref, watchEffect } from 'vue';
 import { FAILED_CLASS, markFailed, mountParts, noSlotText, partClass, partSize, placeParts, type MarkElement, type PartMount } from '../src/panel/parts.ts';
 import { WAIT_LOG_MS } from '../src/shared/component-services.ts';
-import type { PageComponent } from '../src/shared/types.ts';
 
 // 假的元素：只有「在哪个元素里」和「放进一个元素」
 class El {
@@ -18,20 +17,20 @@ class El {
   }
 }
 
-const part = (id: string): PageComponent => ({ id, name: id, config: {}, url: `fox://component/${id}/page.js` });
-const mountOf = (slot: string, id: string): PartMount<El> => ({ slot, el: new El(), component: part(id), loaded: false });
+// 各部件的加载依次记进 loaded(「组件 id@插槽名」)
+const loaded: string[] = [];
+const mountOf = (slot: string, id: string): PartMount<El> => ({ id, slot, el: new El(), loaded: false, load: () => { loaded.push(`${id}@${slot}`); } });
 
 // 模拟根组件：slots 为已有的插槽元素；change() 模拟根组件内容变化，调用一次监视回调
-function rig(mounts: PartMount<El>[]) {
+function rig() {
+  loaded.length = 0;
   const slots = new Map<string, El>();
-  const loaded: string[] = [];
   const warned: string[] = [];
   const timers: { fn: () => void; ms: number }[] = [];
   let watcher: (() => void) | null = null;
   let stopped = 0;
   const deps = {
     find: (slot: string): El | null => slots.get(slot) ?? null,
-    load: (c: PageComponent, el: El): void => { loaded.push(`${c.id}@${mounts.find(m => m.el === el)?.slot ?? '?'}`); },
     observe: (changed: () => void): (() => void) => {
       watcher = changed;
       return () => {
@@ -60,7 +59,7 @@ test('部件的元素的类名：fox-part 加 fox-<插槽名>，面板自己起�
 
 test('挂载部件：插槽元素初始即存在时全部挂入并各加载一次，停止监视根组件', () => {
   const mounts = [mountOf('candidates', 'a.bar'), mountOf('sidepage', 'a.one'), mountOf('sidepage', 'a.two')];
-  const r = rig(mounts);
+  const r = rig();
   const bar = new El();
   const side = new El();
   r.slots.set('candidates', bar);
@@ -77,7 +76,7 @@ test('挂载部件：插槽元素初始即存在时全部挂入并各加载一�
 
 test('挂载部件：插槽元素延迟出现(根组件在等待服务)时，出现后才挂入并加载，仅加载一次；全部挂入后停止监视', () => {
   const mounts = [mountOf('candidates', 'a.bar'), mountOf('layout', 'a.keys')];
-  const r = rig(mounts);
+  const r = rig();
   r.slots.set('candidates', new El());
   mountParts(mounts, r.deps);
   assert.deepEqual([r.loaded, mounts.map(m => m.loaded), r.watching], [['a.bar@candidates'], [true, false], true]);
@@ -98,7 +97,7 @@ test('挂载部件：插槽元素延迟出现(根组件在等待服务)时，出
 
 test('挂载部件：根组件重新渲染并替换插槽元素时，将部件元素移入新的插槽元素，不重新加载', () => {
   const mounts = [mountOf('sidepage', 'a.one'), mountOf('layout', 'a.keys')];
-  const r = rig(mounts);
+  const r = rig();
   const first = new El();
   r.slots.set('sidepage', first);
   assert.equal(placeParts(mounts, r.deps), false);
@@ -117,7 +116,7 @@ test('挂载部件：根组件重新渲染并替换插槽元素时，将部件�
 
 test('挂载部件：根组件中始终没有对应插槽元素的部件不加载，5 秒后各记录一条警告(来源为对应部件)；有插槽的不记录', () => {
   const mounts = [mountOf('candidates', 'a.bar'), mountOf('wrist', 'a.w1'), mountOf('wrist', 'a.w2')];
-  const r = rig(mounts);
+  const r = rig();
   r.slots.set('candidates', new El());
   mountParts(mounts, r.deps);
   assert.deepEqual([r.loaded, r.watching, r.warned], [['a.bar@candidates'], true, []]);
@@ -136,7 +135,7 @@ test('挂载部件：根组件中始终没有对应插槽元素的部件不加�
 });
 
 test('挂载部件：无部件时不执行任何操作，立即停止监视', () => {
-  const r = rig([]);
+  const r = rig();
   mountParts([], r.deps);
   assert.deepEqual([r.loaded, r.watching, r.stopped], [[], false, 1]);
 });

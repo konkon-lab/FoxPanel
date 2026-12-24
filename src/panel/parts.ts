@@ -1,9 +1,8 @@
 // 面板页面中各插槽部件的挂载方式及加载失败组件的标记方式：每个部件一个元素，根组件里出现对应的插槽元素(data-slot)时放进去，第一次放进去时加载它。
 // 根组件等待服务、延迟渲染插槽时仍可挂载；始终无插槽元素的部件在一段时间后记录一行日志。
-// 查找插槽、加载、监听根组件变化、计时均由调用方提供，此处不访问页面的全局对象。
+// 查找插槽、监听根组件变化、计时和各部件的加载均由调用方提供，此处不访问页面的全局对象。
 
 import { WAIT_LOG_MS } from '../shared/component-services.ts';
-import type { PageComponent } from '../shared/types.ts';
 import { isObject } from '../shared/util.ts';
 
 // 部件报的想要的大小(ctx.slot.prefer)收窄：宽高是有限的正数才留(取整)，一项都不剩时为 null
@@ -23,31 +22,31 @@ export interface PartElement {
   readonly parentElement: unknown;
 }
 
-// 一个要挂的部件：进哪个插槽、它的元素、加载过没有
+// 一个要挂的部件：组件 id、进哪个插槽、它的元素、加载过没有；load 加载它
 export interface PartMount<E extends PartElement> {
+  id: string;
   slot: string;
   el: E;
-  component: PageComponent;
   loaded: boolean;
+  load(): void;
 }
 
 export interface PartsDeps<E extends PartElement> {
   find(slot: string): { append(el: E): void } | null;   // 根组件里这个插槽的元素；还没有时为 null
-  load(component: PageComponent, el: E): void;          // 加载一个部件，el 是它的元素
   observe(changed: () => void): () => void;             // 根组件内容每次变化时调用 changed；返回停止监听的函数
   later(fn: () => void, ms: number): void;              // 过 ms 毫秒调 fn
   warn(component: string, text: string): void;          // 记一行警告日志，来源是这个组件
 }
 
 // 部件的元素放进各自的插槽元素(已经在里面的不动)，第一次放进去时加载；返回是不是都放好了
-export function placeParts<E extends PartElement>(mounts: readonly PartMount<E>[], deps: Pick<PartsDeps<E>, 'find' | 'load'>): boolean {
+export function placeParts<E extends PartElement>(mounts: readonly PartMount<E>[], deps: Pick<PartsDeps<E>, 'find'>): boolean {
   for (const m of mounts) {
     const where = deps.find(m.slot);
     if (!where || m.el.parentElement === where) continue;
     where.append(m.el);
     if (m.loaded) continue;
     m.loaded = true;
-    deps.load(m.component, m.el);
+    m.load();
   }
   return mounts.every(m => m.el.parentElement !== null);
 }
@@ -85,6 +84,6 @@ export function mountParts<E extends PartElement>(mounts: readonly PartMount<E>[
   stop = deps.observe(place);
   place();
   deps.later(() => {
-    for (const m of mounts) if (!m.loaded) deps.warn(m.component.id, noSlotText(m.slot));
+    for (const m of mounts) if (!m.loaded) deps.warn(m.id, noSlotText(m.slot));
   }, WAIT_LOG_MS);
 }

@@ -4,8 +4,9 @@
 // 部件可以报自己想要的大小(ctx.slot.prefer)，根组件看了决定要不要改这一页的宽高(ctx.panel.resize)。
 
 import { Context, type Plugin } from 'cordis';
-import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
-import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '../shared/public/page.ts';
+import { reactive, ref, shallowRef, watchEffect } from 'vue';
+import { importPlugin } from '../shared/component-services.ts';
+import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize, SlotService } from '../shared/public/page.ts';
 import { stateRefs } from '../shared/state-refs.ts';
 import type { PageComponent, PanelPagePlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
@@ -110,24 +111,7 @@ async function start(plan: PanelPagePlan): Promise<void> {
   if (plan.sound) installClick();
   installDragScroll();
 
-  // 各插槽的部件和它们的元素：在根组件加载前创建，根组件初始化时即可获知全部部件
-  const parts: Record<string, PanelPart[]> = {};
-  const mounts: PartMount<HTMLElement>[] = [];
-  const preferred = new Map<HTMLElement, ShallowRef<PartSize | null>>();
-  for (const [slot, list] of Object.entries(plan.parts)) {
-    parts[slot] = list.map(component => {
-      const el = document.createElement('div');
-      el.className = partClass(slot);
-      el.dataset['component'] = component.id;
-      mounts.push({ slot, el, component, loaded: false });
-      const wants = shallowRef<PartSize | null>(null);
-      preferred.set(el, wants);
-      return {
-        id: component.id, slot, get name() { return i18nService.text(component.name); }, ...(component.icon ? { icon: component.icon } : {}), el,
-        get preferred() { return wants.value; },
-      };
-    });
-  }
+  const parts: Record<string, PanelPart[]> = {};   // 各插槽的部件
   // 各插槽当前使用的部件：由该页组件指定(ctx.panel.select)，根组件据此决定显示哪个
   const selected = reactive<Record<string, string | null>>({});
   const panelService: PanelPageService = {
@@ -153,18 +137,33 @@ async function start(plan: PanelPagePlan): Promise<void> {
   const root = new Context();
   root.provide('i18n', i18nService);
   root.provide('overlay', overlayService);
-  // 加载一个组件，el 是它的元素(ctx.slot)；失败时在 el 里放标记
-  const load = (c: PageComponent, el: HTMLElement): Promise<void> => (
-    loadPlugin(root, c, { slot: slotService(el, preferred.get(el)), panel: panelService, state: { value: states.of(c.id) } }, 'data' in c ? dataPlugin(c.id, c.renderer, c.data) : undefined)
-      .catch(() => failed(el, c))
+  // 加载一个组件，slot 是它的 ctx.slot；失败时已写进运行日志
+  const load = (c: PageComponent, slot: SlotService): Promise<void> => loadPlugin(
+    root, c, () => ('data' in c ? dataPlugin(c.id, c.renderer, c.data) : importPlugin(c.url)),
+    { slot, panel: panelService, state: { value: states.of(c.id) } },
   );
-  // 服务组件的页面部分：不占插槽，排在根组件和部件前面加载(别的组件用 inject 等它们)
-  for (const c of plan.services) void load(c, document.createElement('div'));
-  void load(plan.root, rootEl);
+  // 加载根组件或一个部件：失败时在它的元素里放标记
+  const show = (c: PageComponent, slot: SlotService): void => void load(c, slot).catch(() => failed(slot.el, c));
+  // 部件和它们的元素：在根组件加载前创建，根组件初始化时即可获知全部部件
+  const mounts: PartMount<HTMLElement>[] = [];
+  for (const [slot, list] of Object.entries(plan.parts)) {
+    parts[slot] = list.map(component => {
+      const { id, icon } = component;
+      const el = document.createElement('div');
+      el.className = partClass(slot);
+      el.dataset['component'] = id;
+      const preferred = shallowRef<PartSize | null>(null);   // 部件报的想要的大小
+      const service = slotService(el, preferred);
+      mounts.push({ id, slot, el, loaded: false, load: () => show(component, service) });
+      return { id, slot, get name() { return i18nService.text(component.name); }, ...(icon ? { icon } : {}), el, get preferred() { return preferred.value; } };
+    });
+  }
+  // 服务组件的页面部分：不占插槽，元素不在页面里，排在根组件和部件前面加载(别的组件用 inject 等它们)
+  for (const c of plan.services) void load(c, slotService(document.createElement('div'))).catch(() => undefined);
+  show(plan.root, slotService(rootEl));
   // 部件的元素放进根组件里对应的插槽元素(元素出现了才放)，第一次放进去时加载它；一直没有插槽元素的记进运行日志
   mountParts<HTMLElement>(mounts, {
     find: slot => rootEl.querySelector<HTMLElement>(`[data-slot="${slot}"]`),
-    load: (c, el) => void load(c, el),
     observe: changed => {
       const watcher = new MutationObserver(changed);
       watcher.observe(rootEl, { childList: true, subtree: true });

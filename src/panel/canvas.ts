@@ -6,6 +6,7 @@ import { Context } from 'cordis';
 import { followLook, i18nService, look } from './look.ts';
 import { fox, loadPlugin } from './services.ts';
 import { slotService } from './slot.ts';
+import { importPlugin } from '../shared/component-services.ts';
 import './style.css';
 
 const rootEl = document.getElementById('root')!;
@@ -20,4 +21,5 @@ if (plan.kind !== 'canvas') throw new Error('这一页不是画布页面');
 const root = new Context();
 root.provide('i18n', i18nService);
 // 加载失败已记进运行日志
-await loadPlugin(root, plan.component, { slot: slotService(rootEl) }).catch(() => undefined);
+const { component } = plan;
+await loadPlugin(root, component, () => importPlugin(component.url), { slot: slotService(rootEl) }).catch(() => undefined);

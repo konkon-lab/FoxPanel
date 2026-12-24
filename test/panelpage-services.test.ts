@@ -41,8 +41,8 @@ test('页面里的总线：组件监听的频道向宿主登记一次，宿主�
       ctx.bus.on('talk', () => ctx.bus.send(`${ctx.id}/reply`, 'pong'));
     },
   });
-  await loadPlugin(root, comp('a.one'), {}, listener('one'));
-  await loadPlugin(root, comp('a.two'), {}, listener('two'));
+  await loadPlugin(root, comp('a.one'), () => listener('one'));
+  await loadPlugin(root, comp('a.two'), () => listener('two'));
   // 两个组件均监听的频道仅登记一次
   assert.deepEqual(take(), [
     ['listen', 'a.tts/play', true], ['listen', 'a.one/own', true], ['listen', 'talk', true],
@@ -68,12 +68,12 @@ test('页面中的总线：组件加载失败时取消其登记的监听，无�
       throw new Error('bad plugin');
     },
   };
-  await loadPlugin(root, comp('a.keep'), {}, keeper);
+  await loadPlugin(root, comp('a.keep'), () => keeper);
   take();
   const error = console.error;
   console.error = () => undefined;
   try {
-    await assert.rejects(loadPlugin(root, comp('a.bad'), {}, broken), /bad plugin/);
+    await assert.rejects(loadPlugin(root, comp('a.bad'), () => broken), /bad plugin/);
   } finally {
     console.error = error;
   }
@@ -84,29 +84,40 @@ test('页面中的总线：组件加载失败时取消其登记的监听，无�
   ]);
 });
 
+test('页面中的组件取不到插件：原因写入运行日志，加载失败', async () => {
+  const error = console.error;
+  console.error = () => undefined;
+  try {
+    await assert.rejects(loadPlugin(new Context(), comp('a.none'), () => Promise.reject(new Error('入口没有默认导出'))), /入口没有默认导出/);
+  } finally {
+    console.error = error;
+  }
+  assert.deepEqual(take(), [['log', 'a.none', 'page load failed: 入口没有默认导出', 'error']]);
+});
+
 test('页面中的组件等待服务：不阻塞后续组件；每个组件从自己加载时起过 5 秒，每个仍待提供的服务记录一条日志，服务齐备后自动启动', async () => {
   const root = new Context();
   const applied: string[] = [];
   const waits = (name: string): Plugin => ({ name, inject: ['kb', 'keys'], apply() { applied.push(name); } });
   const provider = (name: string): Plugin => ({ name: `provide-${name}`, apply(ctx: PageContext) { ctx.provide(name, {}); } });
   mock.timers.tick(WAIT_LOG_MS);
-  await loadPlugin(root, comp('a.part'), {}, waits('part'));
-  await loadPlugin(root, comp('a.other'), {}, { name: 'ready', apply() { applied.push('ready'); } });
+  await loadPlugin(root, comp('a.part'), () => waits('part'));
+  await loadPlugin(root, comp('a.other'), () => ({ name: 'ready', apply() { applied.push('ready'); } }));
   assert.deepEqual(applied, ['ready']);
   take();
   mock.timers.tick(WAIT_LOG_MS - 1);
   // 即将到时才加载的组件：从它自己加载时起算
-  await loadPlugin(root, comp('a.late'), {}, waits('late'));
+  await loadPlugin(root, comp('a.late'), () => waits('late'));
   assert.deepEqual(take(), []);
   mock.timers.tick(1);
   assert.deepEqual(take(), [
     ['log', 'a.part', 'waiting for service: kb', 'warn'],
     ['log', 'a.part', 'waiting for service: keys', 'warn'],
   ]);
-  await loadPlugin(root, comp('a.ime'), {}, provider('kb'));
+  await loadPlugin(root, comp('a.ime'), () => provider('kb'));
   mock.timers.tick(WAIT_LOG_MS - 1);
   assert.deepEqual(take(), [['log', 'a.late', 'waiting for service: keys', 'warn']]);
-  await loadPlugin(root, comp('a.keys'), {}, provider('keys'));
+  await loadPlugin(root, comp('a.keys'), () => provider('keys'));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(applied.sort(), ['late', 'part', 'ready']);
   mock.timers.tick(WAIT_LOG_MS * 2);
@@ -115,8 +126,8 @@ test('页面中的组件等待服务：不阻塞后续组件；每个组件从�
 
 test('页面中的组件等待服务：有组件的 apply 一直不结束时，在它之前加载的组件仍记录', async () => {
   const root = new Context();
-  await loadPlugin(root, comp('a.part'), {}, { name: 'part', inject: ['kb'], apply() { /* 等待 kb */ } });
-  void loadPlugin(root, comp('a.stuck'), {}, { name: 'stuck', apply: () => new Promise<void>(() => undefined) as never });
+  await loadPlugin(root, comp('a.part'), () => ({ name: 'part', inject: ['kb'], apply() { /* 等待 kb */ } }));
+  void loadPlugin(root, comp('a.stuck'), () => ({ name: 'stuck', apply: () => new Promise<void>(() => undefined) as never }));
   take();
   mock.timers.tick(WAIT_LOG_MS);
   assert.deepEqual(take(), [['log', 'a.part', 'waiting for service: kb', 'warn']]);

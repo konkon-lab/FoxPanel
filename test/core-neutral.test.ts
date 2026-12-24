@@ -127,7 +127,7 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
   assert.match(host, /Object\.assign\(look, await fox\.look\(\)\);/);
   assert.match(host, /\nfollowLook\(document\.documentElement, \[rootEl, overlayEl\]\);\n/);
   // 没有页面代码的部件：只等计划里 renderer 写的那一个服务，把数据交给它的 mount；服务没有 mount 时抛出
-  assert.match(host, /'data' in c \? dataPlugin\(c\.id, c\.renderer, c\.data\) : undefined/);
+  assert.match(host, /'data' in c \? dataPlugin\(c\.id, c\.renderer, c\.data\) : importPlugin\(c\.url\)/);
   const plugin = /function dataPlugin\([\s\S]*?\n\}\n/.exec(host)?.[0] ?? assert.fail('main.ts 里没有 dataPlugin');
   assert.match(plugin, /inject: \[renderer\],/);
   assert.match(plugin, /if \(typeof mount !== 'function'\) throw new Error\(`service "\$\{renderer\}" cannot render data`\);/);
@@ -161,7 +161,7 @@ test('画布页面宿主：只认 kind 是 canvas 的计划，根上下文只提
   assert.match(host, /const plan = await fox\.plan\(\);\nif \(plan\.kind !== 'canvas'\) throw new Error/);
   assert.match(host, /Object\.assign\(look, await fox\.look\(\)\);/);
   assert.deepEqual([...host.matchAll(/root\.provide\('([^']+)'/g)].map(m => m[1]), ['i18n']);
-  assert.deepEqual([...host.matchAll(/\bloadPlugin\(([^;]+);/g)].map(m => m[1]), ['root, plan.component, { slot: slotService(rootEl) }).catch(() => undefined)']);
+  assert.deepEqual([...host.matchAll(/\bloadPlugin\(([^;]+);/g)].map(m => m[1]), ['root, component, () => importPlugin(component.url), { slot: slotService(rootEl) }).catch(() => undefined)']);
   assert.doesNotMatch(host, /overlay|installClick|installDragScroll|mountParts|fox\.(?:resize|hide|setDark)\b/);
   const html = fs.readFileSync(path.join(dir, 'canvas.html'), 'utf8');
   assert.match(html, /<body>\s*<div id="root" class="fox-canvas fox-theme"><\/div>\s*<script type="module" src="\.\/canvas\.ts"><\/script>\s*<\/body>/);
