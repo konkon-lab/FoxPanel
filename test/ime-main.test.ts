@@ -316,6 +316,16 @@ test('输入法组件：没有 rime.dll 时记录一条错误，内置方案的�
   assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogouWords: 0 }]);
 });
 
+test('内置方案不带翻页键：四叶草没有按键绑定，日语仅有两条回车，小鹤双拼的方案文件不写按键绑定', async t => {
+  const h = new Host(t);
+  await h.start();
+  await settle();
+  const patch = (file: string): string => fs.readFileSync(path.join(h.root, 'data', 'rime', 'data', file), 'utf8');
+  assert.match(patch('clover.custom.yaml'), /\n {2}key_binder: \{\}\n/);
+  assert.deepEqual([...patch('jaroomaji.custom.yaml').matchAll(/accept: (\S+), send: (\S+) /g)].map(m => [m[1], m[2]]), [['Return', 'Shift+Return'], ['Shift+Return', 'Return']]);
+  assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, '../components/lang-xiaohe/rime/xiaohe.schema.yaml'), 'utf8'), /key_binder/);
+});
+
 test('输入法组件：启动时即按当前应用信息和远程服务状态确定语言、界面语言、发送目标和语音输入，无需等待其变化', async t => {
   const h = new Host(t);
   const l = langs(h);

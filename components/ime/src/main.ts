@@ -27,10 +27,12 @@ const SETTINGS = 'settings';        // 键盘设置
 const SOGOU_WORDS = 'sogouWords';   // 已导入的搜狗词条数
 
 // rime 用户目录里内置方案的补丁(schema_list 按已装的语言生成)：
-// 四叶草关闭 emoji 联想和符号(VRChat 聊天框无法显示 emoji)；jaroomaji 默认用日文模式；easy_en 仅保留 uniquifier 过滤器(它的 Lua 过滤器需要另装脚本)
+// 四叶草关闭 emoji 联想和符号(VRChat 聊天框无法显示 emoji)；jaroomaji 默认用日文模式；easy_en 仅保留 uniquifier 过滤器(它的 Lua 过滤器需要另装脚本)。
+// 候选由候选栏翻页，方案不带翻页键：四叶草不带按键绑定，jaroomaji 仅保留两条回车绑定(Enter 上屏假名)
 const RIME_PATCHES: Readonly<Record<string, string>> = {
-  'clover.custom.yaml': 'patch:\n  "switches/@1/reset": 0\n  "switches/@2/reset": 0\n',
-  'jaroomaji.custom.yaml': 'patch:\n  "switches/@0/reset": 0\n',
+  'clover.custom.yaml': 'patch:\n  "switches/@1/reset": 0\n  "switches/@2/reset": 0\n  key_binder: {}\n',
+  'jaroomaji.custom.yaml': 'patch:\n  "switches/@0/reset": 0\n  key_binder:\n    bindings:\n'
+    + '      - { when: has_menu, accept: Return, send: Shift+Return }\n      - { when: has_menu, accept: Shift+Return, send: Return }\n',
   'easy_en.custom.yaml': 'patch:\n  engine/filters:\n    - uniquifier\n',
 };
 

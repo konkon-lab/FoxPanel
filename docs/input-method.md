@@ -89,9 +89,11 @@
 | 文件 | 内容 |
 |---|---|
 | `default.custom.yaml` | `schema_list`：全部已装且能用的语言用到的方案 |
-| `clover.custom.yaml` | 关掉 emoji 联想和符号 |
-| `jaroomaji.custom.yaml` | 默认用日文模式 |
+| `clover.custom.yaml` | 关掉 emoji 联想和符号；不带按键绑定 |
+| `jaroomaji.custom.yaml` | 默认用日文模式；按键绑定仅保留两条回车(Enter 上屏假名) |
 | `easy_en.custom.yaml` | 过滤器只留 `uniquifier` |
+
+候选由候选栏翻页，交给 rime 的方案不带翻页键：输入中按句号、等号、方括号时，首选上屏并带出标点。小鹤双拼的方案文件里没有按键绑定。
 
 ## 输入引擎
 
