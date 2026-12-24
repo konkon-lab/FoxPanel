@@ -33,14 +33,15 @@ export const themeOverrides: GlobalThemeOverrides = {
   Button: {
     fontWeight: '500',
   },
-  // 方形开关：底槽 6px 圆角，按钮 4px 圆角
+  // 方形开关：底槽取 borderRadius(6px)，各尺寸的按钮 4px 圆角；style.css 让它们对带 round 的开关也生效
   Switch: {
     railHeightMedium: '24px',
     railWidthMedium: '44px',
-    railBorderRadiusMedium: '6px',
     buttonHeightMedium: '20px',
     buttonWidthMedium: '20px',
+    buttonBorderRadiusSmall: '4px',
     buttonBorderRadiusMedium: '4px',
+    buttonBorderRadiusLarge: '4px',
     railColor: '#e3e5ea',
   },
 };

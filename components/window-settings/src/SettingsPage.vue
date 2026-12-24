@@ -47,7 +47,7 @@ const sections = computed<Section[]>(() => {
 <template>
   <main class="page">
     <h1>{{ t('settings.title') }}</h1>
-    <n-input v-model:value="query" class="search" :placeholder="t('settings.search')" clearable :aria-label="t('settings.search')">
+    <n-input v-model:value="query" :theme-overrides="{ heightMedium: '40px' }" :placeholder="t('settings.search')" clearable :aria-label="t('settings.search')">
       <template #prefix><search :size="16" /></template>
     </n-input>
     <p v-if="!sections.length" class="meta empty">{{ t('settings.notFound', { q: query.trim() }) }}</p>
@@ -76,9 +76,6 @@ h1 {
   font-size: 22px;
   font-weight: 600;
   line-height: 1.2;
-}
-.search {
-  --n-height: 40px !important;
 }
 .empty {
   margin: 8px 0 0;

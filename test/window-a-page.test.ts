@@ -161,6 +161,20 @@ test('安装确认框：组件页和依赖管理页的内容相同(名字、形�
   assert.deepEqual([answers, service.error], [[false, true], '']);
 });
 
+test('依赖管理页：选了别的目标版本或「移除」的行，版本下拉的边线和文字为强调色，选回当前版本后恢复', async () => {
+  Object.assign(store.comps, { rows: [row('x.demo'), row('x.other')], packs: [], unusable: [] });
+  const { REMOVE } = await import('../components/window-packages/src/targets.ts');
+  const root = mount(await load('../components/window-packages/src/PackagesPage.vue'));
+  const looks = (): unknown[] => byTag(root, 'n-select').map(n => n.props['theme-overrides']);
+  const accent = { peers: { InternalSelection: { border: '1px solid var(--accent)', textColor: 'var(--accent)' } } };
+  assert.deepEqual(looks(), [{}, {}]);
+  for (const [target, expected] of [[REMOVE, [accent, {}]], ['1.0.0', [{}, {}]]] as const) {
+    fire(byTag(root, 'n-select')[0]!, 'onUpdate:value', target);
+    await flush();
+    assert.deepEqual(looks(), expected);
+  }
+});
+
 test('分组页的成员列表：同类只用一个的组件在用时开关不可点击，未在用时点了发选用；保护名单里的组件不可点击', async () => {
   const rows = [
     row('x.skin', { form: 'skin', single: 'skin:' }), row('x.dark', { form: 'skin', single: 'skin:', active: false }),

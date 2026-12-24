@@ -61,6 +61,8 @@ const update = (e: Entry): string | null => updateOf(e, versions);
 const target = reactive<Record<string, string>>({});
 const targetOf = (e: Entry): string | null => target[e.key] ?? e.version;
 const changed = (e: Entry): boolean => targetOf(e) !== e.version;
+// 已更改的行：版本下拉的边线和文字用强调色
+const CHANGED = { peers: { InternalSelection: { border: '1px solid var(--accent)', textColor: 'var(--accent)' } } };
 const options = (e: Entry): { value: string; label: string; disabled: boolean }[] => targetValues(e, versions)
   .map(({ value: v, reason }) => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : v, disabled: reason !== null }));
 const changes = computed(() => rows.value.filter(changed));
@@ -146,7 +148,7 @@ async function refresh(): Promise<void> {
             <td>
               <span v-if="e.dev" class="dim">—</span>
               <n-select
-                v-else class="sel mono" :class="{ changed: changed(e) }" size="small" :value="targetOf(e)" :options="options(e)"
+                v-else class="sel mono" size="small" :theme-overrides="changed(e) ? CHANGED : {}" :value="targetOf(e)" :options="options(e)"
                 :aria-label="t('pk.targetOf', { name: titleOf(e) })" @update:value="(v: string) => (target[e.key] = v)"
               />
             </td>
@@ -254,9 +256,5 @@ td:first-child {
 }
 .sel {
   width: 180px;
-}
-.sel.changed :deep(.n-base-selection) {
-  --n-border: 1px solid var(--accent) !important;
-  --n-text-color: var(--accent) !important;
 }
 </style>

@@ -118,12 +118,13 @@ body {
   outline-offset: 2px;
 }
 
-/* 方形开关：Naive UI 的开关默认是圆的 */
+/* 方形开关：Naive UI 的开关默认带 round，圆角写死为高度的一半，不取主题；
+   这里让所有组件的开关都取主题的圆角(theme.ts 的 Switch) */
 .n-switch .n-switch__rail {
-  border-radius: 6px !important;
+  border-radius: var(--n-rail-border-radius) !important;
 }
 .n-switch .n-switch__button {
-  border-radius: 4px !important;
+  border-radius: var(--n-button-border-radius) !important;
 }
 
 .meta {
