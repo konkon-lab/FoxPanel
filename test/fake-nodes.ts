@@ -19,8 +19,8 @@ registerHooks({
   },
 });
 
-// 模拟节点：props 为渲染器传入的属性和事件处理函数，style 供 v-show 写入 display，addEventListener 供输入框的 v-model 登记(不触发)，
-// 三个 scroll 数值用于日志框的底部吸附
+// 模拟节点：props 为渲染器传入的属性和事件处理函数，style 供 v-show 写入 display，value 和 addEventListener 供输入框的 v-model
+// (登记的监听也记在 props 里，如 input 记为 onInput)，三个 scroll 数值用于日志框的底部吸附
 export interface FakeNode {
   tag: string;
   text: string;
@@ -28,13 +28,15 @@ export interface FakeNode {
   style: Record<string, string>;
   children: FakeNode[];
   parent: FakeNode | null;
-  addEventListener: () => void;
+  value: string;
+  addEventListener(type: string, handler: unknown): void;
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
 }
 const node = (tag: string, text = ''): FakeNode => ({
-  tag, text, props: {}, style: {}, children: [], parent: null, addEventListener: () => undefined, scrollTop: 0, scrollHeight: 0, clientHeight: 0,
+  tag, text, props: {}, style: {}, children: [], parent: null, value: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0,
+  addEventListener(type, handler) { this.props[`on${type.charAt(0).toUpperCase()}${type.slice(1)}`] = handler; },
 });
 function detach(n: FakeNode): void {
   const siblings = n.parent?.children;
@@ -90,6 +92,11 @@ export function fire(n: FakeNode, name: string, event: unknown = {}): void {
   const handler = n.props[name];
   assert.equal(typeof handler, 'function', `节点上没有 ${name}`);
   (handler as (e: unknown) => void)(event);
+}
+// 在用 v-model 的输入框里输入文字
+export function type(input: FakeNode, text: string): void {
+  input.value = text;
+  fire(input, 'onInput', { target: input });
 }
 // 加载一个 .vue 组件(路径相对这个文件)
 export async function load(file: string): Promise<Component> {

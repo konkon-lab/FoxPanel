@@ -23,7 +23,7 @@ export function lineOf(key: string, seg: TreeRows): 'before' | 'after' | null {
   return id && over.value === key && canPlace(id, seg.key) ? dropLine(seg.items.map(itemKey), id, key) : null;
 }
 
-// 放到 seg 这一段的 target 上(组件 id；组合包里的组件代表整个包)
+// 放到 seg 这一段里 target 这一项上(单个组件或组合包的 key)
 export function dropRow(target: string, seg: TreeRows): void {
   const id = dragging.value;
   endDrag();

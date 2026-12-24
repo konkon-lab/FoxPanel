@@ -16,7 +16,7 @@ import { openComponent, openGroup, selection } from './selection.ts';
 import { dragging, dropGroup, dropRow, endDrag, lineOf, over, overGroup, startBlock, zoneOf } from './tree-drag.ts';
 import { packKey } from '../../_shared/window/packs.ts';
 
-const props = withDefaults(defineProps<{ seg: TreeRows; depth?: number }>(), { depth: 0 });
+withDefaults(defineProps<{ seg: TreeRows; depth?: number }>(), { depth: 0 });
 
 // 正在拖动：可拖动的行显示移动光标
 const moving = computed(() => dragging.value !== null);
@@ -31,12 +31,6 @@ function openPack(p: PackNode): void {
   else openGroup(keyOf(p));
 }
 const packOn = (p: PackNode): boolean => (p.main ? selection.component === p.main.id : selection.group === keyOf(p));
-// 放到组合包上：视为放到该包上(任一可见成员均代表该包)
-function dropPack(p: PackNode): void {
-  const lead = p.all[0];
-  if (lead) dropRow(lead.id, props.seg);
-  else endDrag();
-}
 
 // 拖到分组标题的上、下一段时落点线画在分组的哪边
 function edgeOf(g: TreeGroup): 'before' | 'after' | null {
@@ -77,7 +71,7 @@ function edgeOf(g: TreeGroup): 'before' | 'after' | null {
       </div>
       <div
         v-else class="pack" :class="[{ drag: dragging === itemKey(it) }, lineOf(itemKey(it), seg)]" role="group" :aria-label="packTitle(it.pack)"
-        @dragover.prevent.stop="over = itemKey(it)" @drop.prevent.stop="dropPack(it.pack)"
+        @dragover.prevent.stop="over = itemKey(it)" @drop.prevent.stop="dropRow(itemKey(it), seg)"
       >
         <div
           class="node head" :class="{ moving, on: packOn(it.pack), off: it.pack.main ? !it.pack.main.on : false }"

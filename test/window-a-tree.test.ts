@@ -388,15 +388,15 @@ test('拖组合包：整个包一起移到别的分组、顶层，分组内和�
   assert.equal(patches.some(p => p.kind === 'order'), false);
 });
 
-test('拖到组合包里的组件上：按落在这个包上算，不落进两个子组件之间', () => {
+test('拖到组合包上：排在整个包的前面或后面，不落进两个子组件之间', () => {
   resetPacks();
-  tree.dropOn('a', 'y', 'u:g1');
+  tree.dropOn('a', 'm', 'u:g1');
   assert.deepEqual(saved(), [{ g1: ['m', 'x', 'y', 'a', 'b'] }, { g2: ['d'] }]);
   resetPacks();
-  tree.dropOn('b', 'x', 'u:g1');
+  tree.dropOn('b', 'm', 'u:g1');
   assert.deepEqual(saved(), [{ g1: ['a', 'b', 'm', 'x', 'y'] }, { g2: ['d'] }]);
   resetPacks();
-  tree.dropOn('d', 'x', 'u:g1');
+  tree.dropOn('d', 'm', 'u:g1');
   assert.deepEqual(saved(), [{ g1: ['a', 'd', 'm', 'x', 'y', 'b'] }, { g2: [] }]);
   resetPacks();
   tree.moveTo('e', 'u:g1', 'y');
@@ -405,9 +405,9 @@ test('拖到组合包里的组件上：按落在这个包上算，不落进两�
   resetPacks();
   tree.moveTo('u:g2', 'u:g1', 'x', true);
   assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', { g2: ['d'] }, 'b'] }]);
-  // 包拖到自己的子组件上：不动
+  // 包拖到自己上：位置不变
   resetPacks();
-  tree.dropOn('m', 'y', 'u:g1');
+  tree.dropOn('m', 'm', 'u:g1');
   assert.deepEqual(patches, []);
 });
 
@@ -421,7 +421,7 @@ test('子组件不能单独移动：拖到别的分组、分组标题、顶层�
   tree.dropOn('x', 'd', 'u:g2');
   tree.dropOn('x', 'a', 'u:g1');
   tree.dropOn('y', 'e', tree.ROOT_KEY);
-  tree.dropOn('x', 'y', 'u:g1');
+  tree.dropOn('x', 'm', 'u:g1');
   assert.deepEqual(patches, []);
 });
 

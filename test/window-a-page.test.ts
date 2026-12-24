@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h } from 'vue';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
-import { byTag, fire, flush, load, mount, type FakeNode } from './fake-nodes.ts';
+import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { nav, patches, store } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
@@ -76,6 +76,32 @@ test('组件详情：切换组件后，上一个组件的控件迟到的提交�
   await flush();
   assert.deepEqual(shown(root), { sound: false, provider: 'x.synth', fast: false });
   assert.equal(button(root, 'cp.save').props['disabled'], true);
+});
+
+test('组件树：组件放到组合包上时排在整个包旁边，搜索后领头的组件未显示时也一样；包放到自己上时位置不变', async () => {
+  const rows = [row('x.lead'), row('x.tool'), row('x.demo')];
+  const root = await open(rows, 'x.demo');
+  store.comps.packs = [{ name: 'pack', title: 'pack', version: '1.0.0', main: null, ids: ['x.lead', 'x.tool'], lead: 'x.lead' }];
+  // 领头的 x.lead 不含 o，搜索后包里只显示 x.tool
+  const [search] = byTag(root, 'input');
+  assert.ok(search);
+  type(search, 'o');
+  undo.push(() => { type(search, ''); });
+  await flush();
+  const [pack] = byClass(root, 'pack');
+  assert.ok(pack);
+  assert.deepEqual(byClass(pack, 'child').map(textOf), ['x.tool']);
+
+  const event = { preventDefault: () => undefined, stopPropagation: () => undefined, currentTarget: {} };
+  const dropFrom = (from: FakeNode | undefined): void => {
+    assert.ok(from);
+    fire(from, 'onDragstart', event);
+    fire(pack, 'onDrop', event);
+  };
+  dropFrom(byClass(pack, 'head')[0]);
+  assert.deepEqual(patches, []);
+  dropFrom(byClass(root, 'node').find(n => textOf(n) === 'x.demo'));
+  assert.deepEqual(patches, [{ kind: 'groups', groups: ['x.demo', 'x.lead', 'x.tool'] }]);
 });
 
 test('分组页的成员列表：同类只用一个的组件在用时开关不可点击，未在用时点了发选用；保护名单里的组件不可点击', async () => {

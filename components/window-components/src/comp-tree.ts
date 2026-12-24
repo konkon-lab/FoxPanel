@@ -176,19 +176,17 @@ function reorderAlike(id: string, target: string): void {
   void patch({ kind: 'order', ids: moveNear(same, id, target) });
 }
 
-// 把 key 这一项拖放到 segKey 段里的 target 上(target 是分组的 key，或组件 id；组合包里的组件代表整个包)：
+// 把 key 这一项拖放到 segKey 段里的 target 这一项上(两者均为树里一项的 key，见 pack-tree.ts 的 itemKey)：
 // 同一段内调整顺序(向下拖动置于其后，向上拖动置于其前)，两个单个的同类组件同时调整显示次序；从别的段拖来时移入该段、置于其前。
 // 组合包和分组整体移动；子组件不可单独移动
 export function dropOn(key: string, target: string, segKey: string): void {
   const seg = segment(segKey);
   if (!seg) return;
-  const index = packIndex.value;
-  const near = isGroupKey(target) ? target : leadOf(target, index);
   const keys = seg.items.map(itemKey);
-  const side = dropLine(keys, key, near);
+  const side = dropLine(keys, key, target);
   if (!side) return;
-  moveTo(key, segKey, near, side === 'after');
-  if (keys.includes(key) && ![key, near].some(k => isGroupKey(k) || index.has(k))) reorderAlike(key, near);
+  moveTo(key, segKey, target, side === 'after');
+  if (keys.includes(key) && ![key, target].some(k => isGroupKey(k) || packIndex.value.has(k))) reorderAlike(key, target);
 }
 
 // key 这一项能否落在分组 target(分组的 key)标题的这一段上：不能落在自己上；移进时要还不是它直接的成员；放得进落点所在的那一段
