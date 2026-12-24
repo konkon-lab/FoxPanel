@@ -2,8 +2,7 @@
 // 输入法未完成部署(或其进程未启动)时遮罩整个页面，当前语言的输入引擎无法使用时显示提示。
 
 import { reactive, toRaw, watch } from 'vue';
-import type { KbService, KeyboardAction, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
-import { isIdleKey } from '../../_shared/keyboard.ts';
+import type { KbService, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { MAX_SLICE } from '../../_shared/keyboard-engine.ts';
 import { EMPTY_KEYBOARD } from './empty.ts';
 import { NO_MORE } from './engine.ts';
@@ -31,28 +30,12 @@ export default {
       ctx.emit('kb/change', state);
     }));
 
-    // 一次按下只有第一个退格、方向键 是新按的，同一次按下中后续到达的为长按连发
-    let presses = 0;
-    let marked = -1;
-    if (typeof document !== 'undefined') {
-      const down = (): void => { presses++; };
-      ctx.effect(() => {
-        document.addEventListener('mousedown', down, true);
-        return () => document.removeEventListener('mousedown', down, true);
-      });
-    }
-    const mark = (a: KeyboardAction): KeyboardAction => {
-      if (a.kind !== 'key' || !isIdleKey(a.code) || presses === 0) return a;
-      const repeat = marked === presses;
-      marked = presses;
-      return { ...a, repeat };
-    };
     const kb: KbService = {
       get state() { return state; },
       get pack() { return state.pack; },
       get mode() { return state.mode; },
       // 提交给宿主后即返回，不等待输入法处理完成；同一页面发出的操作按顺序送达
-      act: a => remote.tell('act', mark(a)),
+      act: a => remote.tell('act', a),
       candidateSlice: async (after, limit = MAX_SLICE) => readSlice(await remote.call('candidateSlice', after, limit)) ?? NO_MORE,
       page: dir => { ctx.emit('kb/page', dir); },
       setOutput: (id, on) => remote.tell('act', { kind: 'output', id, on }),

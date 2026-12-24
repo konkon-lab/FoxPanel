@@ -4,11 +4,10 @@
 
 import { watchEffect } from 'vue';
 import type { KeyboardAction, KeyCode, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
+import { keyHold } from '../../_shared/key-hold.ts';
 import { T9_DIGITS, T9_GROUPS } from '../../_shared/t9-keys.ts';
 
-const REPEAT_DELAY_MS = 420;   // 退格按住超过此时长后开始连发
-const REPEAT_EVERY_MS = 55;    // 连发的间隔
-const BOARD_WIDTH = 167;       // 键区的宽(高是 100 时)
+const BOARD_WIDTH = 167;   // 键区的宽(高是 100 时)
 
 // 中间九个键：[键上的字, 右上角的数字, 发给输入法的键位]，自左而右、自上而下
 const MAIN: readonly (readonly [label: string, digit: string, code: KeyCode])[] = [
@@ -138,22 +137,13 @@ export default {
   apply(ctx: PageContext) {
     const kb = ctx.kb;
     const act = (a: KeyboardAction): void => kb.act(a);
-    const typeKey = (code: KeyCode): void => act({ kind: 'key', code, shift: false });
+    // repeat = 按住连发的
+    const typeKey = (code: KeyCode, repeat = false): void => act({ kind: 'key', code, shift: false, ...(repeat ? { repeat } : {}) });
     const insert = (text: string): void => act({ kind: 'text', text });
 
     ctx.effect(() => ctx.slot.mount(el => {
-      // 按住连发：按下时做一次，按住超过 REPEAT_DELAY_MS 后每 REPEAT_EVERY_MS 再做一次，松开或移出键区时停
-      let delay: ReturnType<typeof setTimeout> | undefined;
-      let every: ReturnType<typeof setInterval> | undefined;
-      const release = (): void => {
-        clearTimeout(delay);
-        clearInterval(every);
-      };
-      const hold = (press: () => void): void => {
-        release();
-        press();
-        delay = setTimeout(() => { every = setInterval(press, REPEAT_EVERY_MS); }, REPEAT_DELAY_MS);
-      };
+      // 按住连发，松开或移出键区时停
+      const { press: hold, release } = keyHold();
       // 一个键：公共的 key 类提供底色、圆角和按下样式
       const key = (className: string, press: () => void, text?: string): HTMLButtonElement => {
         const b = make('button', `key t9-key ${className}`, text);
@@ -196,7 +186,7 @@ export default {
       const punct = make('div', 't9-punct');
       for (const mark of PUNCT) punct.append(key('t9-mark', () => insert(mark), mark));
 
-      const back = at(key('t9-back', () => hold(() => typeKey('Backspace'))), 1, 5);
+      const back = at(key('t9-back', () => hold(repeat => typeKey('Backspace', repeat))), 1, 5);
       back.innerHTML = BACK_ICON;
       // 重输：清除输入串(方案将输入中的 Delete 视为取消)；非输入状态下不发送
       const reset = at(key('t9-reset', () => { if (kb.state.composition) typeKey('Delete'); }, '重输'), 2, 5);

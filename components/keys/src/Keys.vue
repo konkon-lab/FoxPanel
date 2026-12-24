@@ -8,6 +8,7 @@ import { layoutWidth, type KeyDef, type LayoutDef } from './layout.ts';
 import { useCtx, useWords } from '../../_shared/vue.ts';
 import { TEXT } from './words.ts';
 import KbIcon from '../../_shared/Icon.vue';
+import { keyHold } from '../../_shared/key-hold.ts';
 import { ui } from './ui.ts';
 
 const props = defineProps<{ layout: LayoutDef; langKey: (key: HTMLElement) => void }>();
@@ -20,8 +21,6 @@ const act = (a: KeyboardAction): void => ctx.kb.act(a);
 
 const UNIT_MIN_PX = 16;        // 1u 的下限(像素)
 const DOUBLE_SHIFT_MS = 450;   // 两次 Shift 间隔短于此值视为连按(锁定)
-const REPEAT_DELAY_MS = 420;   // 按住超过此时长后开始连发
-const REPEAT_EVERY_MS = 55;    // 连发的间隔
 const PAIR_SMALL_OVER = 4;     // 语言键上两个简称总长度超过此字符数时使用小字号
 
 // 键距 1u：按最宽一行和行数，取插槽里放得下的最大值；内边距和间隙读键区的样式(行间和键间是同一个 --gap)
@@ -100,7 +99,8 @@ function shiftTap(): void {
   lastShift = now;
 }
 
-function press(k: KeyDef): void {
+// repeat = 按住连发的
+function press(k: KeyDef, repeat = false): void {
   switch (k.fn) {
     case 'shift': return shiftTap();
     case 'caps': ui.caps = !ui.caps; return;
@@ -109,31 +109,29 @@ function press(k: KeyDef): void {
     case 'mode': return nextMode();
   }
   if (k.text) act({ kind: 'text', text: textOf(k.text) });
-  else if (k.code) act({ kind: 'key', code: k.code, shift: k.letter ? upper(k) : shifted.value });
+  else if (k.code) act({ kind: 'key', code: k.code, shift: k.letter ? upper(k) : shifted.value, ...(repeat ? { repeat } : {}) });
   else return;
   if (ui.shift && !ui.shiftLock && (k.letter || k.dual || k.text)) ui.shift = false;
 }
 
 // 按住连发
-let delay: ReturnType<typeof setTimeout> | undefined;
-let every: ReturnType<typeof setInterval> | undefined;
-function release(): void {
-  clearTimeout(delay);
-  clearInterval(every);
-}
+const { press: hold, release } = keyHold();
 // key = 按下的那个键的元素
 function down(k: KeyDef, key: EventTarget | null): void {
   release();
   if (k.fn === 'lang') {
     if (key instanceof HTMLElement) props.langKey(key);
-    return;
+  } else if (k.repeat) {
+    hold(repeat => press(k, repeat));
+  } else {
+    press(k);
   }
-  press(k);
-  if (!k.repeat) return;
-  delay = setTimeout(() => { every = setInterval(() => press(k), REPEAT_EVERY_MS); }, REPEAT_DELAY_MS);
 }
 document.addEventListener('mouseup', release);
-onBeforeUnmount(() => document.removeEventListener('mouseup', release));
+onBeforeUnmount(() => {
+  release();
+  document.removeEventListener('mouseup', release);
+});
 </script>
 
 <template>

@@ -282,7 +282,7 @@ Tab 在哪种语言下都一样：输入中的内容先上屏，再插入四个�
 | 键 | 作用 |
 |---|---|
 | Backspace / Delete | 有选区时删选区，否则删前 / 后一个字素 |
-| 输入框空着时的 Backspace、←、→、↑、↓ | 记进键盘状态的 `idleKey`(`{ seq, key, repeat }`，SDK 的 `IdleKeyNotice`；`seq` 每按一次加 1，从 1 起，一次都没按过是 `null`)，别的组件检测到序号变化后在自身一侧删除字符、移动(用法见 [SDK](sdk.md#输入框空着时的按键))。按住退格从有字删到空的不记，松开再按才记。是哪几个键的判断(`isIdleKey`)在 `components/_shared/keyboard.ts`。是不是按住连发的看操作的 `repeat`：页面部分在同一次按下里重复触发的退格、方向键上标 `repeat: true` |
+| 输入框空着时的 Backspace、←、→、↑、↓ | 记进键盘状态的 `idleKey`(`{ seq, key, repeat }`，SDK 的 `IdleKeyNotice`；`seq` 每按一次加 1，从 1 起，一次都没按过是 `null`)，别的组件检测到序号变化后在自身一侧删除字符、移动(用法见 [SDK](sdk.md#输入框空着时的按键))。按住退格从有字删到空的不记，松开再按才记。是哪几个键的判断(`isIdleKey`)在 `components/_shared/keyboard.ts`。是不是按住连发的看操作的 `repeat`，由画键的组件在连发时标明，页面部分原样转交 |
 | Enter | 发送 |
 | ← / → | 移动一个字素；有选区时折叠至选区对应的一端 |
 | ↑、Home / ↓ | 光标到开头 / 末尾 |

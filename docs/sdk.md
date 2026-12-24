@@ -997,7 +997,7 @@ ctx.on('kb/change', state => { … });
 
 | kind | 字段 | 说明 |
 |---|---|---|
-| `key` | `code`, `shift`, `repeat?` | 按一个键(键位同 `KeyboardEvent.code`)，交给当前语言处理。`repeat` 为真 = 按住连发的；页面里的 `ctx.kb.act` 自动为退格、方向键标记，别处发的按键未填写时视为新的按下 |
+| `key` | `code`, `shift`, `repeat?` | 按一个键(键位同 `KeyboardEvent.code`)，交给当前语言处理。`repeat` 为真 = 按住连发的，由发按键的组件标明：自己画键、自己做连发的组件在第一次按下时不写，之后连发的每一次写 `repeat: true`。未写时视为新的按下，见[输入框空着时的按键](#输入框空着时的按键) |
 | `text` | `text` | 直接插入文字 |
 | `select` | `index` | 选候选 |
 | `caret` | `position` | 放光标 |
@@ -1015,7 +1015,7 @@ ctx.on('kb/change', state => { … });
 
 ### 输入框空着时的按键
 
-输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按退格或方向键，对输入框不产生作用。输入法组件把最近一次这样的按键写在键盘状态的 `idleKey` 里：`{ seq, key, repeat }`(`IdleKeyNotice`)，`key` 是 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown` 之一，`repeat` 为真 = 按住连发的，`seq` 每按一次加 1(从 1 起)，一次都没按过时整栏是 `null`。从有字按住删到空的那一次不算，松开再按才算。
+输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按退格或方向键，对输入框不产生作用。输入法组件把最近一次这样的按键写在键盘状态的 `idleKey` 里：`{ seq, key, repeat }`(`IdleKeyNotice`)，`key` 是 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown` 之一，`repeat` 为真 = 按住连发的，`seq` 每按一次加 1(从 1 起)，一次都没按过时整栏是 `null`。从有字按住删到空的那一次不算，松开再按才算；这一点依据按键操作的 `repeat` 判断，自己做连发的组件没有标明时，删到空之后的每一次连发都算新的按下。
 
 别的组件订阅远程服务 `keyboard` 的状态(清单写 `requires: { "keyboard": { "optional": true } }`)，`idleKey.seq` 变了就在自身一侧删除、移动。记录已使用的最后序号；首次收到的状态(订阅时已有的，或状态从 `null` 回来后的第一份)仅记录序号、不予处理：
 

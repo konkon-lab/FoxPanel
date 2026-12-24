@@ -111,7 +111,7 @@ export type KeyCode =
 
 // 键盘面板里的部件和别的组件发给输入法组件的操作
 export type KeyboardAction =
-  | { kind: 'key'; code: KeyCode; shift: boolean; repeat?: boolean }   // shift：字母已按大写锁定换算；repeat：按住连发的(页面里的 kb.act 自己给退格、方向键标上)
+  | { kind: 'key'; code: KeyCode; shift: boolean; repeat?: boolean }   // shift：字母已按大写锁定换算；repeat：按住连发的，由画键的组件在连发的那几次标上，第一次按下不标
   | { kind: 'text'; text: string }                    // 小键盘、特殊符号：直接插入
   | { kind: 'select'; index: number }                 // 选候选
   | { kind: 'caret'; position: number }

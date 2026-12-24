@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isReactive, nextTick, reactive, ref, watch } from 'vue';
-import type { KbService, KeyboardState, KeyboardStatus, PageContext } from '@konkon-lab/foxpanel-sdk';
+import type { KbService, KeyboardAction, KeyboardState, KeyboardStatus, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import imePage from '../components/ime/src/page.ts';
 import { statusNotice } from '../components/ime/src/veil.ts';
@@ -282,32 +282,15 @@ test('输入法的页面部分：提示的文字五种界面语言都有，互�
   assert.ok(words.every(Boolean));
 });
 
-test('输入法的页面部分：同一次按下中后续的退格、方向键标记为连发，重新按下时视为新的按键', () => {
-  const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  const downs: (() => void)[] = [];
-  const fake = { addEventListener: (_type: string, fn: () => void) => { downs.push(fn); }, removeEventListener: () => undefined };
-  Object.defineProperty(globalThis, 'document', { value: fake, configurable: true, writable: true });
-  try {
-    const r = rig();
-    const kb = r.load();
-    const back = (): void => kb.act({ kind: 'key', code: 'Backspace', shift: false });
-    const down = (): void => { for (const fn of downs) fn(); };
-    down();
-    back();
-    back();
-    back();
-    down();
-    back();
-    for (const code of ['ArrowLeft', 'ArrowRight'] as const) {
-      down();
-      kb.act({ kind: 'key', code, shift: false });
-      kb.act({ kind: 'key', code, shift: false });
-    }
-    assert.deepEqual(r.called.map(([, , args]) => (args[0] as { repeat?: boolean }).repeat), [false, true, true, false, false, true, false, true]);
-  } finally {
-    if (had) Object.defineProperty(globalThis, 'document', had);
-    else Reflect.deleteProperty(globalThis, 'document');
-  }
+test('输入法的页面部分：操作原样转交给远程服务，是否连发由发操作的组件标明', () => {
+  const r = rig();
+  const kb = r.load();
+  const acts: KeyboardAction[] = [
+    { kind: 'key', code: 'Backspace', shift: false }, { kind: 'key', code: 'Backspace', shift: false, repeat: true },
+    { kind: 'key', code: 'ArrowLeft', shift: false }, { kind: 'key', code: 'ArrowLeft', shift: false }, { kind: 'text', text: 'a' },
+  ];
+  for (const a of acts) kb.act(a);
+  assert.deepEqual(r.called, acts.map(a => ['keyboard', 'act', [a], false]));
 });
 
 test('输入法的页面部分：把当前语言的键盘布局通知面板(layout 插槽所用部件)；语言或布局变化时才重新通知，无布局时通知 null', async () => {

@@ -317,7 +317,7 @@ test('九宫格的语言键和模式键：语言键按下交给按键渲染服�
   b.current.lang = PINYIN.id;
   b.current.mode = '';
   await nextTick();
-  // 拼音的模式没写 key：取名字的第一个字
+  // 拼音的 key 有几种语言：取界面语言的
   assert.deepEqual([shown(lang), shown(mode)], [['拼/九', ['拼']], ['简/繁', ['简']]]);
   b.state.packs = [PINYIN, T9, ENGLISH];
   b.current.lang = ENGLISH.id;
@@ -341,8 +341,10 @@ test('九宫格的退格按住连发，松开停止；卸载后清空键区、�
   assert.equal(b.acts.length, 1);
   t.mock.timers.tick(1);
   t.mock.timers.tick(55 * 3);
-  assert.equal(b.acts.length, 4);
-  assert.ok(b.acts.every(a => a.kind === 'key' && a['code'] === 'Backspace'));
+  // 第一次按下不带 repeat，连发的均带
+  const first = { kind: 'key', code: 'Backspace', shift: false };
+  const repeated = { ...first, repeat: true };
+  assert.deepEqual(b.acts, [first, repeated, repeated, repeated]);
   b.doc.fire('mouseup');
   t.mock.timers.tick(1000);
   assert.equal(b.acts.length, 4);
@@ -350,7 +352,7 @@ test('九宫格的退格按住连发，松开停止；卸载后清空键区、�
   back.fire('mousedown');
   t.mock.timers.tick(420);
   t.mock.timers.tick(55);
-  assert.equal(b.acts.length, 6);
+  assert.deepEqual(b.acts.slice(4), [first, repeated]);
   b.dispose();
   assert.deepEqual([b.slot.children.length, b.doc.listeners.get('mouseup')?.size], [0, 0]);
   t.mock.timers.tick(1000);

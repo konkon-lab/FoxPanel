@@ -265,7 +265,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - 1u 取「可用宽度 ÷ 最宽一行的 u 数」和「可用高度 ÷ 行数」中的较小值，下限 16px，插槽大小变了重新算。键宽是 `units × 1u − 间隙`，整块键区在插槽里居中。
 - `code` 键发 `{ kind: 'key', code, shift }`：`letter` 键的 `shift` 是 Shift 和 Caps 合起来的大小写，其他键的 `shift` 就是 Shift。`text` 键发 `{ kind: 'text' }`，不经过输入法。
 - Shift 按一次作用于一个字符(打了一个 `letter`、`dual`、`text` 键后松开)，450 毫秒内连按两次锁定，锁定时再按一次解除。Caps 只影响字母(`letter` 键，和两个字符串是一对大小写的 `text` 键)，和 Shift 同时按下时相互抵消。
-- 带 `repeat` 的键按住 420 毫秒后每 55 毫秒发一次，松开鼠标或移出键区时停。
+- 带 `repeat` 的键按住 420 毫秒后每 55 毫秒发一次，连发的 `key` 操作带 `repeat: true`，松开鼠标、移出键区或键区卸载时停。时长和做法在 `components/_shared/key-hold.ts`，和九宫格的退格共用。
 - 当前语言有键帽(`keycaps`)时，字母键中间印键帽的字，左上角印拉丁字母，右上角印 Shift 的字；Shift 按下时中间和右上角对调。
 - `pgup` / `pgdn` 调 `ctx.kb.page(-1)` / `ctx.kb.page(1)`。
 

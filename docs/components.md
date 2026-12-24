@@ -309,7 +309,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `repeat` | 按住连发 |
 | `spacer` | 空位，只占宽度 |
 
-布局组件也可以不用布局文件：清单写 `page`、不写 `data` 和 `renderer`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: { "keyboard": {} }`)，键的大小、颜色、分页均由组件自行决定；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板宽度随之调整。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: { "t9-keys": {} }`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
+布局组件也可以不用布局文件：清单写 `page`、不写 `data` 和 `renderer`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: { "keyboard": {} }`)，键的大小、颜色、分页均由组件自行决定；按住连发也由组件自己做，连发的每一次按键操作写 `repeat: true`(见 [SDK](sdk.md#操作))；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板宽度随之调整。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: { "t9-keys": {} }`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
 
 ## 皮肤
 
