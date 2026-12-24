@@ -68,6 +68,7 @@ interface Rig {
   logs: string[];                    // 组件管理写的日志：级别、组件 id(没有时为空)和文字
   hostErrors: Map<string, string>;   // 组件进程里加载出错的组件(测试里可以改)
   pageErrors: Map<string, string>;   // 面板页面出错的组件(测试里可以改)
+  disk: { error: string };           // 不为空时保存设置以它为原因失败(测试里可以改)
   list(): Promise<ComponentList>;
 }
 
@@ -88,12 +89,14 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   const hostErrors = new Map<string, string>();
   const pageErrors = new Map<string, string>();
   const logs: string[] = [];
+  const disk = { error: '' };
   const clock = new ManualClock(Date.now());
   const manager = new ComponentManager({
     ...system,
     userData: path.join(root, 'data'), preinstalled: pre, packs: path.join(root, 'packs'), workspace, extra, yarn: 'yarn.cjs', version,
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => {
+      if (disk.error) throw new Error(disk.error);
       settings = s;
       saves++;
     },
@@ -113,7 +116,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
     manager.stop();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return { root, dir, manager, clock, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, logs, hostErrors, pageErrors, list: () => invoke(IPC.compList) as Promise<ComponentList> };
+  return { root, dir, manager, clock, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, logs, hostErrors, pageErrors, disk, list: () => invoke(IPC.compList) as Promise<ComponentList> };
 }
 
 const listEvents = (r: Rig): number => r.sent.filter(([channel]) => channel === IPC.compListEvent).length;
@@ -163,6 +166,24 @@ test('修改设置、保存 secret 不触发重新扫描，仍正常发布；格
   assert.deepEqual(await invoke(IPC.compSecret, 'test.a', 'apiKey', 5), { ok: false, error: '参数无效' });
   assert.equal(r.changed.length, quiet.length + 1);
   assert.equal(r.scans(), 1);
+});
+
+test('主窗口的改动保存失败：返回原因，设置不变、不发布，各写一行警告，针对一个组件的改动记在该组件名下', async t => {
+  const r = rig(t, dir => writeComponent(dir, 'test.a', { config: config() }));
+  r.manager.start();
+  const before = r.settings();
+  r.disk.error = 'disk full';
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.a', values: { n: 2 } }), { ok: false, error: 'disk full' });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.a', on: false }), { ok: false, error: 'disk full' });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'fold', key: 'u:g', folded: true }), { ok: false, error: 'disk full' });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.gone', on: true }), { ok: false, error: '组件不存在' });
+  assert.deepEqual([r.settings(), r.changed.length], [before, 0]);
+  assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), [
+    'warn test.a settings not saved: disk full', 'warn test.a settings not saved: disk full', 'warn  settings not saved: disk full', 'warn test.gone settings not saved: 组件不存在',
+  ]);
+  r.disk.error = '';
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.a', values: { n: 2 } }), { ok: true });
+  assert.deepEqual([(await r.list()).rows[0]?.config, r.logs.filter(l => l.startsWith('warn')).length], [{ n: 2 }, 4]);
 });
 
 test('加密 secret 期间卸载该组件：保存失败，密钥不写入文件', async t => {

@@ -326,6 +326,14 @@ export class ComponentManager {
     this.commit(patch, owner === null ? s : openDependencies(s, owner, this.store.loaded));
   }
 
+  // 保存主窗口发来的一个改动。失败时设置不变，写一行警告(改动针对一个组件时记在该组件名下)：不显示原因的页面只有这一处记录
+  private async set(raw: unknown): Promise<InstallResult> {
+    const id = isObject(raw) && typeof raw['id'] === 'string' ? raw['id'] : '';
+    const r = await attempt(() => this.change(parsePatch(raw)));
+    if (!r.ok) this.deps.log(`settings not saved: ${failureLog(r)}`, 'warn', id);
+    return r;
+  }
+
   // 保存一个改动得到的设置并发布
   private commit(patch: ComponentPatch, s: ComponentSettings): void {
     this.save(this.active.sole(), s);
@@ -587,7 +595,7 @@ export class ComponentManager {
     ipc.handle(IPC.compInstall, POLICY.compInstall, (_e, confirm) => attempt(() => this.confirmInstall(confirm === true)));
     ipc.handle(IPC.compRemove, POLICY.compRemove, (_e, id) => (typeof id === 'string' ? attempt(() => this.remove(id)) : badArgs));
     ipc.handle(IPC.compRemoveUnusable, POLICY.compRemoveUnusable, (_e, folder) => (typeof folder === 'string' ? attempt(() => this.removeUnusable(folder)) : badArgs));
-    ipc.handle(IPC.compSet, POLICY.compSet, (_e, patch) => attempt(() => this.change(parsePatch(patch))));
+    ipc.handle(IPC.compSet, POLICY.compSet, (_e, patch) => this.set(patch));
     ipc.handle(IPC.compSecret, POLICY.compSecret, (_e, id, key, value) => (
       typeof id === 'string' && typeof key === 'string' && typeof value === 'string' ? attempt(() => this.setSecret(id, key, value)) : badArgs
     ));

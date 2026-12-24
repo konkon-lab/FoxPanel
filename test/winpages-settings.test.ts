@@ -3,7 +3,7 @@
 import test, { beforeEach, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { defineComponent, h, reactive, ref } from 'vue';
+import { defineComponent, h, reactive, ref, watch } from 'vue';
 import type { WindowSettingRow, WindowSettings, WindowSlot } from '@konkon-lab/foxpanel-sdk';
 import { loadWindow } from './component-context.ts';
 import { byTag, fire, flush, load, mount, textOf as shownText, type FakeNode } from './fake-nodes.ts';
@@ -12,7 +12,7 @@ import { textOf } from '../src/shared/manifest.ts';
 import { isVisible } from '../src/shared/schema.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale } from '../src/shared/public/base.ts';
-import type { ComponentRow } from '../src/shared/public/components.ts';
+import type { ComponentPatch, ComponentResult, ComponentRow } from '../src/shared/public/components.ts';
 import type { AppSettings, Settings } from '../src/shared/public/fox.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
 import { DEFAULT_APP } from '../src/shared/types.ts';
@@ -28,13 +28,17 @@ export const store = reactive({
 });
 // 设置页的登记
 export const windows = reactive({ settings: [] as Required<WindowSettings & { owner: string }>[] });
-// 保存到组件配置的改动：[组件 id, 键, 值]
-const saved: unknown[][] = [];
-export const setConfig = (id: string, key: string, value: unknown): void => { saved.push([id, key, value]); };
+// 保存到组件配置的改动
+const saved: ComponentPatch[] = [];
 // 交给宿主的调用：[接口, 参数]；应用设置和界面语言保存后推回 store
 const calls: unknown[][] = [];
-let diskFull = false;   // 为真时应用设置保存失败
+let diskFull = false;   // 为真时应用设置和组件配置保存失败
 export const fox = {
+  compSet(patch: ComponentPatch): Promise<ComponentResult> {
+    if (diskFull) return Promise.resolve({ ok: false, error: 'disk full' });
+    saved.push(patch);
+    return Promise.resolve({ ok: true });
+  },
   setApp(patch: Partial<AppSettings>): Promise<void> {
     calls.push(['setApp', patch]);
     if (diskFull) return Promise.reject(new Error('disk full'));
@@ -53,17 +57,26 @@ export const fox = {
   virtualMic: (): Promise<never> => new Promise(() => { /* 不应答 */ }),
 };
 export const NButton = defineComponent({ inheritAttrs: false, setup: (_, { attrs, slots }) => () => h('button', { onClick: attrs['onClick'] }, slots['default']?.()) });
-// 搜索框、文字框、复选框画成 input 节点，控件画成 control 节点，属性是设置的键、值和发 update 的处理函数
-const field = (event: string) => defineComponent({ inheritAttrs: false, setup: (_, { attrs }) => () => h('input', { value: attrs['value'] ?? attrs['checked'], onUpdate: attrs[event] }) });
+// 搜索框、文字框、复选框画成 input 节点
+const field = (event: string) => defineComponent({
+  inheritAttrs: false,
+  setup: (_, { attrs }) => () => h('input', { value: attrs['value'] ?? attrs['checked'], onUpdate: attrs[event], onBlur: attrs['onBlur'] }),
+});
 export const NInput = field('onUpdate:value');
 export const NCheckbox = field('onUpdate:checked');
 export const NSelect = field('onUpdate:value');
 export const useThemeVars = (): { errorColor: string } => ({ errorColor: '' });
 export const NModal = defineComponent({ props: { show: Boolean }, setup: (props, { slots }) => () => (props.show ? h('modal', slots['default']?.()) : null) });
-export const SettingControl = defineComponent({
-  inheritAttrs: false,
-  setup: (_, { attrs }) => () => h('control', { field: (attrs['def'] as SettingDef).key, value: attrs['value'], onUpdate: attrs['onUpdate'] }),
-});
+// 控件画成 control 节点，属性是设置的键、显示的值和发 update 的处理函数；同步进器、滑块一样，保留自己发出的值，直到 value 变化
+export const SettingControl = defineComponent((props: { def: SettingDef; value: unknown }, { emit }) => {
+  const own = ref(props.value);
+  watch(() => props.value, v => { own.value = v; });
+  const update = (v: unknown): void => {
+    own.value = v;
+    emit('update', v);
+  };
+  return () => h('control', { field: props.def.key, value: own.value, onUpdate: update });
+}, { props: ['def', 'value'], emits: ['update'], inheritAttrs: false });
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -117,7 +130,36 @@ test('设置页：组件自行读写的设置项排在配置项之后，经登�
   assert.deepEqual(shown(root), [['sound', true], ['dark', true]]);
   assert.deepEqual(saved, []);
   await update(byTag(root, 'control')[0], false);
-  assert.deepEqual(saved, [['a.comp', 'sound', false]]);
+  assert.deepEqual(saved, [{ kind: 'configs', id: 'a.comp', values: { sound: false } }]);
+});
+
+test('设置页：配置项保存失败时，控件和文字框回到保存着的值，控件不重建(焦点保留)，原因显示在说明的位置；再次修改仍交给宿主保存', async () => {
+  store.comps.rows = [component('a.comp', {
+    config: { volume: 0.5, name: '甲' },
+    settings: [{ type: 'number', key: 'volume', label: '音量', default: 1 }, { type: 'text', key: 'name', label: '名字', default: '' }],
+  })];
+  windows.settings = [{ id: 'look', title: '外观', order: 0, owner: 'a.comp', keys: ['volume', 'name'], rows: [], component: null }];
+  const root = mount(await load('../components/window-settings/src/SettingsPage.vue'));
+  const name = (): FakeNode => byTag(root, 'input')[1] ?? assert.fail('没有文字框');
+  // 在文字框里输入后离开
+  const rename = async (text: string): Promise<void> => {
+    await update(name(), text);
+    fire(name(), 'onBlur');
+    await flush();
+  };
+  const volume = byTag(root, 'control')[0];
+  diskFull = true;
+  await update(volume, 0.9);
+  assert.deepEqual(shown(root), [['volume', 0.5]]);
+  assert.ok(byTag(root, 'control')[0] === volume, '控件重建了');
+  assert.match(shownText(root), /disk full/);
+  await rename('乙');
+  assert.equal(name().props['value'], '甲');
+  diskFull = false;
+  await update(volume, 0.9);
+  await rename('乙');
+  assert.deepEqual(saved, [{ kind: 'configs', id: 'a.comp', values: { volume: 0.9 } }, { kind: 'configs', id: 'a.comp', values: { name: '乙' } }]);
+  assert.doesNotMatch(shownText(root), /disk full/);
 });
 
 test('设置页：组件自行读写的设置项保存失败时，原因显示在说明的位置，下一次保存成功后恢复说明', async () => {

@@ -3,8 +3,9 @@
 import { computed, ref } from 'vue';
 import { NInput } from 'naive-ui';
 import { Search } from '@lucide/vue';
-import { isVisible, locale, setConfig, store, textOf, windows } from '@konkon-lab/foxpanel-window';
+import { isVisible, locale, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, SettingDef, WindowSettingRow } from '@konkon-lab/foxpanel-sdk';
+import { saveComponents } from '../../_shared/window/save-components.ts';
 import SettingRow from './SettingRow.vue';
 import { t } from './i18n.ts';
 
@@ -58,7 +59,7 @@ const sections = computed<Section[]>(() => {
         <component :is="p.custom" v-if="p.custom" />
         <setting-row
           v-for="d in p.defs" :key="`${p.row.id}.${d.key}`" :owner="p.row.id" :def="d" :value="p.row.config[d.key]" :config="p.row.config"
-          :set="(v: unknown) => setConfig(p.row.id, d.key, v)"
+          :set="(v: unknown) => saveComponents({ kind: 'configs', id: p.row.id, values: { [d.key]: v } })"
         />
         <setting-row v-for="r in p.rows" :key="`${p.row.id}:${r.def.key}`" :owner="p.row.id" :def="r.def" :value="r.get()" :config="{}" :set="(v: unknown) => r.set(v)" />
       </template>

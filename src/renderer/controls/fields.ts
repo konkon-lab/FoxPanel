@@ -70,7 +70,7 @@ export function shownValue(d: SettingDef, value: unknown, options: readonly Drop
   return d.type === 'provider' && !options.some(o => o.value === text) ? '' : text;
 }
 
-// 改组件 id 的一项设置并保存
+// 改组件 id 的一项设置并保存；保存失败时设置不变，由核心写一行警告
 export function setConfig(id: string, key: string, value: unknown): void {
   void fox.compSet({ kind: 'configs', id, values: { [key]: value } });
 }

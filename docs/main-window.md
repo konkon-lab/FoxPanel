@@ -115,7 +115,7 @@
 | `componentName` | 组件的名字：用户重命名过的优先，否则是清单里按界面语言的名字(和组件页显示的一致)；没有这个组件时是 id |
 | `textOf`、`isVisible`、`shapeOf`、`defineMessages`、`compareVersions` | 多语言文字取值、配置项的显示条件、由清单确定组件的形式、定义文案表、比较版本号 |
 | `SettingControl` | 按 Schema 画一项设置的控件，和组件页的一样(见下) |
-| `setConfig(id, key, value)` | 改组件 `id` 的一项设置并保存 |
+| `setConfig(id, key, value)` | 改组件 `id` 的一项设置并保存；保存失败时设置不变，运行日志记一行警告 |
 
 #### SettingControl
 
@@ -130,7 +130,7 @@
 | `width` | 可选，下拉框的宽度(px)，默认 220 |
 | `dropOnly` | 可选，为真时开关以外的类型都画成下拉(窄的卡片用，仪表盘的快捷设置卡) |
 
-只发 `update`(新值：`boolean`、`number` 或 `string`)，不保存：立即保存的地方在 `update` 里调 `setConfig`(设置页、仪表盘)，先改草稿的地方把值放进草稿(组件页)。
+只发 `update`(新值：`boolean`、`number` 或 `string`)，不保存：立即保存的地方在 `update` 里保存(仪表盘调 `setConfig`，设置页见「设置页」)，先改草稿的地方把值放进草稿(组件页)。
 
 ### 加载组件
 
@@ -457,7 +457,7 @@
 
 `rows` 的每一项是 `WindowSettingRow`：`def` 与清单里的设置项同一格式(`SettingDef`)，画法相同；`get()` 给出当前的值，取自响应式的数据；`set(值)` 保存，返回的 promise 拒绝时原因显示在这一行说明的位置。值不属于组件配置的设置(如宿主保存的应用设置)用它登记。
 
-配置项在设置页改了立即保存到登记它的组件的配置(文字框在离开或回车时保存)。设置页能画开关、选择(下拉或分段按钮)、数字(步进器或滑块)、文字四种，控件和组件页的一样(`SettingControl`)：清单写了 `custom: true` 的选择项，下拉底部能输入值，输入的值不在选项里时照样显示；别的类型显示成「在组件页设置」按钮(能画哪几种在 `drawable.ts` 的 `isDrawable`)。登记了、设置页又能画的项只在设置页改，组件详情里不显示(服务 `settings` 的 `edits(组件 id, 配置项)`)。
+配置项在设置页改了立即保存到登记它的组件的配置(文字框在离开或回车时保存)。配置项和 `rows` 保存失败时，原因显示在这一行说明的位置，控件回到保存着的值。设置页能画开关、选择(下拉或分段按钮)、数字(步进器或滑块)、文字四种，控件和组件页的一样(`SettingControl`)：清单写了 `custom: true` 的选择项，下拉底部能输入值，输入的值不在选项里时照样显示；别的类型显示成「在组件页设置」按钮(能画哪几种在 `drawable.ts` 的 `isDrawable`)。登记了、设置页又能画的项只在设置页改，组件详情里不显示(服务 `settings` 的 `edits(组件 id, 配置项)`)。
 
 设置组件提供主窗口服务 `settings`，其中 `sections` 是常规、外观、更新与关于三个节的 id、标题和顺序，其他组件据此放置自身配置；显卡、虚拟麦克风是设置组件单独登记的两节：
 
@@ -532,7 +532,7 @@
 |---|---|
 | `PageHead.vue`、`ActionHead.vue`、`IconAction.vue` | 页面的标题行和标题行里的图标按钮 |
 | `DetailSection.vue`、`DetailRow.vue` | 详情页的一节和节里的一行。行框只在 `DetailRow.vue`：名字和说明、右边的控件、最右 32px 一列的菜单、行下整行宽的内容(表格、进度条)、改动标记，和各行之间、末行下边的线；组件设置、模型文件等各种行都放在里面 |
-| `HostSettings.vue`、`save-components.ts` | 详情页里由宿主保存的「基础设置」一节，和这些设置保存组件设置的改动所用的 `saveComponents`(失败时抛出原因) |
+| `HostSettings.vue`、`save-components.ts` | 详情页里由宿主保存的「基础设置」一节，和这些设置、设置页的配置项保存组件设置的改动所用的 `saveComponents`(失败时抛出原因) |
 | `RowButton.vue`、`Notice.vue`、`StatusBadge.vue`、`TagLabel.vue` | 行里的小按钮、提示条(左边一条色带)、写出当前状态的徽标(模型文件、在线记录、更新)、名称旁的小标签(市场卡片、分组页的成员、虚拟麦克风) |
 | `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。各行是 `LibraryState` 的各组(`components/_shared/pack-state.ts`)加上组件给的名称和用途，按钮发出 `ModelsOp`。本地的合成服务、识别服务、翻译服务和截图翻译组件用 |
 | `DialogFrame.vue`、`DialogBox.vue` | 对话框的外框(弹窗，卡片的底色、边线、圆角和阴影；宽度和名称由使用处给出)，和放在外框里的小对话框：标题、正文、底部靠右的一排按钮。预装组件的对话框均使用外框，其余的属性(按 Esc 和点击遮罩是否关闭、是否自动取得焦点等)原样传给 `n-modal` |
