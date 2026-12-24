@@ -175,7 +175,7 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
   electron.picked = { canceled: false, filePaths: [work] };
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
   assert.equal(r.scans(), 3);
-  assert.equal(r.manager.store.get('test.dev')?.dev, true);
+  assert.deepEqual(r.manager.store.get('test.dev')?.source, { kind: 'dev', root: work });
   assert.deepEqual(r.settings().order, ['test.dev']);
   // 文件夹里的文件改了：监视排定一次重载，过 RELOAD_MS 才进行
   writeComponent(path.join(r.root, 'work'), 'test.dev', { version: '1.1.0' });
@@ -204,6 +204,36 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
   electron.picked = { canceled: true, filePaths: [] };
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
   assert.deepEqual(r.settings().dev, []);
+});
+
+test('移除不能加载的组件按来源处理：npm 包从组件项目中卸载，开发文件夹只取消登记；均不影响同 id 的已装组件', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.dev');
+    writeComponent(path.join(dir, 'node_modules'), 'test.dev', { version: 'x' }, PACKAGE);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '1.0.0' } }));
+  });
+  const work = writeComponent(path.join(r.root, 'work'), 'test.dev', { version: '2.0.0' });
+  const pkg = path.join(r.dir, 'node_modules', PACKAGE);
+  const version = (): string | undefined => r.manager.store.get('test.dev')?.manifest.version;
+  const broken = async (): Promise<[string, string, boolean][]> => (await r.list()).broken.map(b => [b.folder, b.name, b.dev]);
+  r.manager.start();
+  await invoke(IPC.compSet, { kind: 'devMode', on: true });
+  electron.picked = { canceled: false, filePaths: [work] };
+  assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
+  assert.equal(version(), '2.0.0');
+  // 登记之后清单变为不合格，使用已装的一份
+  writeComponent(path.join(r.root, 'work'), 'test.dev', { version: 'x' });
+  await invoke(IPC.compSet, { kind: 'devMode', on: false });
+  await invoke(IPC.compSet, { kind: 'devMode', on: true });
+  assert.equal(version(), '1.0.0');
+  assert.deepEqual(await broken(), [[pkg, PACKAGE, false], [work, 'test.dev', true]]);
+  assert.deepEqual(await invoke(IPC.compRemoveBroken, work), { ok: true });
+  assert.deepEqual([r.settings().dev, fs.existsSync(path.join(work, 'component.json'))], [[], true]);
+  assert.deepEqual(await broken(), [[pkg, PACKAGE, false]]);
+  electron.fork = () => assert.fail('卸载不运行 yarn');
+  assert.deepEqual(await invoke(IPC.compRemoveBroken, pkg), { ok: true });
+  assert.deepEqual([r.manager.yarn.dependencies(), fs.existsSync(pkg), await broken()], [{}, false, []]);
+  assert.deepEqual([version(), r.settings().order, r.bus], ['1.0.0', ['test.dev'], []]);
 });
 
 test('开发文件夹里面板的入口文件保存后：触发监视、通知宿主组件已变更，该面板的计划(页面的重载签名)随之更新，其他面板的计划不变', async t => {
@@ -373,7 +403,7 @@ test('npm 安装、卸载均重新扫描；参数无效的请求不执行', asyn
   assert.equal(r.scans(), 1);
   assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }), { ok: true });
   assert.equal(r.scans(), 2);
-  assert.equal(r.manager.store.get('test.npm')?.npm, PACKAGE);
+  assert.deepEqual(r.manager.store.get('test.npm')?.source, { kind: 'npm', name: PACKAGE });
   assert.deepEqual(r.settings().order, ['test.npm']);
   assert.equal(r.changed.length, 1);
   // 按组件 id 卸载经 npm 安装的组件：卸载对应的包
@@ -395,12 +425,11 @@ test('从源码运行：同 id 的 npm 包能安装和卸载，构建产物生�
   await invoke(IPC.compSecret, 'test.npm', 'apiKey', 'sk-1');
   await invoke(IPC.storageCall, 'test.npm', { op: 'set', key: 'k', value: 1 });
   assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }), { ok: true });
-  assert.equal(r.manager.store.get('test.npm')?.workspace, true);
-  assert.equal(r.manager.store.get('test.npm')?.npm, undefined);
+  assert.deepEqual(r.manager.store.get('test.npm')?.source, { kind: 'built' });
   assert.deepEqual(r.manager.yarn.dependencies(), { [PACKAGE]: '1.0.0' });
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', PACKAGE, 'component.json')), true);
   assert.deepEqual(await invoke(IPC.compNpm, { op: 'remove', name: PACKAGE }), { ok: true });
-  assert.equal(r.manager.store.get('test.npm')?.workspace, true);
+  assert.deepEqual(r.manager.store.get('test.npm')?.source, { kind: 'built' });
   assert.equal(r.settings().config['test.npm']?.['n'], 7);
   assert.equal(r.manager.secrets.has('test.npm', 'apiKey'), true);
   assert.equal(await invoke(IPC.storageCall, 'test.npm', { op: 'get', key: 'k' }), 1);
@@ -426,14 +455,14 @@ test('卸载覆盖同 id 文件夹组件的 npm 包：设置、secret、数据�
   });
   r.manager.start();
   electron.fork = fakeYarn('test.x', {});
-  assert.equal(r.manager.store.get('test.x')?.npm, PACKAGE);
+  assert.deepEqual(r.manager.store.get('test.x')?.source, { kind: 'npm', name: PACKAGE });
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.x', values: { n: 5 } }), { ok: true });
   assert.deepEqual(await invoke(IPC.compSecret, 'test.x', 'apiKey', 'sk-1'), { ok: true });
   await invoke(IPC.storageCall, 'test.x', { op: 'set', key: 'k', value: 1 });
 
   assert.deepEqual(await invoke(IPC.compRemove, 'test.x'), { ok: true });
   const left = r.manager.store.get('test.x');
-  assert.deepEqual([left?.npm, left?.manifest.version], [undefined, '1.0.0']);
+  assert.deepEqual([left?.source, left?.manifest.version], [{ kind: 'zip' }, '1.0.0']);
   assert.deepEqual(r.settings().config, { 'test.x': { n: 5 } });
   assert.equal(r.manager.secrets.has('test.x', 'apiKey'), true);
   assert.equal(await invoke(IPC.storageCall, 'test.x', { op: 'get', key: 'k' }), 1);
@@ -484,7 +513,7 @@ test('启动时预装组件安装到组件项目，新安装的排在顺序末�
   assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
   assert.deepEqual(r.manager.active.list.map(c => c.manifest.id), ['test.on', 'test.old']);
   assert.deepEqual(r.manager.yarn.dependencies(), { 'foxpanel-component-test-held': '1.0.0', 'foxpanel-component-test-on': '1.0.0' });
-  assert.equal(r.manager.store.get('test.on')?.npm, 'foxpanel-component-test-on');
+  assert.deepEqual(r.manager.store.get('test.on')?.source, { kind: 'npm', name: 'foxpanel-component-test-on' });
   assert.equal(r.manager.store.get('test.on')?.dir, path.join(r.dir, 'node_modules', 'foxpanel-component-test-on'));
   // 卸载一个预装组件：不运行 yarn；再次启动时不重新安装
   electron.fork = () => { throw new Error('卸载包时不应运行 yarn'); };
@@ -532,7 +561,7 @@ test('从源码运行：预装组件不安装到组件项目，直接读取构�
   assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
   assert.deepEqual(r.manager.yarn.dependencies(), {});
   const on = r.manager.store.get('test.on');
-  assert.deepEqual([on?.workspace, on?.npm, on?.dir], [true, undefined, path.join(r.root, 'pre', 'test.on')]);
+  assert.deepEqual([on?.source, on?.dir], [{ kind: 'built' }, path.join(r.root, 'pre', 'test.on')]);
   assert.deepEqual(await invoke(IPC.compRemove, 'test.on'), { ok: false, error: '从源码运行时，随程序附带的组件不能卸载' });
   assert.ok(r.manager.store.get('test.on'));
   assert.deepEqual(r.bus, []);

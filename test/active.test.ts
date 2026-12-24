@@ -8,7 +8,7 @@ import { EMPTY, installed } from './store-views.ts';
 // 在用与生效的判定：组件在内存里，由清单直接得出，不读磁盘。
 
 // 只在这次运行加载的组件
-const extraOf = (id: string, extra: Record<string, unknown>): Installed => ({ ...installed(id, extra), extra: true });
+const extraOf = (id: string, extra: Record<string, unknown>): Installed => ({ ...installed(id, extra), source: { kind: 'session' } });
 
 const service = (provides: string[], more: Record<string, unknown> = {}): Record<string, unknown> => ({ main: 'main.js', provides, ...more });
 const part = (slot: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ page: 'page.js', slot, ...more });

@@ -72,7 +72,7 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   const packed = new Set<string>();
   for (const src of packDirs(deps.packs)) {
     const label = path.basename(src);
-    const content = loadPackage(src, false);
+    const content = loadPackage(src);
     const pkg = readPackage(src);
     if (!content.ok || !content.pack || !pkg || !isPackName(pkg.name) || pkg.version !== content.pack.manifest.version) {
       deps.log('bundled package is invalid', 'error', label);

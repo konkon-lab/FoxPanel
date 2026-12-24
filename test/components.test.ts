@@ -261,14 +261,20 @@ test('开发文件夹：同 id 优先于已装的，文件指向开发文件夹�
   component(path.join(root, 'installed'), 'test.x');
   component(path.join(root, 'work'), 'test.x', { version: '2.0.0' });
   component(path.join(root, 'work'), 'bad', { version: 'x' });
-  store.scan([path.join(root, 'work', 'test.x'), path.join(root, 'work', 'bad')]);
+  const work = path.join(root, 'work', 'test.x');
+  const bad = path.join(root, 'work', 'bad');
+  store.scan([work, bad]);
   assert.equal(store.all.length, 1);
-  assert.equal(store.all[0]?.dev, true);
+  assert.deepEqual(store.all[0]?.source, { kind: 'dev', root: work });
   assert.equal(store.all[0]?.manifest.version, '2.0.0');
-  assert.ok(store.resolve('test.x', 'page.js')?.startsWith(path.join(root, 'work')));
-  assert.equal(store.broken[0]?.dev, true);
+  assert.ok(store.resolve('test.x', 'page.js')?.startsWith(work));
+  assert.deepEqual(store.broken.map(b => [b.folder, b.source]), [[bad, { kind: 'dev', root: bad }]]);
+  // 开发文件夹里的一份不合格：使用已装的
+  component(path.join(root, 'work'), 'test.x', { version: 'x' });
+  store.scan([work]);
+  assert.deepEqual([store.all[0]?.source, store.broken.map(b => b.folder)], [{ kind: 'zip' }, [work]]);
   store.scan([]);
-  assert.equal(store.all[0]?.dev, false);
+  assert.deepEqual(store.all[0]?.source, { kind: 'zip' });
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -279,10 +285,10 @@ test('npm 装的组件：读 node_modules/<包名>，同 id 时优先于文件�
   component(path.join(installed, 'node_modules', '@me'), 'foxpanel-component-x', { id: 'test.x', version: '3.0.0' });
   component(path.join(installed, 'node_modules'), 'foxpanel-component-bad', { id: 'test.bad', version: 'x' });
   store.scan([], { '@me/foxpanel-component-x': '3.0.0', 'foxpanel-component-bad': '1.0.0' });
-  assert.deepEqual(store.all.map(c => [c.manifest.id, c.manifest.version, c.npm]), [['test.x', '3.0.0', '@me/foxpanel-component-x']]);
+  assert.deepEqual(store.all.map(c => [c.manifest.id, c.manifest.version, c.source]), [['test.x', '3.0.0', { kind: 'npm', name: '@me/foxpanel-component-x' }]]);
   assert.deepEqual(store.broken.map(b => b.name), ['foxpanel-component-bad']);
   store.scan([]);
-  assert.deepEqual(store.all.map(c => [c.manifest.version, c.npm]), [['1.0.0', undefined]]);
+  assert.deepEqual(store.all.map(c => [c.manifest.version, c.source]), [['1.0.0', { kind: 'zip' }]]);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -1427,7 +1433,7 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   assert.deepEqual(applyPatch(s, { kind: 'order', ids: ['a.side', 'a.vr'] }, store.all).order, ['a.side', 'a.vr']);
   // 它的文件照常能取到
   assert.equal(store.resolve('dev.display', 'page.js'), path.join(dev, 'dev.display', 'page.js'));
-  assert.equal(store.get('dev.display')?.extra, true);
+  assert.deepEqual(store.get('dev.display')?.source, { kind: 'session' });
   fs.rmSync(root, { recursive: true, force: true });
 });
 

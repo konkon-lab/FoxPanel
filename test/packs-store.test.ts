@@ -9,7 +9,7 @@ import { systemClock } from '../src/main/clock.ts';
 import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled, readPackage } from '../src/main/components/preinstalled.ts';
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
-import { packageIds, TAR } from '../src/main/components/package.ts';
+import { packageIds, TAR, type InstallSource } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
@@ -17,6 +17,8 @@ import { packSummary, writePack } from './pack-helpers.ts';
 import { EMPTY, rowsOf } from './store-views.ts';
 
 const PACK = '@test/foxpanel-pack-x';
+const NPM: InstallSource = { kind: 'npm', name: PACK };   // npm 包 PACK 里的组件的来源
+const BUILT: InstallSource = { kind: 'built' };
 const IDS = ['test.main', 'test.tts', 'test.asr'];
 
 // 临时文件夹：组件项目 dir、预装组件 pre、预装的组合包 packs
@@ -48,9 +50,9 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
   single(moduleDir(r.dir, 'foxpanel-component-solo'), 'test.solo');
   const s = store(r);
   s.scan([], { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
-  assert.deepEqual(s.all.map(c => [c.manifest.id, c.npm, c.pack, c.dir]), [
-    ...IDS.map(id => [id, PACK, PACK, path.join(moduleDir(r.dir, PACK), id.split('.')[1] ?? '')]),
-    ['test.solo', 'foxpanel-component-solo', undefined, moduleDir(r.dir, 'foxpanel-component-solo')],
+  assert.deepEqual(s.all.map(c => [c.manifest.id, c.source, c.pack, c.dir]), [
+    ...IDS.map(id => [id, NPM, PACK, path.join(moduleDir(r.dir, PACK), id.split('.')[1] ?? '')]),
+    ['test.solo', { kind: 'npm', name: 'foxpanel-component-solo' }, undefined, moduleDir(r.dir, 'foxpanel-component-solo')],
   ]);
   assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', description: 'D', version: '1.0.0', license: 'MIT', main: 'test.main', ids: IDS, lead: 'test.main' }]);
   assert.deepEqual(s.broken, []);
@@ -85,7 +87,7 @@ test('扫描：组合包内任一组件不合格时，整包记为一项加载�
       const s = store(r);
       s.scan([], { [PACK]: '1.0.0' });
       assert.deepEqual([s.all.length, s.packs.length], [0, 0]);
-      assert.deepEqual(s.broken.map(b => [b.folder, b.name, b.dev]), [[at, PACK, false]]);
+      assert.deepEqual(s.broken.map(b => [b.folder, b.name, b.source]), [[at, PACK, NPM]]);
       assert.match(s.broken[0]?.errors.join('；') ?? '', error);
     });
   }
@@ -100,9 +102,9 @@ test('扫描：从源码运行时读取构建产物中的组合包，不被同 i
   const s = store(r, true);
   s.scan([], { [PACK]: '0.9.0' });
   assert.deepEqual(r.logs, []);
-  assert.deepEqual(s.all.map(c => [c.manifest.id, c.manifest.version, c.workspace, c.npm, c.pack]).sort(), [
-    ['test.asr', '1.0.0', true, undefined, PACK], ['test.main', '1.0.0', true, undefined, PACK], ['test.mt', '0.9.0', undefined, PACK, PACK],
-    ['test.solo', '1.0.0', true, undefined, undefined], ['test.tts', '1.0.0', true, undefined, PACK],
+  assert.deepEqual(s.all.map(c => [c.manifest.id, c.manifest.version, c.source, c.pack]).sort(), [
+    ['test.asr', '1.0.0', BUILT, PACK], ['test.main', '1.0.0', BUILT, PACK], ['test.mt', '0.9.0', NPM, PACK],
+    ['test.solo', '1.0.0', BUILT, undefined], ['test.tts', '1.0.0', BUILT, PACK],
   ]);
   assert.equal(s.get('test.tts')?.dir, path.join(r.packs, 'x', 'tts'));
   // 同一标识读取到两份：信息取构建产物的，与使用中的组件一致；只在 npm 包里的组件并入
@@ -110,19 +112,22 @@ test('扫描：从源码运行时读取构建产物中的组合包，不被同 i
   // 安装版不读构建产物
   const packed = store(r);
   packed.scan([], { [PACK]: '0.9.0' });
-  assert.deepEqual(packed.all.map(c => [c.manifest.version, c.npm]), [...IDS, 'test.mt'].map(() => ['0.9.0', PACK]));
+  assert.deepEqual(packed.all.map(c => [c.manifest.version, c.source]), [...IDS, 'test.mt'].map(() => ['0.9.0', NPM]));
 
   // 开发文件夹：组合包根目录展开成几个组件；没有 package.json 时标识是文件夹名
   const dev = writePack(path.join(r.root, 'dev-pack'), { version: '2.0.0', members: ['test.tts', 'test.new'], pkg: null });
   s.scan([dev], { [PACK]: '0.9.0' });
-  assert.deepEqual(['test.tts', 'test.new'].map(id => [s.get(id)?.dev, s.get(id)?.pack, s.get(id)?.manifest.version]), [[true, 'dev-pack', '2.0.0'], [true, 'dev-pack', '2.0.0']]);
+  for (const id of ['test.tts', 'test.new']) {
+    const c = s.get(id);
+    assert.deepEqual([c?.source, c?.pack, c?.manifest.version, c?.dir], [{ kind: 'dev', root: dev }, 'dev-pack', '2.0.0', path.join(dev, id.split('.')[1] ?? '')]);
+  }
   assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids, p.lead]), [[PACK, 'test.main', ['test.main', 'test.asr', 'test.mt'], 'test.main'], ['dev-pack', null, ['test.tts', 'test.new'], 'test.tts']]);
   // 不合格的开发文件夹
   fs.rmSync(path.join(dev, 'new', 'component.json'));
   s.scan([dev], {});
-  assert.deepEqual(s.broken.map(b => [b.folder, b.name, b.dev]), [[dev, 'dev-pack', true]]);
+  assert.deepEqual(s.broken.map(b => [b.folder, b.name, b.source]), [[dev, 'dev-pack', { kind: 'dev', root: dev }]]);
   assert.equal(s.get('test.new'), undefined);
-  assert.equal(s.get('test.tts')?.workspace, true);
+  assert.deepEqual(s.get('test.tts')?.source, BUILT);
 });
 
 test('扫描：从源码运行时构建产物里的组合包不合格，记错误日志，同 id 的 npm 包照常加载', t => {
@@ -133,7 +138,7 @@ test('扫描：从源码运行时构建产物里的组合包不合格，记错�
   const s = store(r, true);
   s.scan([], { [PACK]: '1.0.0' });
   assert.ok(r.logs.some(text => text.startsWith('x cannot load:')));
-  assert.deepEqual(s.all.map(c => [c.manifest.id, c.npm, c.workspace]), IDS.map(id => [id, PACK, undefined]));
+  assert.deepEqual(s.all.map(c => [c.manifest.id, c.source]), IDS.map(id => [id, NPM]));
 });
 
 test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 zip 安装组合包', t => {
@@ -338,8 +343,8 @@ test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、n
   assert.deepEqual(r.logs, [`info x ${old('test.main')} replaced by ${PACK}`, `info x ${old('test.tts')} replaced by ${PACK}`, 'info x installed 2.0.0']);
   const s = store(r);
   s.scan([], deps(r.dir) as Record<string, string>);
-  assert.deepEqual(s.all.map(c => [c.manifest.id, c.npm, c.manifest.version]).sort(), [
-    ['test.asr', PACK, '2.0.0'], ['test.main', PACK, '2.0.0'], ['test.other', old('test.other'), '1.0.0'], ['test.tts', PACK, '2.0.0'],
+  assert.deepEqual(s.all.map(c => [c.manifest.id, c.source, c.manifest.version]).sort(), [
+    ['test.asr', NPM, '2.0.0'], ['test.main', NPM, '2.0.0'], ['test.other', { kind: 'npm', name: old('test.other') }, '1.0.0'], ['test.tts', NPM, '2.0.0'],
   ]);
   assert.deepEqual(s.broken, []);
 });

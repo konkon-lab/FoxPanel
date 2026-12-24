@@ -41,7 +41,7 @@ export interface PackSource {
 
 // 读一个组合包文件夹；pack.json 或任一个组件不合格时抛出异常
 export function readPack(dir: string): PackSource {
-  const r = loadPackage(dir, false);
+  const r = loadPackage(dir);
   if (!r.ok) throw new Error(r.errors.join('；'));
   if (!r.pack) throw new Error(`${dir} 里没有 ${PACK_FILE}`);
   return { pack: r.pack.manifest, members: r.items.map(item => ({ folder: path.basename(item.dir), manifest: item.manifest })) };

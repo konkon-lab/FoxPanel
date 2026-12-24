@@ -45,7 +45,7 @@ export class ZipComponents {
         if (!sub || more.length || !fs.existsSync(path.join(root, sub.name, MANIFEST))) throw new Error(`包里没有 ${MANIFEST}`);
         root = path.join(root, sub.name);
       }
-      const r = loadComponent(root, false);
+      const r = loadComponent(root);
       if (!r.ok) throw new Error(r.errors.join('；'));
       const m = r.item.manifest;
       this.refusePacked(m.id);
@@ -95,7 +95,7 @@ export class ZipComponents {
 
   // 删掉组件目录里一个不能加载的文件夹
   removeBroken(folder: string): void {
-    const b = this.catalog.broken.find(x => x.folder === folder && !x.dev);
+    const b = this.catalog.broken.find(x => x.folder === folder && x.source.kind === 'zip');
     if (!b) throw new Error('文件夹不存在');
     fs.rmSync(folder, { recursive: true, force: true });
   }

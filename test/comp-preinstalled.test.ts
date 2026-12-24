@@ -73,7 +73,8 @@ test('预装组件：首次装进 node_modules/<包名>/，依赖清单写精确
   // 组件目录扫出来的是带包名的 npm 包
   const store = new ComponentStore({ dir: r.dir, preinstalled: r.pre, log: () => undefined });
   store.scan([], r.deps());
-  assert.deepEqual(store.all.map(c => [c.manifest.id, c.npm]).sort(), [['yanuo.a', '@test/foxpanel-component-a'], ['yanuo.b', '@test/foxpanel-component-b']]);
+  assert.deepEqual(['yanuo.a', 'yanuo.b'].map(id => store.get(id)?.source), [{ kind: 'npm', name: '@test/foxpanel-component-a' }, { kind: 'npm', name: '@test/foxpanel-component-b' }]);
+  assert.equal(store.all.length, 2);
   fs.rmSync(r.root, { recursive: true, force: true });
 });
 
@@ -167,8 +168,8 @@ test('从源码运行：有效的预装构建优先于同 id 的旧版和新版 
   const store = new ComponentStore({ dir: r.dir, preinstalled: r.pre, workspace: true, log: () => undefined });
   bundle(r.dir, 'yanuo.a', '0.5.0');
   store.scan([]);
-  assert.deepEqual(store.all.map(c => [c.manifest.id, c.manifest.version, c.workspace, c.dir]), [
-    ['yanuo.a', '1.0.0', true, path.join(r.pre, 'yanuo.a')], ['yanuo.b', '1.0.0', true, path.join(r.pre, 'yanuo.b')],
+  assert.deepEqual(store.all.map(c => [c.manifest.id, c.manifest.version, c.source, c.dir]), [
+    ['yanuo.a', '1.0.0', { kind: 'built' }, path.join(r.pre, 'yanuo.a')], ['yanuo.b', '1.0.0', { kind: 'built' }, path.join(r.pre, 'yanuo.b')],
   ]);
   assert.ok(!fs.existsSync(path.join(r.dir, 'node_modules')));
   npmBundle(r.dir, 'yanuo.a', '0.9.0');
@@ -178,12 +179,12 @@ test('从源码运行：有效的预装构建优先于同 id 的旧版和新版 
   store.scan([], npm);
   for (const id of ['yanuo.a', 'yanuo.b']) {
     const item = store.get(id);
-    assert.deepEqual([item?.manifest.version, item?.workspace, item?.npm], ['1.0.0', true, undefined]);
+    assert.deepEqual([item?.manifest.version, item?.source], ['1.0.0', { kind: 'built' }]);
     const page = store.resolve(id, 'page.js');
     assert.equal(page, path.join(r.pre, id, 'page.js'));
     assert.equal(fs.readFileSync(page ?? assert.fail('找不到预装页面'), 'utf8'), `// ${id} 1.0.0`);
   }
-  assert.deepEqual([store.get('test.other')?.manifest.version, store.get('test.other')?.npm], ['3.0.0', pkgName('test.other')]);
+  assert.deepEqual([store.get('test.other')?.manifest.version, store.get('test.other')?.source], ['3.0.0', { kind: 'npm', name: pkgName('test.other') }]);
   assert.equal(store.resolve('test.other', 'page.js'), path.join(thirdParty, 'page.js'));
   const installed = new ComponentStore({ dir: r.dir, preinstalled: r.pre, log: () => undefined });
   installed.scan([], npm);
@@ -205,7 +206,7 @@ test('从源码运行：缺失或清单损坏的预装构建允许 npm 包兜底
   store.scan([], Object.fromEntries(ids.map(id => [pkgName(id), '2.0.0'])));
   for (const [index, id] of ids.entries()) {
     const item = store.get(id);
-    assert.deepEqual([item?.manifest.version, item?.workspace, item?.npm], ['2.0.0', undefined, pkgName(id)]);
+    assert.deepEqual([item?.manifest.version, item?.source], ['2.0.0', { kind: 'npm', name: pkgName(id) }]);
     assert.equal(store.resolve(id, 'page.js'), path.join(dirs[index] ?? assert.fail('缺少 npm 目录'), 'page.js'));
     assert.ok(r.logs.some(text => text.startsWith(`${id} cannot load:`)));
   }
@@ -228,8 +229,8 @@ test('从源码运行：开发文件夹覆盖预装构建，只在本次运行�
   store.scan(ids.map(id => path.join(dev, id)), Object.fromEntries(ids.map(id => [pkgName(id), '2.0.0'])));
   const a = store.get('yanuo.a');
   const b = store.get('yanuo.b');
-  assert.deepEqual([a?.manifest.version, a?.dev, a?.workspace, a?.npm], ['3.0.0', true, undefined, undefined]);
-  assert.deepEqual([b?.manifest.version, b?.extra, b?.workspace, b?.npm], ['4.0.0', true, undefined, undefined]);
+  assert.deepEqual([a?.manifest.version, a?.source], ['3.0.0', { kind: 'dev', root: path.join(dev, 'yanuo.a') }]);
+  assert.deepEqual([b?.manifest.version, b?.source], ['4.0.0', { kind: 'session' }]);
   assert.equal(store.resolve('yanuo.a', 'page.js'), path.join(dev, 'yanuo.a', 'page.js'));
   assert.equal(store.resolve('yanuo.b', 'page.js'), path.join(extra, 'yanuo.b', 'page.js'));
 });

@@ -9,7 +9,7 @@ import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
 import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
 import { DEFAULT_MARKET } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
-import type { Installed } from './package.ts';
+import { isSession, type Installed } from './package.ts';
 
 const NAME_MAX = 40;                      // 分组名、显示名的最大长度(字符)
 const GROUP_ID = /^[a-z0-9-]{1,32}$/;     // 分组 id 的格式
@@ -178,7 +178,7 @@ export function checkValue(d: SettingDef, v: unknown): unknown {
 
 // provider 设置项能选的组件：装着的(不含只在这次运行加载的)、清单 provides 里有那个服务、不是设置的主人 owner
 export function isPick(c: Installed, service: string, owner: string): boolean {
-  return !c.extra && c.manifest.id !== owner && c.manifest.provides?.includes(service) === true;
+  return !isSession(c) && c.manifest.id !== owner && c.manifest.provides?.includes(service) === true;
 }
 
 // 组件 id 开着时，把它依赖的组件里关着的打开，返回新设置；它关着、没装或没有要打开的时原样返回。
@@ -187,14 +187,14 @@ export function isPick(c: Installed, service: string, owner: string): boolean {
 export function openDependencies(s: ComponentSettings, id: string, all: readonly Installed[]): ComponentSettings {
   const closed = new Set(s.off);
   const before = closed.size;
-  const isOpen = (c: Installed): boolean => c.extra === true || !closed.has(c.manifest.id);
+  const isOpen = (c: Installed): boolean => isSession(c) || !closed.has(c.manifest.id);
   const owner = all.find(c => c.manifest.id === id);
   if (!owner || !isOpen(owner)) return s;
   const seen = new Set<string>();
   const visit = (c: Installed): void => {
     if (seen.has(c.manifest.id)) return;
     seen.add(c.manifest.id);
-    if (!c.extra) closed.delete(c.manifest.id);
+    if (!isSession(c)) closed.delete(c.manifest.id);
     for (const name of needsOf(c.manifest)) {
       const providers = all.filter(x => x.manifest.provides?.includes(name));
       const chosen = providers.find(x => x.manifest.id === s.chosen[name]);

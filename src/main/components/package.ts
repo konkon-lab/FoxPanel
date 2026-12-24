@@ -10,28 +10,46 @@ import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shar
 import { errorText, isObject } from '../../shared/util.ts';
 import { insideDir } from '../paths.ts';
 
-export interface Installed {
+// 从一个文件夹读取的组件
+export interface ComponentContent {
   dir: string;
   manifest: Manifest;
-  dev: boolean;
   code: boolean;         // 带代码(见 hasCode)
-  extra?: true;          // 只在这次运行加载的(见 ComponentStoreDeps.extra)
-  npm?: string;          // npm 包：包名
-  workspace?: true;      // 直接读的构建产物(见 ComponentStoreDeps.workspace)
-  pack?: string;         // 属于组合包：包的标识(见 PackInfo.name)；dir 是包文件夹里的子文件夹
   data?: unknown;        // 读好的数据文件(清单的 data；格式由画它的服务校验)
 }
 
 // 从一个包文件夹读取的内容：一个组件，或组合包里的全部组件(按 pack.json 的顺序)
 export interface PackageContent {
-  items: Installed[];
+  items: ComponentContent[];
   pack: { manifest: PackManifest; main: string | null } | null;   // 组合包的 pack.json 和主组件的 id；不是组合包时为 null
+}
+
+// 包文件夹的来源(各来源的优先级见 ComponentStore.scan)
+export type InstallSource =
+  | { kind: 'zip' }                 // 组件目录里的文件夹，由 zip 安装
+  | { kind: 'npm'; name: string }   // 组件项目里的 npm 包；name 是包名
+  | { kind: 'built' }               // 从源码运行时直接读的构建产物(见 ComponentStoreDeps.workspace)
+  | { kind: 'dev'; root: string }   // 开发文件夹；root 是登记的文件夹，组合包时是包的根目录
+  | { kind: 'session' };            // 只在这次运行加载的(见 ComponentStoreDeps.extra)
+
+// 装着的一个组件
+export interface Installed extends ComponentContent {
+  source: InstallSource;
+  pack?: string;         // 属于组合包：包的标识(见 PackInfo.name)；dir 是包文件夹里的子文件夹
 }
 
 interface Failed {
   ok: false;
   errors: string[];
 }
+
+export type LoadedPackage = ({ ok: true } & PackageContent) | Failed;
+
+// 是否为只在这次运行加载的组件：不能停用、不能选用，不出现在组件列表里
+export const isSession = (c: Installed): boolean => c.source.kind === 'session';
+
+// list 里只在这次运行加载的以外的组件
+export const withoutSession = (list: readonly Installed[]): Installed[] => list.filter(c => !isSession(c));
 
 export const MANIFEST = 'component.json';
 export const NO_PACK_HERE = '暂不支持以 zip 安装组合包';
@@ -112,7 +130,7 @@ export function readManifest(dir: string): { ok: true; manifest: Manifest } | Fa
 }
 
 // 读一个组件：清单 + 清单 data 指向的数据文件(须为 JSON)；不合格或文件夹无法读取时返回错误
-export function loadComponent(dir: string, dev: boolean): { ok: true; item: Installed } | Failed {
+export function loadComponent(dir: string): { ok: true; item: ComponentContent } | Failed {
   const r = readManifest(dir);
   if (!r.ok) return r;
   let code: boolean;
@@ -121,7 +139,7 @@ export function loadComponent(dir: string, dev: boolean): { ok: true; item: Inst
   } catch (e) {
     return { ok: false, errors: [`无法读取组件文件夹：${errorText(e)}`] };
   }
-  const item: Installed = { dir, manifest: r.manifest, dev, code };
+  const item: ComponentContent = { dir, manifest: r.manifest, code };
   if (r.manifest.data) {
     let raw: unknown;
     try {
@@ -136,9 +154,9 @@ export function loadComponent(dir: string, dev: boolean): { ok: true; item: Inst
 
 // 读一个包文件夹：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件。
 // 组合包的 pack.json 或任一个组件不合格(见 packMembers)时整包不合格
-export function loadPackage(dir: string, dev: boolean): ({ ok: true } & PackageContent) | Failed {
+export function loadPackage(dir: string): LoadedPackage {
   if (!isPack(dir)) {
-    const r = loadComponent(dir, dev);
+    const r = loadComponent(dir);
     return r.ok ? { ok: true, items: [r.item], pack: null } : r;
   }
   let raw: unknown;
@@ -153,10 +171,10 @@ export function loadPackage(dir: string, dev: boolean): ({ ok: true } & PackageC
     manifest: readJson(path.join(dir, folder, MANIFEST)), nested: isPack(path.join(dir, folder)),
   }));
   if (!members.ok) return members;
-  const items: Installed[] = [];
+  const items: ComponentContent[] = [];
   const errors: string[] = [];
   for (const { folder } of members.members) {
-    const r = loadComponent(path.join(dir, folder), dev);
+    const r = loadComponent(path.join(dir, folder));
     if (r.ok) items.push(r.item);
     else errors.push(...r.errors.map(e => `${folder}：${e}`));
   }

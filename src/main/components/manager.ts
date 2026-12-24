@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Active, kept, singleOf, withoutEvery } from './active.ts';
 import { isPack, loadPackage, packageIds, readManifest } from './package.ts';
 import * as plans from './plans.ts';
-import { componentRows } from './rows.ts';
+import { brokenRow, componentRows } from './rows.ts';
 import { ComponentStore } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
@@ -143,7 +143,7 @@ export class ComponentManager {
     const s = this.deps.get();
     // 可能要排进顺序的：这次新装上的；从源码运行时是全部预装组件，和预装的组合包里不在预装列表里的组件
     const candidates = this.deps.workspace
-      ? [...ids, ...this.store.all.filter(c => c.workspace && !ids.includes(c.manifest.id)).map(c => c.manifest.id)]
+      ? [...ids, ...this.store.all.filter(c => c.source.kind === 'built' && !ids.includes(c.manifest.id)).map(c => c.manifest.id)]
       : installed;
     const added = candidates.filter(id => !s.order.includes(id) && this.store.get(id));
     // 新装上的预装组件：清单声明 enabled: false 的默认停用
@@ -186,7 +186,7 @@ export class ComponentManager {
       const features = featuresOf(r, panels);
       if (features.length) r.features = features;
     }
-    return { rows, packs: [...this.store.packs], broken: [...this.store.broken], devMode: active.settings.devMode, host: host.status };
+    return { rows, packs: [...this.store.packs], broken: this.store.broken.map(brokenRow), devMode: active.settings.devMode, host: host.status };
   }
 
   // 重新扫描，规整设置，重新监视
@@ -364,6 +364,11 @@ export class ComponentManager {
     return path.join(this.deps.userData, 'components', 'node_modules', ...name.split('/'));
   }
 
+  // 列表里来自 npm 包 name 的组件的 id
+  private idsOfPackage(name: string): string[] {
+    return this.store.all.filter(({ source }) => source.kind === 'npm' && source.name === name).map(c => c.manifest.id);
+  }
+
   // 装之前按仓库里的包信息检查；安装后按包内清单再次校验，不合格时卸载整个包，设置和装之前一样。
   // 组合包里的组件已由其他 npm 包或组件目录中的文件夹提供时不予安装，组件包的组件已经由 npm 组合包提供着时也不装；
   // 换版本后包里没有了的组件按卸载清理
@@ -377,13 +382,13 @@ export class ComponentManager {
     const taken = info.pack ? this.store.taken(wants, name) : this.store.packed(wants, name);
     if (taken.length) throw new Error(duplicate(taken));
     const known = new Set(this.store.all.map(c => c.manifest.id));
-    const had = info.pack ? this.store.all.filter(c => c.npm === name).map(c => c.manifest.id) : [];
+    const had = info.pack ? this.idsOfPackage(name) : [];
     const before = this.active.sole();
     await this.onDisk(() => this.yarn.run(['add', `${name}@${info.version}`]));
     // 校验通过之前只读磁盘：设置在校验通过之后才按装上的组件规整
     this.read();
     // 安装校验读包本身；运行中的同 id 组件可能来自构建产物或开发文件夹
-    const loaded = loadPackage(this.packageDir(name), false);
+    const loaded = loadPackage(this.packageDir(name));
     const got = loaded.ok ? loaded.items.map(c => c.manifest.id) : [];
     const again = !loaded.ok ? [] : loaded.pack ? this.store.taken(got, name) : this.store.packed(got, name);
     const problem = !loaded.ok ? `包里的${info.pack ? '内容' : ' component.json '}不合格：${loaded.errors.join('；')}`
@@ -403,7 +408,7 @@ export class ComponentManager {
 
   // 卸载包(不运行 yarn、不联网)，包内组件一并卸载；同 id 的文件夹组件还装着(此前被该包覆盖)时，设置和数据留给它
   private async npmRemove(name: string): Promise<void> {
-    const ids = new Set(this.store.all.filter(x => x.npm === name).map(x => x.manifest.id));
+    const ids = new Set(this.idsOfPackage(name));
     // 组合包不合格、扫不出组件时，按包里 pack.json 和各清单写的 id 清理
     const dir = this.packageDir(name);
     if (isPack(dir)) for (const id of packageIds(dir)) ids.add(id);
@@ -440,33 +445,38 @@ export class ComponentManager {
     this.settle(before, [m], () => fresh);
   }
 
-  // 卸载：npm 包卸包(组合包里的组件连同整个包)；开发中的只取消登记(组合包里的取消登记整个包的文件夹)；
-  // 其余删组件目录里的文件夹。从源码运行时直接读取的预装组件无法卸载
+  // 按来源卸载：npm 包卸包(组合包里的组件连同整个包)；开发文件夹只取消登记(组合包里的组件取消登记整个包)；
+  // 从源码运行时直接读取的预装组件无法卸载；其余删组件目录里的文件夹，没有该文件夹时报错
   private async remove(id: string): Promise<void> {
-    const c = this.store.get(id);
-    if (c?.workspace) throw new Error('从源码运行时，随程序附带的组件不能卸载');
-    if (c?.npm) return this.npm({ op: 'remove', name: c.npm });
-    if (c?.dev) {
-      const dir = c.pack === undefined ? c.dir : path.dirname(c.dir);
-      this.dropDev(dir);
-      this.deps.log(`removed dev folder ${dir}`, 'info', id);
-      return;
+    const source = this.store.get(id)?.source;
+    switch (source?.kind) {
+      case 'built': throw new Error('从源码运行时，随程序附带的组件不能卸载');
+      case 'npm': return this.npm({ op: 'remove', name: source.name });
+      case 'dev':
+        this.dropDev(source.root);
+        this.deps.log(`removed dev folder ${source.root}`, 'info', id);
+        return;
+      default: {
+        const before = this.active.sole();
+        await this.onDisk(() => this.zip.remove(id));
+        this.deps.log('uninstalled', 'info', id);
+        this.read();
+        this.forget(before, [id]);
+      }
     }
-    const before = this.active.sole();
-    await this.onDisk(() => this.zip.remove(id));
-    this.deps.log('uninstalled', 'info', id);
-    this.read();
-    this.forget(before, [id]);
   }
 
-  // 移除一个不能加载的组件：卸载 npm 包，开发文件夹取消登记，删除组件目录中的文件夹
+  // 按来源移除一个不能加载的包文件夹：卸载 npm 包，取消登记开发文件夹，删除组件目录里的文件夹。
+  // 同一文件夹经几个来源读取时，取优先级最高的来源
   private async removeBroken(folder: string): Promise<void> {
-    const packages = this.yarn.dependencies();
-    const pkg = this.store.broken.find(b => b.folder === folder && !b.dev && Object.hasOwn(packages, b.name));
-    if (pkg) return this.npm({ op: 'remove', name: pkg.name });
-    if (this.deps.get().dev.includes(folder)) return this.dropDev(folder);
-    await this.onDisk(() => this.zip.removeBroken(folder));
-    this.refresh();
+    const source = this.store.broken.findLast(b => b.folder === folder)?.source;
+    switch (source?.kind) {
+      case 'npm': return this.npm({ op: 'remove', name: source.name });
+      case 'dev': return this.dropDev(source.root);
+      default:
+        await this.onDisk(() => this.zip.removeBroken(folder));
+        this.refresh();
+    }
   }
 
   // 清单里的一个 secret 设置项；没有这个组件或这一项不是 secret 时为 undefined
@@ -502,7 +512,7 @@ export class ComponentManager {
     if (r.canceled || !dir) return;
     let ids: string[];
     if (isPack(dir)) {
-      const pack = loadPackage(dir, true);
+      const pack = loadPackage(dir);
       if (!pack.ok) throw new Error(pack.errors.join('；'));
       ids = pack.items.map(c => c.manifest.id);
     } else {

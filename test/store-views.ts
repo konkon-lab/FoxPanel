@@ -17,11 +17,11 @@ import type { XrFragment } from '../src/shared/xr-thread.ts';
 // 没有任何内容的组件设置
 export const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
-// 一个装着的组件，由清单直接得出，不读磁盘；extra 是清单里的其他字段
+// 一个以 zip 安装的组件，由清单直接得出，不读磁盘；extra 是清单里的其他字段
 export function installed(id: string, extra: Record<string, unknown> = {}): Installed {
   const r = parseManifest({ id, name: id, version: '1.0.0', author: 'test', license: 'MIT', ...extra });
   if (!r.ok) assert.fail(`${id}: ${r.errors.join('; ')}`);
-  return { dir: `/components/${id}`, manifest: r.manifest, dev: false, code: true };
+  return { dir: `/components/${id}`, manifest: r.manifest, code: true, source: { kind: 'zip' } };
 }
 
 export const viewOf = (store: ComponentStore, s: ComponentSettings): Active => new Active(store.loaded, s);

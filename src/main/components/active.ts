@@ -4,12 +4,12 @@
 import { everyServices, needsOf, ownerKey, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
 import type { ComponentSettings } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
-import type { Installed } from './package.ts';
+import { isSession, withoutSession, type Installed } from './package.ts';
 import { isPick, sortByOrder } from './settings.ts';
 
 // 按设置顺序排；只在这次运行加载的排在最前
 export function inOrder(list: readonly Installed[], order: readonly string[]): Installed[] {
-  return [...list.filter(c => c.extra), ...sortByOrder(list.filter(c => !c.extra), order)];
+  return [...list.filter(isSession), ...sortByOrder(withoutSession(list), order)];
 }
 
 const provides = (c: Installed, name: string): boolean => c.manifest.provides?.includes(name) ?? false;
@@ -28,7 +28,7 @@ function supplied(list: readonly Installed[]): Installed[] {
 
 // 已启用且必需服务均有提供者的组件，按设置顺序；皮肤和单选插槽的部件尚未按选用记录筛选
 const opened = (loaded: readonly Installed[], s: ComponentSettings): Installed[] =>
-  supplied(inOrder(loaded.filter(c => c.extra || !s.off.includes(c.manifest.id)), s.order));
+  supplied(inOrder(loaded.filter(c => isSession(c) || !s.off.includes(c.manifest.id)), s.order));
 
 // 同类里只用一个的组件(皮肤、单选插槽的部件)：选用记录的键 → list 中对应该键的组件。
 // 插槽是否单选依据 loaded 里全部面板的清单判断，面板停用时同样计入
@@ -45,8 +45,8 @@ function singles(loaded: readonly Installed[], list: readonly Installed[]): Map<
 // 几个候选里选用的组件：只在这次运行加载的优先；否则为选用记录中的组件，它不在候选里时没有；
 // 没有记录时候选恰为一个时取该候选，不止一个时没有
 function picked(s: ComponentSettings, key: string, candidates: readonly Installed[]): Installed | null {
-  const extra = candidates.find(c => c.extra);
-  if (extra) return extra;
+  const session = candidates.find(isSession);
+  if (session) return session;
   const id = s.chosen[key];
   if (id !== undefined) return candidates.find(c => c.manifest.id === id) ?? null;
   return candidates.length === 1 ? candidates[0] ?? null : null;
@@ -60,7 +60,7 @@ function activeOf(loaded: readonly Installed[], s: ComponentSettings): Installed
   for (;;) {
     const out = new Set<Installed>();
     for (const [key, group] of singles(loaded, list)) {
-      if (s.chosen[key] === undefined && !group.some(c => c.extra)) continue;
+      if (s.chosen[key] === undefined && !group.some(isSession)) continue;
       const one = picked(s, key, group);
       for (const c of group) if (c !== one) out.add(c);
     }
@@ -91,7 +91,7 @@ export class Active {
 
   // 装着的组件(不含只在这次运行加载的)
   get all(): Installed[] {
-    return this.loaded.filter(c => !c.extra);
+    return withoutSession(this.loaded);
   }
 
   // 装着的一个组件；没装时为 undefined
@@ -154,7 +154,7 @@ export class Active {
     return Object.fromEntries(m.settings.flatMap(d => {
       if (d.type !== 'provider') return [];
       const serving = this.serving(d.service);
-      return [[d.key, serving?.extra && serving.manifest.id !== m.id ? serving.manifest.id : this.selected(d.service, m.id)]];
+      return [[d.key, serving && isSession(serving) && serving.manifest.id !== m.id ? serving.manifest.id : this.selected(d.service, m.id)]];
     }));
   }
 
@@ -172,9 +172,9 @@ export class Active {
   // 皮肤、单选插槽 → 已启用的组件(都不算只在这次运行加载的)
   candidates(): Map<string, Installed[]> {
     const out = new Map<string, Installed[]>();
-    const active = this.list.filter(c => !c.extra);
+    const active = withoutSession(this.list);
     for (const name of new Set(active.flatMap(c => c.manifest.provides ?? []))) if (!this.isEvery(name)) out.set(name, active.filter(c => provides(c, name)));
-    for (const [key, group] of singles(this.loaded, opened(this.loaded, this.settings))) out.set(key, group.filter(c => !c.extra));
+    for (const [key, group] of singles(this.loaded, opened(this.loaded, this.settings))) out.set(key, withoutSession(group));
     for (const slot of new Set(active.flatMap(c => c.manifest.panel?.slots ?? []))) out.set(ownerKey(slot), active.filter(c => hasSlot(c, slot)));
     return out;
   }

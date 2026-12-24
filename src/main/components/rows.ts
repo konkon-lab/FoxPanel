@@ -1,13 +1,15 @@
-// 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供。
+// 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供；
+// 不能加载的包文件夹每个一项。
 
 import { needsOf, ownerKey, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { Text } from '../../shared/public/base.ts';
-import type { ComponentRow } from '../../shared/public/components.ts';
+import type { BrokenComponent, ComponentRow } from '../../shared/public/components.ts';
 import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
 import { componentUrl, secretsOf } from './plans.ts';
 import { configOf, isPick, sortByOrder } from './settings.ts';
+import type { BrokenPackage } from './store.ts';
 
 // 部件挂进的插槽、数据给的服务的名字：由声明该扩展点的组件命名(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
 // 多个组件均有命名时取设置顺序最前者；均未命名时为 undefined
@@ -55,19 +57,19 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
   const s = a.settings;
   const singles = singleSlots(a.loaded.map(c => c.manifest));
   const owners = a.owners();
-  return sortByOrder(a.all, s.order).map(({ dir, manifest: m, dev, npm, pack, code }) => {
+  return sortByOrder(a.all, s.order).map(({ dir, manifest: m, source, pack, code }) => {
     const secrets = secretsOf(m.id, m.settings);
     const shape = shapeOf(m);
     const label = labelOf(shape, a);
     const single = singleKey(m, singles);
     const row: ComponentRow = {
       id: m.id, ...shape, ...(label === undefined ? {} : { label }), ...(single === null ? {} : { single }), name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
-      active: a.has(m.id), on: !s.off.includes(m.id), code, dev,
+      active: a.has(m.id), on: !s.off.includes(m.id), code, dev: source.kind === 'dev',
       settings: m.settings, sections: m.sections, config: { ...configOf(m, s), ...listedPicks(m, a) },
       secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
       secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
     };
-    if (npm) row.npm = npm;
+    if (source.kind === 'npm') row.npm = source.name;
     if (pack !== undefined) row.pack = pack;
     if (m.description !== undefined) row.description = m.description;
     if (m.icon) row.icon = componentUrl(m.id, m.icon);
@@ -89,3 +91,6 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
     return row;
   });
 }
+
+// 不能加载的一个包文件夹在列表里的写法
+export const brokenRow = ({ folder, name, errors, source }: BrokenPackage): BrokenComponent => ({ folder, name, errors, dev: source.kind === 'dev' });

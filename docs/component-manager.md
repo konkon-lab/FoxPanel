@@ -6,11 +6,11 @@
 
 | 文件 | 内容 |
 |---|---|
-| `src/main/components/package.ts` | 包文件夹的读取与校验：一个组件或一个组合包，清单、数据文件、带不带代码 |
+| `src/main/components/package.ts` | 包文件夹的读取与校验：一个组件或一个组合包，清单、数据文件、带不带代码；组件来源的类型 `InstallSource` |
 | `src/main/components/active.ts` | 在用与生效的判定 `Active`：按装着的组件和组件设置给出开着的组件、各服务生效的提供者、插槽所属的面板、provider 设置项的值；不读磁盘。组件管理的 `active` 每次取用时按现在的组件和设置新建一份 |
 | `src/main/components/plans.ts` | 各运行环境的计划：按 `Active` 给出组件进程、面板页面、媒体页面、画布页面、主窗口要加载的内容，应用信息里的组件一栏，面板目录，动作声明的名单 |
-| `src/main/components/rows.ts` | 推给主窗口的组件列表：装着的每个组件一行 `ComponentRow` |
-| `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描组件目录、预装的构建产物、npm 包和开发文件夹，按 id 查询，列出组合包和不能加载的文件夹 |
+| `src/main/components/rows.ts` | 推给主窗口的组件列表：装着的每个组件一行 `ComponentRow`，不能加载的包文件夹每个一项 `BrokenComponent` |
+| `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描各来源并写明每个组件的来源，按 id 查询，列出组合包和不能加载的文件夹 |
 | `src/main/components/zip.ts` | 以 zip 安装的组件 `ZipComponents`：解压检查、安装、卸载和删除组件目录里的文件夹 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
 | `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组树的收窄(`readGroups`)、分组树里组合包的位置(`packedGroups`) |
@@ -47,14 +47,17 @@
 
 ## 组件的来源
 
-| 来源 | 位置 | 怎么来的 |
-|---|---|---|
-| 文件夹 | `components/<id>/` | 装 zip |
-| npm 包 | `components/node_modules/<包名>/` | 组件项目 `package.json` 的 `dependencies` 里列的包：预装组件、从市场装的 |
-| 构建产物 | 程序目录的 `dist/components/<id>/`、`dist/packs/<包文件夹>/` | 只在从源码运行时：预装组件不装进组件项目，直接读这里 |
-| 开发文件夹 | 任意位置，登记在设置的 `dev` 里 | 开发者模式下「从文件夹加载」 |
+| 来源 | `source` | 位置 | 怎么来的 |
+|---|---|---|---|
+| 文件夹 | `{ kind: 'zip' }` | `components/<id>/` | 装 zip |
+| npm 包 | `{ kind: 'npm', name }`，`name` 是包名 | `components/node_modules/<包名>/` | 组件项目 `package.json` 的 `dependencies` 里列的包：预装组件、从市场装的 |
+| 构建产物 | `{ kind: 'built' }` | 程序目录的 `dist/components/<id>/`、`dist/packs/<包文件夹>/` | 只在从源码运行时：预装组件不装进组件项目，直接读这里 |
+| 开发文件夹 | `{ kind: 'dev', root }`，`root` 是登记的文件夹 | 任意位置，登记在设置的 `dev` 里 | 开发者模式下「从文件夹加载」 |
+| 只在这次运行加载的 | `{ kind: 'session' }` | 启动时给出的文件夹 | 开发用的显示方，见「发布改动」 |
 
-扫描按表里的次序读取各来源，优先级从低到高：同一个 id 在几个来源里都有时，取最后读取的一份。不合格的一份不参与，例如构建产物缺失或清单无效时使用已安装的 npm 包。各种来源的组件走同一套开关、顺序、设置。
+扫描按表里的次序读取各来源，优先级从低到高：同一个 id 在几个来源里都有时，取最后读取的一份。不合格的一份不参与，例如构建产物缺失或清单无效时使用已安装的 npm 包。前四种来源的组件走同一套开关、顺序、设置。
+
+每个组件只有一个来源，由扫描写进 `Installed.source`(`package.ts` 的 `InstallSource`)；读取一个包文件夹(`loadPackage`、`loadComponent`)不涉及来源。卸载、移除、列表里的包名和「开发中」均以该字段为准。
 
 npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹是一个组件(根目录有 `component.json`)，或一个组合包(根目录有 `pack.json`，见下面「组合包」)；组件目录里的文件夹只能是一个组件。
 
@@ -64,7 +67,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 - 包文件夹用 `package.ts` 的 `loadPackage` 读：组合包的 `pack.json` 或任何一个组件不合格时整个包不合格，里面的组件一个都不加载。
 - 清单里写了 `data` 的，把数据文件按 JSON 读进来(内容由清单 `renderer` 指定的服务校验，布局 JSON 是按键渲染组件)。
 - 开发文件夹只在开发者模式开着时读。
-- 不合格的记进「无法加载」列表(`BrokenComponent`：文件夹、名字、错误、是不是开发文件夹)，并写一行错误日志。
+- 不合格的写一行错误日志；来源是文件夹、npm 包、开发文件夹的另记进「无法加载」列表(`ComponentStore.broken`：文件夹、名字、错误、来源；推给主窗口的是 `BrokenComponent`，来源只写明是否为开发文件夹)。
 
 启动、装 zip、卸载、npm 操作、开发文件夹的增减和文件改动、开发者模式开关时扫描。改磁盘的操作失败时磁盘上可能只变了一部分，也扫描并发布一次。开关、顺序、设置、secret 的改动不扫描。
 

@@ -167,7 +167,7 @@ test('装组合包：里面的组件已经由组件目录里的文件夹或别�
   electron.fork = fakeYarn({ members: IDS }, cwd => writeComponent(cwd, 'test.main', { config }));
   assert.deepEqual(await add(), { ok: false, error: `${PACK}@1.0.0 里的 test.main 和已安装的组件重复` });
   assert.deepEqual(await r.ids(), ['test.main']);
-  assert.equal(r.manager.store.get('test.main')?.npm, undefined);
+  assert.deepEqual(r.manager.store.get('test.main')?.source, { kind: 'zip' });
   assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order, (await r.list()).packs], [{}, [], []]);
 });
 
@@ -197,7 +197,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
   assert.deepEqual(await addOne(), duplicate);
   assert.deepEqual(r.manager.yarn.dependencies(), { [PACK]: '1.0.0' });
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', one)), false);
-  assert.deepEqual([await r.ids(), r.manager.store.get('test.tts')?.npm, (await r.list()).broken], [[...IDS].sort(), PACK, []]);
+  assert.deepEqual([await r.ids(), r.manager.store.get('test.tts')?.source, (await r.list()).broken], [[...IDS].sort(), { kind: 'npm', name: PACK }, []]);
   // 组合包装着：装之前就拒绝
   electron.fork = noYarn;
   const changed = r.changed.length;
@@ -242,7 +242,7 @@ test('安装 zip：组件 id 属于已安装的 npm 组合包时在选择文件�
   assert.deepEqual(await invoke(IPC.compPick), refused);
   assert.deepEqual(await invoke(IPC.compInstall, true), { ok: false, error: '尚未选择组件' });
   assert.deepEqual([fs.existsSync(path.join(r.dir, '.staging')), fs.existsSync(path.join(r.dir, 'test.tts'))], [false, false]);
-  assert.deepEqual([r.settings(), r.manager.store.get('test.tts')?.npm, (await r.list()).packs.map(p => p.ids)], [before, PACK, [IDS]]);
+  assert.deepEqual([r.settings(), r.manager.store.get('test.tts')?.source, (await r.list()).packs.map(p => p.ids)], [before, { kind: 'npm', name: PACK }, [IDS]]);
 });
 
 test('组合包更换版本：不视为与自身重复；包中移除的组件按卸载清理，新增的组件排在末尾，其他组件的启停、设置和分组位置不变', async t => {
