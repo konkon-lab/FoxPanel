@@ -2,19 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Owned } from '../src/component-host/owned.ts';
-import { ServedTable } from '../src/component-host/served.ts';
-import type { AppInfo } from '../src/shared/public/main.ts';
+import { ServedTable, type Users } from '../src/component-host/served.ts';
+import type { Need } from '../src/shared/public/manifest.ts';
 
-type Row = AppInfo['components'][number];
+type Row = Users['components'][number];
 
 // 应用信息里的一个组件：active 是在用，requires 是清单里写的服务
-function row(id: string, active: boolean, requires: Row['manifest']['requires'] = {}): Row {
-  return { id, name: id, dir: '', manifest: { id, name: id, version: '1.0.0', requires }, on: active, active, serves: [] } as unknown as Row;
-}
-const infoOf = (...components: Row[]): AppInfo => ({ version: '0.0.0', packaged: false, locale: 'zh-Hans', components });
+const row = (active: boolean, requires: Record<string, Need>): Row => ({ active, manifest: { requires } });
+const infoOf = (...components: Row[]): Users => ({ components });
 
 // 一张登记表和 a.local 对 translator 的一次登记；setInfo 更换应用信息并通知登记表；events 记 watch 和 watchUsed 的回调，按先后
-function rig(info: AppInfo = infoOf()) {
+function rig(info: Users = infoOf()) {
   const errors: string[] = [];
   const table = new ServedTable(() => info, (id, what, fn) => {
     try {
@@ -33,21 +31,21 @@ function rig(info: AppInfo = infoOf()) {
   const events: string[] = [];
   serving.watch(on => events.push(`active ${on}`));
   serving.watchUsed(used => events.push(`used ${used}`));
-  const setInfo = (next: AppInfo): void => {
+  const setInfo = (next: Users): void => {
     info = next;
     table.infoChanged();
   };
   return { table, owner, link, serving, events, errors, setInfo };
 }
 
-const USER = row('b.user', true, { translator: { optional: true } });
+const USER = row(true, { translator: { optional: true } });
 
 test('被用着：生效并且有在用的组件在清单 requires 里写了这个名字(必需、可选均算)；宿主没通知生效之前为假，登记时不回调', () => {
   const r = rig(infoOf(USER));
   assert.deepEqual([r.serving.active, r.serving.used, r.events], [false, false, []]);
   r.table.setActive('translator', 'a.local', true);
   assert.deepEqual([r.serving.active, r.serving.used, r.events], [true, true, ['active true', 'used true']]);
-  r.setInfo(infoOf(row('c.req', true, { translator: {} })));
+  r.setInfo(infoOf(row(true, { translator: {} })));
   assert.deepEqual([r.serving.used, r.events.length], [true, 2]);
 });
 
@@ -55,12 +53,12 @@ test('开关使用方：在用的使用方从有到无、从无到有时回调�
   const r = rig(infoOf());
   r.table.setActive('translator', 'a.local', true);
   assert.deepEqual([r.serving.used, r.events], [false, ['active true']]);
-  r.setInfo(infoOf(row('b.user', false, { translator: { optional: true } }), row('c.other', true, { synthesizer: { optional: true } })));
+  r.setInfo(infoOf(row(false, { translator: { optional: true } }), row(true, { synthesizer: { optional: true } })));
   assert.deepEqual([r.serving.used, r.events.length], [false, 1]);
   r.setInfo(infoOf(USER));
-  r.setInfo(infoOf(USER, row('c.req', true, { translator: {} })));
+  r.setInfo(infoOf(USER, row(true, { translator: {} })));
   assert.deepEqual([r.serving.used, r.events], [true, ['active true', 'used true']]);
-  r.setInfo(infoOf(row('b.user', false, { translator: { optional: true } })));
+  r.setInfo(infoOf(row(false, { translator: { optional: true } })));
   assert.deepEqual([r.serving.used, r.events.at(-1), r.events.length], [false, 'used false', 3]);
 });
 
@@ -73,7 +71,7 @@ test('换选用、转为待命：不生效时不算被用着；生效没有的�
   r.table.setActive('translator', 'a.local', false);
   assert.deepEqual(r.events, ['active true', 'used true', 'active false', 'used false']);
   assert.deepEqual(seen, ['true true', 'false false']);
-  r.setInfo(infoOf(USER, row('c.req', true, { translator: {} })));
+  r.setInfo(infoOf(USER, row(true, { translator: {} })));
   assert.deepEqual([r.serving.used, r.events.length], [false, 4]);
 });
 
@@ -142,6 +140,6 @@ test('回调抛出的异常交给 guard 记下，别的登记照常回调', () =
   other.watchUsed(used => seen.push(used));
   r.table.setActive('translator', 'a.local', true);
   r.table.setActive('synthesizer', 'a.local', true);
-  r.setInfo(infoOf(row('b.user', true, { translator: { optional: true }, synthesizer: { optional: true } })));
+  r.setInfo(infoOf(row(true, { translator: { optional: true }, synthesizer: { optional: true } })));
   assert.deepEqual([r.errors, seen], [['a.local relay translator Error: boom'], [true]]);
 });

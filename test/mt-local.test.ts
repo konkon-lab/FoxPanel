@@ -19,7 +19,6 @@ import { promptFor } from '../components/mt-local/src/prompt.ts';
 import { PACK, readState, type LocalState } from '../components/mt-local/src/state.ts';
 import { Owned } from '../src/component-host/owned.ts';
 import { ServedTable } from '../src/component-host/served.ts';
-import type { AppInfo } from '../src/shared/public/main.ts';
 import { configOf, manifestOf } from './component-config.ts';
 
 const FOLDER = 'components/mt-local';
@@ -111,7 +110,7 @@ interface Mounted {
 
 // 应用信息里的组件：本组件，和开着、清单里写了用翻译服务的一个
 const OWN = { id: 'yanuo.mt-local', name: { 'zh-Hans': '组件名', en: 'Component' }, active: true, manifest: { requires: {} } };
-const USER = { id: 'yanuo.mt', active: true, manifest: { requires: { translator: { optional: true } } } };
+const USER = { id: 'yanuo.mt', active: true, manifest: { requires: { translator: { optional: true as const } } } };
 
 // 主进程部分运行于模拟上下文：translate 模拟翻译组件发起调用，send 模拟主窗口发送总线消息，select 切换是否被选用，
 // components 换装着的组件，dispose 像宿主那样卸载、等清理做完；published 是它发布过的状态
@@ -129,7 +128,7 @@ function mount(t: TestContext, o: Mounted = {}) {
   let appChanged: () => void = () => undefined;
   const info = { components: [OWN, USER] };
   // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
-  const served = new ServedTable(() => info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
+  const served = new ServedTable(() => info, (_id, _what, fn) => { fn(); });
   const m = {
     at, model,
     published: [] as unknown[],

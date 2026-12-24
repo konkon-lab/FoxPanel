@@ -2,9 +2,14 @@
 // 有没有人用由本进程按生效状态和应用信息算出，不经宿主
 
 import { wantsOf } from '../shared/manifest.ts';
-import type { AppInfo } from '../shared/public/main.ts';
+import type { Manifest } from '../shared/public/manifest.ts';
 import type { Serving } from '../shared/public/services.ts';
 import type { Owned } from './owned.ts';
+
+// 应用信息中登记表用到的部分：装着的各组件是否在用、清单里写了要用哪些服务
+export interface Users {
+  readonly components: readonly { readonly active: boolean; readonly manifest: Pick<Manifest, 'requires'> }[];
+}
 
 // 调组件的代码：出错只记日志；id 是组件 id，what 是当时在做的事
 type Guard = (id: string, what: string, fn: () => unknown) => void;
@@ -32,14 +37,14 @@ export interface ServeLink {
 const keyOf = (name: string, component: string): string => `${name}\n${component}`;
 
 // 应用信息里有在用的组件在清单里写了要用 name
-const declared = (info: AppInfo, name: string): boolean => info.components.some(c => c.active && wantsOf(c.manifest).includes(name));
+const declared = (info: Users, name: string): boolean => info.components.some(c => c.active && wantsOf(c.manifest).includes(name));
 
 export class ServedTable {
   private readonly entries = new Map<string, Entry>();
   private readonly guard: Guard;
-  private readonly info: () => AppInfo;   // 当前的应用信息
+  private readonly info: () => Users;   // 当前的应用信息
 
-  constructor(info: () => AppInfo, guard: Guard) {
+  constructor(info: () => Users, guard: Guard) {
     this.info = info;
     this.guard = guard;
   }
