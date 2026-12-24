@@ -19,7 +19,7 @@ const hands = computed(() => (['left', 'right'] as const).map(hand => ({
   hand,
   title: t(hand === 'left' ? 'pad.left' : 'pad.right'),
   rows: keyRows(hand, host.value.controller).map(r => ({
-    name: r.label === 'trigger' ? t('pad.trigger') : r.label === 'grip' ? t('pad.grip') : r.label,
+    name: 'word' in r.label ? t(`pad.${r.label.word}`) : r.label.text,
     text: r.text,
   })),
 })));

@@ -29,18 +29,21 @@ const SUB = '#c3cbd6';                     // 次要文字
 const BLUE = '#1681dc';                    // 按下的键、选中的格
 const SKY = '#7cc7ff';                     // 拼音、预览、光标
 
-// 按键牌上的一行：键名(扳机、握把为文字，面键为带圆圈的字母)和该键的输入内容
+// 一处文字：word 为 WORDS 中的词，按界面语言显示；text 为原文
+export type Label<W extends Word> = { word: W } | { text: string };
+
+// 键的名称：扳机、握把为词，面键为字母(显示时带圆圈)
+export type KeyLabel = Label<'trigger' | 'grip'>;
+
+// 按键牌上的一行：键的名称和该键的输入内容
 export interface PlateRow {
-  key: Word | string;     // WORDS 中的词，或面键的字母
+  key: KeyLabel;
   text: string;
   down: boolean;          // 是否按下
 }
 
-// 轮盘的一格：text 为候选、标点、数字，word 为功能格(发送、更多…)；均未设置表示空格子
-export interface WheelSlot {
-  text?: string;
-  word?: Word;
-}
+// 轮盘的一格：候选、标点、数字为原文，功能格为词；null 为空格子
+export type WheelSlot = Label<'send' | 'space' | 'digits' | 'pinyin' | 'more' | 'back'> | null;
 
 export interface Scene {
   hints: boolean;                              // 是否显示双手的按键牌
@@ -139,13 +142,11 @@ export function mountView(root: HTMLElement, say: Say): (scene: Scene) => void {
         row.row.style.background = r.down ? BLUE : '';
         row.key.style.color = r.down ? '#fff' : SUB;
         row.text.textContent = r.text;
-        const named = r.key in WORDS ? say(WORDS[r.key as Word]) : null;
-        if (named !== null) row.key.replaceChildren(named);
-        else {
-          // 面键：带圆圈的字母
-          const ring = box('width:22px;height:22px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px', r.key);
-          row.key.replaceChildren(ring);
-        }
+        // 面键：带圆圈的字母
+        row.key.replaceChildren('word' in r.key ? say(WORDS[r.key.word]) : box(
+          'width:22px;height:22px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px',
+          r.key.text,
+        ));
       });
       p.sticks.replaceChildren(...(stickRows[side] ?? []).map(([k, v]) => {
         const row = box(`height:${STICK_H}px;display:flex;align-items:center;padding:0 14px;font-size:14px;font-weight:400`);
@@ -155,13 +156,13 @@ export function mountView(root: HTMLElement, say: Say): (scene: Scene) => void {
     });
     scene.wheel.forEach((slot, i) => {
       const hit = scene.hit === i;
-      const empty = slot.text === undefined && slot.word === undefined;
-      segs[i]?.setAttribute('fill', hit ? BLUE : empty ? SEG_DIM : SEG);
+      segs[i]?.setAttribute('fill', hit ? BLUE : slot ? SEG : SEG_DIM);
       const label = labels[i];
       if (!label) return;
-      label.textContent = slot.word ? say(WORDS[slot.word]) : slot.text ?? '';
-      label.style.fontSize = slot.word ? '16px' : '23px';
-      label.style.color = slot.word && !hit ? SUB : '#fff';
+      const named = slot !== null && 'word' in slot;
+      label.textContent = named ? say(WORDS[slot.word]) : slot?.text ?? '';
+      label.style.fontSize = named ? '16px' : '23px';
+      label.style.color = named && !hit ? SUB : '#fff';
     });
     middle.textContent = scene.middle;
     said.textContent = scene.notice ? '' : scene.text;

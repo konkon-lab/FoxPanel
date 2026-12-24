@@ -8,7 +8,7 @@ import { langStep, type LangState } from '../components/pad-input/src/lang.ts';
 import padMain from '../components/pad-input/src/main.ts';
 import { FLOW, keyRows, padInput, platesOf, sceneOf, t9Of, wheelOf, type Flow, type KbView } from '../components/pad-input/src/flow.ts';
 import { hostOf, inPad, NO_HOST, readHost } from '../components/pad-input/src/state.ts';
-import type { WheelSlot } from '../components/pad-input/src/view.ts';
+import type { KeyLabel, WheelSlot } from '../components/pad-input/src/view.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 
 const IDLE: KbView = { ready: true, composition: '', candidates: [], more: false, text: '' };
@@ -32,7 +32,9 @@ function run(kb: KbView, events: readonly PadInput[], flow: Flow = FLOW): { flow
   return { flow: f, acts };
 }
 // 轮盘的文字表示：功能格写作 [词]，空格子写作 _
-const say = (slots: readonly WheelSlot[]): string[] => slots.map(s => s.word ? `[${s.word}]` : s.text ?? '_');
+const say = (slots: readonly WheelSlot[]): string[] => slots.map(s => (s === null ? '_' : 'word' in s ? `[${s.word}]` : s.text));
+// 键的名称的文字表示
+const name = (label: KeyLabel): string => ('word' in label ? label.word : label.text);
 
 test('轮盘：未拼字时为常用标点、发送(正下方)、空格和 123', () => {
   assert.deepEqual(say(wheelOf(FLOW, IDLE)), ['，', '。', '？', '！', '[send]', '～', '[space]', '[digits]']);
@@ -69,7 +71,7 @@ test('按键：数字页插入按键牌上的数字，排列与手机九宫格�
 test('按键：按下的行高亮，松开后恢复；数字页的按键牌显示数字', () => {
   const held = run(IDLE, [key('left', 'trigger'), key('right', 'low')]).flow;
   const rows = platesOf(held);
-  assert.deepEqual(rows.map(side => side.map(r => `${r.key} ${r.text}${r.down ? ' *' : ''}`)), [
+  assert.deepEqual(rows.map(side => side.map(r => `${name(r.key)} ${r.text}${r.down ? ' *' : ''}`)), [
     ['trigger GHI *', 'Y ABC', 'X DEF', 'grip JKL'],
     ['trigger MNO', 'B TUV', 'A WXYZ *', 'grip PQRS'],
   ]);
@@ -78,10 +80,10 @@ test('按键：按下的行高亮，松开后恢复；数字页的按键牌显�
 });
 
 test('按键：Index 手柄双手的面键均为 B、A；对照表与按键牌使用同一份数据', () => {
-  assert.deepEqual(keyRows('left', 'index').map(r => r.label), ['trigger', 'B', 'A', 'grip']);
-  assert.deepEqual(keyRows('left', 'touch').map(r => r.label), ['trigger', 'Y', 'X', 'grip']);
-  assert.deepEqual(keyRows('right', null).map(r => `${r.label} ${r.text} ${r.digit}`), ['trigger MNO 6', 'B TUV 8', 'A WXYZ 9', 'grip PQRS 7']);
-  assert.deepEqual(platesOf(FLOW, 'index')[0].map(r => r.key), ['trigger', 'B', 'A', 'grip']);
+  assert.deepEqual(keyRows('left', 'index').map(r => r.label), [{ word: 'trigger' }, { text: 'B' }, { text: 'A' }, { word: 'grip' }]);
+  assert.deepEqual(keyRows('left', 'touch').map(r => name(r.label)), ['trigger', 'Y', 'X', 'grip']);
+  assert.deepEqual(keyRows('right', null).map(r => `${name(r.label)} ${r.text} ${r.digit}`), ['trigger MNO 6', 'B TUV 8', 'A WXYZ 9', 'grip PQRS 7']);
+  assert.deepEqual(platesOf(FLOW, 'index')[0].map(r => name(r.key)), ['trigger', 'B', 'A', 'grip']);
 });
 
 test('显示方的状态：panels 的状态收窄为是否已连接和手柄的种类；无法识别的种类为 null，没有状态时视为未连接', () => {

@@ -6,7 +6,7 @@
 
 import type { CandidateItem, ControllerKind, ImePack, KeyboardAction, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
 import { T9_GROUPS, T9_KEYS, type T9Digit } from '../../_shared/t9-keys.ts';
-import { SLOTS, type PlateRow, type Scene, type WheelSlot } from './view.ts';
+import { SLOTS, type KeyLabel, type PlateRow, type Scene, type WheelSlot } from './view.ts';
 
 const FIRST = 7;                           // 第一批候选的个数
 const LATER = 6;                           // 之后每批的个数
@@ -15,18 +15,19 @@ const BACK_SLOT = 6;                       // 「返回」位于正左
 
 type Hand = 'left' | 'right';
 // 按键牌上的四个字母键，自上而下：扳机、正面上方的键、正面下方的键、握把
-const PLATE_KEYS: readonly PadKey[] = ['trigger', 'high', 'low', 'grip'];
+const PLATE_KEYS = ['trigger', 'high', 'low', 'grip'] as const satisfies readonly PadKey[];
 // 这四个键各输入九宫格的哪一组(以该组所在键的数字标示，数字页插入的也是它)
 const HAND_DIGITS: Readonly<Record<Hand, readonly T9Digit[]>> = { left: ['4', '2', '3', '5'], right: ['6', '8', '9', '7'] };
 // 面键的名称：左手 Y、X，右手 B、A；Index 手柄的双手均为 B、A
 const FACE: Readonly<Record<Hand, readonly [string, string]>> = { left: ['Y', 'X'], right: ['B', 'A'] };
 const faceOf = (hand: Hand, controller: ControllerKind | null): readonly [string, string] => (controller === 'index' ? FACE.right : FACE[hand]);
 
-// 一只手的四个字母键，自上而下：键的名称(trigger、grip 为扳机、握把，其余为面键上的字母)、对应的字母组、数字页的数字
-export function keyRows(hand: Hand, controller: ControllerKind | null): { key: PadKey; label: string; text: string; digit: string }[] {
+// 一只手的四个字母键，自上而下：键的名称、对应的字母组、数字页的数字
+export function keyRows(hand: Hand, controller: ControllerKind | null): { key: PadKey; label: KeyLabel; text: string; digit: string }[] {
+  const [high, low] = faceOf(hand, controller);
   return HAND_DIGITS[hand].map((digit, i) => {
     const key = PLATE_KEYS[i] ?? 'trigger';
-    const label = key === 'high' ? faceOf(hand, controller)[0] : key === 'low' ? faceOf(hand, controller)[1] : key;
+    const label: KeyLabel = key === 'high' ? { text: high } : key === 'low' ? { text: low } : { word: key };
     return { key, label, text: T9_GROUPS[digit].letters, digit };
   });
 }
@@ -81,19 +82,17 @@ export function wheelOf(flow: Flow, kb: KbView): WheelSlot[] {
   const [start, end] = range(flow.batch);
   const items = kb.candidates.slice(start, end).map((c): WheelSlot => ({ text: c.text }));
   const later = kb.candidates.length > end || kb.more;
-  const slots: WheelSlot[] = Array.from({ length: SLOTS }, (_, i) => items[i] ?? {});
+  const slots: WheelSlot[] = Array.from({ length: SLOTS }, (_, i) => items[i] ?? null);
   if (flow.batch > 0) slots[BACK_SLOT] = { word: 'back' };
-  slots[MORE_SLOT] = later ? { word: 'more' } : {};
+  slots[MORE_SLOT] = later ? { word: 'more' } : null;
   return slots;
 }
-
-const isEmpty = (s: WheelSlot | undefined): boolean => !s || (s.text === undefined && s.word === undefined);
 
 // 处理手柄输入的一个事件
 export function padInput(flow: Flow, kb: KbView, e: PadInput): Step {
   if (e.kind === 'tilt') {
     const wheel = wheelOf(flow, kb);
-    if (e.slot !== null) return { flow: { ...flow, hit: isEmpty(wheel[e.slot]) ? null : e.slot }, acts: [] };
+    if (e.slot !== null) return { flow: { ...flow, hit: wheel[e.slot] ? e.slot : null }, acts: [] };
     if (flow.hit === null) return { flow, acts: [] };
     return pick({ ...flow, hit: null }, kb, flow.hit, wheel);
   }
@@ -112,16 +111,16 @@ export function padInput(flow: Flow, kb: KbView, e: PadInput): Step {
 function pick(flow: Flow, kb: KbView, slot: number, wheel: readonly WheelSlot[]): Step {
   const s = wheel[slot];
   if (!s) return { flow, acts: [] };
-  switch (s.word) {
-    case 'more': return { flow: { ...flow, batch: flow.batch + 1 }, acts: [] };
-    case 'back': return { flow: { ...flow, batch: Math.max(0, flow.batch - 1) }, acts: [] };
-    case 'digits': return { flow: { ...flow, digits: true }, acts: [] };
-    case 'pinyin': return { flow: { ...flow, digits: false }, acts: [] };
-    case 'send': return { flow, acts: [{ kind: 'send' }] };
-    case 'space': return { flow, acts: [{ kind: 'text', text: ' ' }] };
-    default: break;
+  if ('word' in s) {
+    switch (s.word) {
+      case 'more': return { flow: { ...flow, batch: flow.batch + 1 }, acts: [] };
+      case 'back': return { flow: { ...flow, batch: Math.max(0, flow.batch - 1) }, acts: [] };
+      case 'digits': return { flow: { ...flow, digits: true }, acts: [] };
+      case 'pinyin': return { flow: { ...flow, digits: false }, acts: [] };
+      case 'send': return { flow, acts: [{ kind: 'send' }] };
+      case 'space': return { flow, acts: [{ kind: 'text', text: ' ' }] };
+    }
   }
-  if (s.text === undefined) return { flow, acts: [] };
   if (!flow.digits && composing(kb)) {
     const item = kb.candidates[range(flow.batch)[0] + slot];
     return item ? { flow: { ...flow, batch: 0 }, acts: [{ kind: 'select', index: item.index }] } : { flow, acts: [] };
@@ -147,11 +146,10 @@ export function t9Of(packs: readonly ImePack[], lang: string): ImePack | null {
 // 当前的画面；controller 为已连接手柄的种类
 export function sceneOf(flow: Flow, kb: KbView, hints: boolean, t9: boolean, controller: ControllerKind | null = null): Scene {
   const wheel = wheelOf(flow, kb);
-  const hit = flow.hit !== null && !isEmpty(wheel[flow.hit]) ? flow.hit : null;
-  const shown = hit === null ? undefined : wheel[hit];
-  const preview = shown?.text !== undefined && shown.word === undefined && !flow.digits && composing(kb) ? shown.text : '';
+  const shown = flow.hit === null ? null : wheel[flow.hit] ?? null;
+  const preview = shown && 'text' in shown && !flow.digits && composing(kb) ? shown.text : '';
   return {
-    hints, plates: platesOf(flow, controller), wheel, hit, middle: flow.digits ? '' : kb.composition, text: kb.text, preview,
+    hints, plates: platesOf(flow, controller), wheel, hit: shown ? flow.hit : null, middle: flow.digits ? '' : kb.composition, text: kb.text, preview,
     notice: !t9 ? 'noT9' : !kb.ready ? 'notReady' : null,
   };
 }
