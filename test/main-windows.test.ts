@@ -1,9 +1,16 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import { registerHooks } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import type { Core } from '../src/main/core.ts';
+import type { Platform } from '../src/main/platform.ts';
+import { Senders } from '../src/main/senders.ts';
 import type { AppSettings, CodeComponent } from '../src/shared/public/fox.ts';
 import { DEFAULT_APP, IPC, type MediaPlan } from '../src/shared/types.ts';
+import { until } from './wait.ts';
 
 // 各窗口做过的事，按先后(「窗口序号 做了什么」)
 const steps: string[] = [];
@@ -24,6 +31,8 @@ class FakeContents extends EventEmitter {
   }
 
   setZoomFactor(): void { /* 缩放不在这里测 */ }
+  setWindowOpenHandler(): void { /* 页面限制不在这里测 */ }
+  setWebRTCIPHandlingPolicy(): void { /* 页面限制不在这里测 */ }
 
   isDestroyed(): boolean {
     return this.destroyed;
@@ -102,23 +111,80 @@ class FakeTray extends EventEmitter {
   destroy(): void { /* 不在这里测 */ }
 }
 
-const KEY = Symbol.for('foxpanel.test.windows');
-Object.assign(globalThis, {
-  [KEY]: {
-    BrowserWindow: FakeBrowserWindow,
-    Tray: FakeTray,
-    nativeTheme: Object.assign(new EventEmitter(), { themeSource: 'system', shouldUseDarkColors: false }),
-    screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) },
-    app: { getName: () => 'FoxPanel', getAppPath: () => import.meta.dirname },
-    Menu: { buildFromTemplate: (template: unknown) => template },
-    // 图标文件一张都读不到的空图标
-    nativeImage: { createFromPath: () => ({ isEmpty: () => true }), createEmpty: () => ({}) },
-  },
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-main-windows-'));
+after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+// 假的 electron：app 记下退出的请求，autoUpdater 由测试触发事件
+const app = Object.assign(new EventEmitter(), {
+  quits: 0,
+  isPackaged: false,
+  getName: () => 'FoxPanel',
+  getAppPath: () => import.meta.dirname,
+  getVersion: () => '1.0.0',
+  getPath: () => dataDir,
+  whenReady: () => Promise.resolve(),
+  requestSingleInstanceLock: () => true,
+  quit: () => { app.quits++; },
 });
-const NAMES = ['BrowserWindow', 'Tray', 'nativeTheme', 'screen', 'app', 'Menu', 'nativeImage'];
-const STUB = `data:text/javascript,${encodeURIComponent(`const e = globalThis[Symbol.for('foxpanel.test.windows')];\n${NAMES.map(n => `export const ${n} = e.${n};`).join('\n')}`)}`;
+const electron = {
+  BrowserWindow: FakeBrowserWindow,
+  Tray: FakeTray,
+  nativeTheme: Object.assign(new EventEmitter(), { themeSource: 'system', shouldUseDarkColors: false }),
+  screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) },
+  app,
+  Menu: { buildFromTemplate: (template: unknown) => template },
+  // 图标文件一张都读不到的空图标
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }), createEmpty: () => ({}) },
+  autoUpdater: new EventEmitter(),
+  crashReporter: { start: () => undefined },
+  protocol: { registerSchemesAsPrivileged: () => undefined },
+  // 默认会话：记下加在上面的限制
+  session: { defaultSession: {
+    limits: [] as string[],
+    setPermissionRequestHandler() { this.limits.push('request'); },
+    setPermissionCheckHandler() { this.limits.push('check'); },
+    setDevicePermissionHandler() { this.limits.push('device'); },
+    on(event: string) { this.limits.push(event); },
+  } },
+  clipboard: {}, dialog: {}, ipcMain: {}, net: {}, safeStorage: {}, shell: {}, utilityProcess: {}, webContents: {},
+};
+// 假的 electron-updater：另一个更新源
+const electronUpdater = { autoUpdater: new EventEmitter() };
+// 假的核心：记下入口给的系统能力表，start 时打开主窗口，stop 时记下停止；关闭方式是关到托盘
+let given: Platform | null = null;
+let started: ReturnType<Platform['createWindow']> | null = null;
+let stops = 0;
+const createCore = (platform: Platform): Core => {
+  given = platform;
+  const settings: AppSettings = { ...DEFAULT_APP, closeAction: 'tray' };
+  return {
+    log: () => undefined,
+    config: { value: { app: settings } } as Core['config'],
+    knows: () => false,
+    start: () => {
+      started = platform.createWindow({ app: () => settings, locale: () => 'en', opened: () => undefined });
+      started.open();
+    },
+    show: () => undefined,
+    stop: () => {
+      stops++;
+      return Promise.resolve();
+    },
+  };
+};
+
+const KEY = 'foxpanel.test.windows';
+Object.assign(globalThis, { [Symbol.for(KEY)]: { electron, core: { createCore }, updater: { default: electronUpdater } } });
+// 导出 globalThis 上 part 这一组的各成员的模块
+const stub = (part: string, names: readonly string[]): string => `data:text/javascript,${encodeURIComponent(
+  names.map(n => `${n === 'default' ? 'export default' : `export const ${n} =`} globalThis[Symbol.for('${KEY}')].${part}.${n};`).join('\n'),
+)}`;
+const STUBS = new Map([['electron', stub('electron', Object.keys(electron))], ['electron-updater', stub('updater', ['default'])], ['./core.ts', stub('core', ['createCore'])]]);
 registerHooks({
-  resolve: (specifier, context, nextResolve) => (specifier === 'electron' ? { url: STUB, shortCircuit: true } : nextResolve(specifier, context)),
+  resolve: (specifier, context, nextResolve) => {
+    const url = STUBS.get(specifier);
+    return url ? { url, shortCircuit: true } : nextResolve(specifier, context);
+  },
 });
 
 // window.ts、pages.ts 导入 electron：在假模块装好之后加载
@@ -257,6 +323,36 @@ test('主窗口：为安装更新允许退出后，关闭方式为询问或托�
 const comp = (id: string): CodeComponent => ({ id, name: id, config: {}, url: `fox://component/${id}/media.js` });
 // 媒体页面的计划
 const plan = (components: CodeComponent[], remotes: string[] = []): MediaPlan => ({ kind: 'media', components, remotes });
+
+test('主进程入口：主窗口使用完整的 preload，媒体页面、面板页面使用窄 preload；会话的限制加在默认会话上；为安装更新退出时主窗口直接关闭', async t => {
+  const wins = fresh();
+  const watching = process.listeners('uncaughtException');
+  t.after(() => { for (const fn of process.listeners('uncaughtException')) if (!watching.includes(fn)) process.off('uncaughtException', fn); });
+  await import('../src/main/main.ts');
+  await until(() => started !== null);
+  const win = wins[0] ?? assert.fail('没有主窗口');
+  const platform = given ?? assert.fail('没有系统能力表');
+  const media = platform.createMedia(() => undefined);
+  media.sync(plan([comp('a.tts')]));
+  const none = (): void => undefined;
+  platform.createPanelWindow({ id: 'a.kb', name: 'Keyboard', mode: 'frames', width: 100, height: 50, scale: 1, sound: true, focusable: true }, 'Keyboard',
+    { paint: none, resized: none, loaded: none, failed: none, restarted: none, closed: none }).destroy();
+  media.stop();
+  assert.deepEqual(wins.map(w => path.basename(String((w.options['webPreferences'] as Record<string, unknown>)['preload']))), ['preload.cjs', 'preload-page.cjs', 'preload-page.cjs']);
+  platform.limitPermissions(new Senders());
+  assert.deepEqual(electron.session.defaultSession.limits, ['request', 'check', 'device', 'will-download']);
+
+  // 关闭方式是关到托盘；electron-updater 的同名事件无效，electron 的事件之后直接关闭，核心停止后程序退出
+  electronUpdater.autoUpdater.emit('before-quit-for-update');
+  win.close();
+  assert.deepEqual([win.destroyed, win.hidden, stops], [false, true, 0]);
+  electron.autoUpdater.emit('before-quit-for-update');
+  win.close();
+  assert.deepEqual([win.destroyed, stops, app.quits], [true, 1, 0]);
+  await until(() => app.quits > 0);
+  assert.deepEqual([stops, app.quits], [1, 1]);
+  started?.stop();
+});
 
 test('媒体页面：仅在有组件时创建(沙箱、窄 preload)，建好后在加载页面之前交给 opened；计划变了重载同一个窗口，不重新登记', () => {
   const wins = fresh();

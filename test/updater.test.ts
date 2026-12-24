@@ -1,4 +1,4 @@
-// 检查和安装更新(src/main/updater.ts)：更新源换成假的，检查状态的变化过程；main.ts 在程序为安装更新退出前通知主窗口允许退出。
+// 检查和安装更新(src/main/updater.ts)：更新源换成假的，检查状态的变化过程。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -167,18 +167,13 @@ test('下载进度：仅在下载中更新；下载失败或完成后迟到的�
   assert.deepEqual(r.updater.state, { state: 'downloaded', release: BARE });
 });
 
-test('安装：下载完成后才安装；main.ts 在程序为安装更新退出前通知主窗口允许退出(关闭确认、最小化到托盘均不阻止本次退出)', t => {
+test('安装：下载完成后才安装', t => {
   const r = rig(t);
   r.updater.install();
   assert.deepEqual(calls, []);
   auto.emit('update-downloaded', { version: '1.2.0' });
   r.updater.install();
   assert.deepEqual(calls, ['quitAndInstall']);
-  const main = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'main', 'main.ts'), 'utf8');
-  assert.match(main, /const w = new MainWindow\(\{[^;]*\}\);[^;]*?\n\s+autoUpdater\.on\('before-quit-for-update', \(\) => w\.allowQuit\(\)\);/);
-  // 发这个事件的是 electron 自己的 autoUpdater，不是 electron-updater 的
-  assert.match(main, /import \{[^}]*\bautoUpdater\b[^}]*\} from 'electron';/);
-  assert.match(main, /import electronUpdater from 'electron-updater';/);
 });
 
 test('发布说明：有新版本时解析为条目并写入状态，下载中和下载完成后均保留；没有发布说明时为空数组', async t => {
