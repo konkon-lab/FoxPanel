@@ -16,8 +16,6 @@ import { GpuLost } from '../native/com.ts';
 import { applyDir, applyPoint, el, IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
 
-export const SIM_ENV = 'FOXPANEL_VR_SIM';   // 环境变量：模拟脚本的路径
-
 const ROLE: Record<XrHand, number> = { left: ROLE_LEFT, right: ROLE_RIGHT };
 const DEVICE: Record<XrHand, number> = { left: 1, right: 2 };   // 两只手的设备序号
 

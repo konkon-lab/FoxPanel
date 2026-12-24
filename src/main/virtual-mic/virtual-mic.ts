@@ -2,7 +2,6 @@
 // 组件经宿主转来的声音由 Router 交给各支的 Feed 续写。给组件的状态、给主窗口的状态变化时经依赖通知；
 // 主窗口请求的恢复录音音量、安装和重新安装驱动交由后端执行。不导入 electron，驱动相关的调用均在后端(backend.ts)，时钟由依赖提供。
 
-import type { LogLevel } from '../../shared/public/base.ts';
 import type { VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicSetupResult, VirtualMicView } from '../../shared/public/fox.ts';
 import type { VirtualMicState } from '../../shared/public/main.ts';
 import { throttle, WARN_MS } from '../../shared/throttle.ts';
@@ -218,10 +217,11 @@ export class VirtualMic implements VirtualMicPort {
     this.lastView = viewText;
   }
 
-  private once(key: string, text: string, level: LogLevel = 'warn'): void {
+  // 记一行错误日志：同一个 key 只记一次，直到它从 reported 中移除
+  private once(key: string, text: string): void {
     if (this.reported.has(key)) return;
     this.reported.add(key);
-    this.deps.log(text, level);
+    this.deps.log(text, 'error');
   }
 
   // ---------- 查询各支麦克风，连接声音缓冲 ----------
@@ -233,7 +233,7 @@ export class VirtualMic implements VirtualMicPort {
       this.mics = this.backend.scan();
       this.reported.delete('scan');
     } catch (e) {
-      this.once('scan', `virtual microphone: cannot read the devices: ${errorText(e)}`, 'error');
+      this.once('scan', `virtual microphone: cannot read the devices: ${errorText(e)}`);
     }
     const running = new Set(this.mics.filter(m => m.device.kind === 'running').map(m => m.index));
     for (const [index, feed] of this.feeds.entries()) {
@@ -248,7 +248,7 @@ export class VirtualMic implements VirtualMicPort {
     try {
       line = this.backend.open(index);
     } catch (e) {
-      this.once(`open:${index}`, `virtual microphone: cannot open the buffer of microphone ${index}: ${errorText(e)}`, 'error');
+      this.once(`open:${index}`, `virtual microphone: cannot open the buffer of microphone ${index}: ${errorText(e)}`);
       return;
     }
     if (!line) return;
@@ -259,7 +259,7 @@ export class VirtualMic implements VirtualMicPort {
     } catch (e) {
       feed.attach(null, this.deps.pid);
       this.close(index);
-      this.once(`open:${index}`, `virtual microphone: cannot use the buffer of microphone ${index}: ${errorText(e)}`, 'error');
+      this.once(`open:${index}`, `virtual microphone: cannot use the buffer of microphone ${index}: ${errorText(e)}`);
       return;
     }
     this.reported.delete(`open:${index}`);

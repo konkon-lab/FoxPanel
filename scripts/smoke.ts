@@ -49,6 +49,7 @@ import { axis, invert, mul, position, type Mat34, type Vec3 } from '../component
 import { LOCALES, type LogEntry } from '../src/shared/public/base.ts';
 import { BUS_COMPONENT_REMOVED, type PageApi } from '../src/shared/types.ts';
 import { errorText, isLocale, isObject } from '../src/shared/util.ts';
+import { SIM_ENV } from '../src/shared/xr-thread.ts';
 import { simEyeColor, type SimEyes } from '../src/xr/sim.ts';
 import { APP_VERSION } from './pack-component.ts';
 
@@ -138,7 +139,6 @@ const VEIL_REDEPLOYS = 3;                     // 部署提示没看全时，最�
 const FRAME_FILE = 'smoke-frame.html';        // 查联网时放进时钟组件包里的网页：若被嵌入面板页面，它会向父页面发送消息并请求外部地址
 const FRAME_MS = 1500;                        // 嵌了网页之后等它跑起来的时间(毫秒)
 
-const SIM_ENV = 'FOXPANEL_VR_SIM';            // 环境变量：VR 运行时的模拟脚本
 const SIM_SHOW_MS = 3000;                     // 模拟脚本：连上之后多久按总开关键显示面板(毫秒；留给面板目录到齐的时间)
 const SIM_AIM_MS = SIM_SHOW_MS + 10_000;      // 模拟脚本：连上之后多久开始指着面板(毫秒；预留页面加载和本脚本连接页面的时间)
 const SIM_SCROLL_MS = SIM_AIM_MS + 7500;      // 模拟脚本：连上之后多久右手指着时钟面板的正中，按住扳机往上拖(毫秒)

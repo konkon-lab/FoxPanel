@@ -28,6 +28,7 @@ import { APP_KEY, XrThread } from './xr-thread.ts';
 import { providesOf, textOf } from '../shared/manifest.ts';
 import { IPC } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
+import { SIM_ENV } from '../shared/xr-thread.ts';
 
 export const UPDATE_DELAY_MS = 10_000;   // 启动后多久检查更新
 export const STATS_MS = 2000;            // 状态栏 CPU、内存、组件上报的项的刷新间隔
@@ -180,7 +181,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
     spawn: platform.spawnXr,
     start: () => ({
       appKey: APP_KEY, dataDir: paths.data, exe: paths.exe, args: packaged ? '' : paths.app,
-      dll: path.join(paths.app, 'vendor', 'openvr', 'openvr_api.dll'), sim: platform.env['FOXPANEL_VR_SIM'] || null,
+      dll: path.join(paths.app, 'vendor', 'openvr', 'openvr_api.dll'), sim: platform.env[SIM_ENV] || null,
     }),
     created: pid => {
       try {

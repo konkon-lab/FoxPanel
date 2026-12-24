@@ -45,6 +45,8 @@ export interface XrFragment {
   dir: string;           // 组件文件夹(绝对路径)
 }
 
+export const SIM_ENV = 'FOXPANEL_VR_SIM';   // 环境变量：模拟模式的脚本的路径
+
 // 运行时开始时要的
 export interface XrStart {
   appKey: string;        // 应用键
@@ -52,7 +54,7 @@ export interface XrStart {
   exe: string;           // 程序的可执行文件(登记应用清单用)
   args: string;          // 启动参数(源码运行时是程序目录)；没有时为空串
   dll: string;           // openvr_api.dll 的路径
-  sim: string | null;    // 模拟模式的脚本(FOXPANEL_VR_SIM)；null = 连真的 SteamVR
+  sim: string | null;    // 模拟模式的脚本(SIM_ENV)；null = 连真的 SteamVR
   fragments: XrFragment[];
 }
 
