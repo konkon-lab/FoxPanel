@@ -6,7 +6,7 @@ import type { PanelPart } from '@konkon-lab/foxpanel-sdk';
 import { TEXT as THEME_TEXT } from '../components/button-theme/src/words.ts';
 import { FRAME_STYLE, GAP, PAD, panelWidth, SIDE } from '../components/shell-classic/src/frame.ts';
 import { activePage, readIcon } from '../components/shell-classic/src/tabs.ts';
-import { REQUIRED, TEXT } from '../components/shell-classic/src/words.ts';
+import { TEXT, type RequiredSlot } from '../components/shell-classic/src/words.ts';
 import { shapeOf } from '../src/shared/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
 import { LOCALES, type Locale } from '../src/shared/public/base.ts';
@@ -21,6 +21,8 @@ const { default: theme } = await import('../components/button-theme/src/page.ts'
 
 const MANIFEST = manifestOf('components/shell-classic');
 const PANEL = MANIFEST.panel ?? assert.fail('没有 panel');
+// 有缺件提示的插槽
+const REQUIRED = Object.keys(TEXT['zh-Hans']) as RequiredSlot[];
 
 test('经典外壳的清单：形式是面板，入口在 panel.page，声明五个插槽，各起了五种语言的名字；不写 requires(输入法关着时面板还在)', () => {
   const m = MANIFEST;
@@ -117,7 +119,7 @@ test('经典外壳的样式：留白、间隔、右侧面板的宽度取自根�
 });
 
 test('经典外壳的缺件提示：三个插槽、五种界面语言都有文字，互不相同', () => {
-  assert.deepEqual([...REQUIRED], ['candidates', 'textfield', 'layout']);
+  assert.deepEqual(REQUIRED, ['candidates', 'textfield', 'layout']);
   const all = LOCALES.flatMap(lang => REQUIRED.map(slot => TEXT[lang][slot]));
   assert.ok(all.every(Boolean));
   assert.equal(new Set(all).size, LOCALES.length * REQUIRED.length);

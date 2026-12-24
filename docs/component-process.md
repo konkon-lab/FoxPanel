@@ -487,4 +487,4 @@ VR 运行时在主进程的一个工作线程里。组件经 `ctx.xr`(见 [SDK](
 - 运行时那一侧判组件死了靠三路信号：核心转告的进程退出了(`left`)、进程句柄有信号、心跳 5 秒没变。
 - 等待占 libuv 线程池的一条线程，核心 fork 组件进程时把 `UV_THREADPOOL_SIZE` 设成 8。
 
-测试 `test/xr-host.test.ts` 用 `BufferMemory` 和不碰原生库的事件演运行时那一侧。
+测试 `test/xr-host.test.ts` 用 `test/buffer-memory.ts` 的 `BufferMemory` 和不碰原生库的事件演运行时那一侧。

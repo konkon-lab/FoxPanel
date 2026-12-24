@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import type { LogLevel, XrEyeImage, XrFrame, XrHandle, XrLayer } from '@konkon-lab/foxpanel-sdk';
-import { BufferMemory, EVENTS_BYTES, layout, Ring, Slot, COMMANDS_BYTES, DESIRED_MAX, SNAPSHOT_MAX, heartbeatOf, writeHeader, type Layout } from '../src/shared/xr-channel.ts';
+import { EVENTS_BYTES, layout, Ring, Slot, COMMANDS_BYTES, DESIRED_MAX, SNAPSHOT_MAX, heartbeatOf, writeHeader, type Layout } from '../src/shared/xr-channel.ts';
 import { decodeCommand, decodeDesired, encodeFrame, encodeIncoming, EYE_BYTES_MAX, IMAGES_MAX, type EyeSection, type XrCommand, type XrDesired, type XrIncoming } from '../src/shared/xr-codec.ts';
 import type { Rows } from '../src/shared/xr-memory.ts';
 import type { XrRequest, XrToProcess } from '../src/shared/xr-thread.ts';
 import { Owned } from '../src/component-host/owned.ts';
 import { ASK_MS, BEAT_MS, BREAK_MAX, BREAK_WINDOW_MS, REACQUIRE_MS, RETIRE_MS, XrHost, type XrNative, type XrSegment } from '../src/component-host/xr.ts';
 import { EYE_COPY_MS, EYE_WAIT_MS } from '../src/xr/eyes.ts';
+import { BufferMemory } from './buffer-memory.ts';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 

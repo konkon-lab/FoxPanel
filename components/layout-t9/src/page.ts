@@ -139,9 +139,9 @@ export default {
     ctx.effect(() => ctx.slot.mount(el => {
       // 按住连发，松开或移出键区时停
       const { press: hold, release } = keyHold();
-      // 一个键：公共的 key 类提供底色、圆角和按下样式
-      const key = (className: string, press: () => void, text?: string): HTMLButtonElement => {
-        const b = make('button', `key t9-key ${className}`, text);
+      // 一个键：公共的 key 类提供底色、圆角和按下样式；own 是该键自己的类，标点键没有
+      const key = (own: string | null, press: () => void, text?: string): HTMLButtonElement => {
+        const b = make('button', own === null ? 'key t9-key' : `key t9-key ${own}`, text);
         b.type = 'button';
         b.addEventListener('mousedown', press);
         return b;
@@ -163,7 +163,7 @@ export default {
       // 中间九个键：键、键上的字、右上角的数字
       const main = MAIN.map(([label, digit, code], i) => {
         const button = at(key('t9-letter', () => (digits ? insert(digit) : pressMain(code))), Math.floor(i / 3) + 1, i % 3 + 2);
-        const text = make('span', 't9-label', label);
+        const text = make('span', '', label);
         const corner = make('span', 't9-digit', digit);
         button.append(text, corner);
         return { button, text, corner, label, digit };
@@ -179,7 +179,7 @@ export default {
       };
 
       const punct = make('div', 't9-punct');
-      for (const mark of PUNCT) punct.append(key('t9-mark', () => insert(mark), mark));
+      for (const mark of PUNCT) punct.append(key(null, () => insert(mark), mark));
 
       const back = at(key('t9-back', () => hold(repeat => typeKey('Backspace', repeat))), 1, 5);
       back.innerHTML = BACK_ICON;

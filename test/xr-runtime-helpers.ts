@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { XrFrame } from '@konkon-lab/foxpanel-sdk';
-import { beat, BufferMemory, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, Ring, Slot, SNAPSHOT_MAX, type Layout } from '../src/shared/xr-channel.ts';
+import { beat, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, Ring, Slot, SNAPSHOT_MAX, type Layout } from '../src/shared/xr-channel.ts';
 import { decodeFrame, decodeIncoming, encodeCommand, encodeDesired, type XrCommand, type XrDesired, type XrIncoming } from '../src/shared/xr-codec.ts';
 import type { Peer } from '../src/shared/xr-memory.ts';
 import type { FromRuntime, XrFragment, XrStart, XrWants } from '../src/shared/xr-thread.ts';
@@ -12,6 +12,7 @@ import type { Block, Ipc, Section, Segment } from '../src/xr/backend.ts';
 import { EYE_LIMITS, type EyeLimits } from '../src/xr/eyes.ts';
 import { FakeBackend, FakeHeap } from '../src/xr/fake.ts';
 import { Runtime } from '../src/xr/runtime.ts';
+import { BufferMemory } from './buffer-memory.ts';
 
 export const APP_KEY = 'test.app';
 export const WANTS: XrWants = { spaces: ['standing'], frames: true, eyes: false };   // 组件没写取用选项时，组件进程发出的选项

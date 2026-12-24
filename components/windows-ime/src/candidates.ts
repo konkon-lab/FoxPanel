@@ -2,11 +2,10 @@
 // 向后读取后均翻回起始页，使输入法中按空格选中的仍为第一个候选。读取和翻页均通过输入法的翻页键完成，每次按键后核对组字和候选是否一致。
 
 import type { CandidateItem, CandidateSlice } from '@konkon-lab/foxpanel-sdk';
-import type { InputMethod } from './methods.ts';
+import type { Paging } from './methods.ts';
 import type { InputSnapshot, TsfInput } from './tsf.ts';
 
 type Input = Pick<TsfInput, 'press' | 'read' | 'focused'>;
-type Paging = Pick<InputMethod, 'pagesPerBatch' | 'pageKeys' | 'selectKeys'>;
 type Direction = -1 | 1;
 // 候选在输入法中的位置：页序号(从本批起始页计)和页内序号
 type Choice = { page: number; item: CandidateItem };

@@ -1,6 +1,6 @@
 // 取用了运行时的一个组件：它的一段共享内存和快照事件(复制进它的进程)、读它写的期望状态和指令、写快照和事件、
 // 把图像段交给它的进程、判它死没死、放掉时的清理。
-// 共享内存、事件、进程句柄经 Ipc 接口(原生实现在 native.ts 的 nativeIpc，测试用 BufferMemory)。
+// 共享内存、事件、进程句柄经 Ipc 接口(原生实现在 native.ts 的 nativeIpc，测试用 test/buffer-memory.ts)。
 
 import type { Ipc, Segment } from './backend.ts';
 import type { Log } from './log.ts';

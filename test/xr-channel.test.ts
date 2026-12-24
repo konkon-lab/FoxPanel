@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  BufferMemory, checkHeader, COMMANDS_BYTES, EVENTS_BYTES, heartbeatOf, beat, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader,
+  checkHeader, COMMANDS_BYTES, EVENTS_BYTES, heartbeatOf, beat, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader,
 } from '../src/shared/xr-channel.ts';
 import {
   BadMessage, decodeCommand, decodeDesired, decodeFrame, decodeIncoming, encodeCommand, encodeDesired, encodeFrame, encodeIncoming, type XrCommand, type XrIncoming,
 } from '../src/shared/xr-codec.ts';
 import type { XrFrame, XrLayer } from '@konkon-lab/foxpanel-sdk';
+import { BufferMemory } from './buffer-memory.ts';
 
 const bytes = (n: number, fill = 1): Uint8Array => new Uint8Array(n).fill(fill);
 

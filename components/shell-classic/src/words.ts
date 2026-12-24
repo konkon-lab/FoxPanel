@@ -3,8 +3,7 @@
 import type { UiLang } from '@konkon-lab/foxpanel-sdk';
 
 // 没有部件时要提示的插槽
-export const REQUIRED = ['candidates', 'textfield', 'layout'] as const;
-export type RequiredSlot = typeof REQUIRED[number];
+export type RequiredSlot = 'candidates' | 'textfield' | 'layout';
 
 export const TEXT = {
   'zh-Hans': { candidates: '缺少候选栏组件', textfield: '缺少输入框组件', layout: '缺少键盘布局组件' },
