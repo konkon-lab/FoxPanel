@@ -74,7 +74,7 @@ export const IPC = {
   compSet: 'components:set',
   compSecret: 'components:secret',
   compDevAdd: 'components:dev-add',
-  compRemoveBroken: 'components:remove-broken',
+  compRemoveUnusable: 'components:remove-unusable',
   compOpenFolder: 'components:open-folder',
   compHostRestart: 'components:host-restart',
   xrRestart: 'xr:restart',

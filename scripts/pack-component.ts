@@ -12,6 +12,7 @@ import path from 'node:path';
 import { textOf } from '../src/shared/manifest.ts';
 import { KEYWORD, PACK_NAME, PACKAGE_NAME, packSummaryOf, SDK_PACKAGE, summaryOf } from '../src/shared/market.ts';
 import { PACK_FILE, type PackManifest, type PackMember } from '../src/shared/pack.ts';
+import type { UnusableReason } from '../src/shared/public/components.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 import { hasCode, isPack, loadPackage, loadSingle, missingFiles } from '../src/main/components/package.ts';
 import { systemProgram } from '../src/main/paths.ts';
@@ -40,10 +41,23 @@ export interface PackSource {
   members: PackMember[];
 }
 
-// 读一个组合包文件夹；pack.json 或任一个组件不合格时抛出异常
+// 程序版本
+const appVersion = (): string => (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
+
+// 包不能用于当前程序的原因，打包和构建时显示
+export function reasonText(reason: UnusableReason): string {
+  switch (reason.kind) {
+    case 'missing': return '清单没有写适用的程序版本 sdk';
+    case 'appOld': return `至少需要程序 ${reason.needs}，当前为 ${appVersion()}`;
+    case 'appNew': return `不适用于当前的程序 ${appVersion()}(适用范围：${reason.range})`;
+    case 'invalid': return reason.errors.join('；');
+  }
+}
+
+// 读一个组合包文件夹；不能使用时抛出异常
 export function readPack(dir: string): PackSource {
   const r = loadPackage(dir);
-  if (!r.ok) throw new Error(r.errors.join('；'));
+  if (!r.ok) throw new Error(reasonText(r.reason));
   if (!r.pack) throw new Error(`${dir} 里没有 ${PACK_FILE}`);
   return { pack: r.pack.manifest, members: r.items.map(item => ({ folder: path.basename(item.dir), manifest: item.manifest })) };
 }
@@ -72,14 +86,14 @@ export interface ComponentSource {
 }
 
 // 扫描 dir 下的各文件夹，返回组件 id → 源文件夹：带 component.json 的是一个组件，带 pack.json 的是组合包(它列的每个子文件夹是一个组件)；
-// 有不合格的抛出异常
+// 有不能使用的抛出异常
 export function componentSources(dir: string): Map<string, ComponentSource> {
   const sources = new Map<string, ComponentSource>();
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const at = path.join(dir, e.name);
     if (!e.isDirectory() || !(isPack(at) || fs.existsSync(path.join(at, MANIFEST)))) continue;
     const r = loadPackage(at);
-    if (!r.ok) throw new Error(`${at}：${r.errors.join('；')}`);
+    if (!r.ok) throw new Error(`${at}：${reasonText(r.reason)}`);
     for (const item of r.items) sources.set(item.manifest.id, { dir: item.dir, manifest: item.manifest, ...(r.pack ? { pack: at } : {}) });
   }
   return sources;
@@ -148,9 +162,6 @@ function packNpm(dir: string, files: readonly string[], pkg: Package, version: s
   }
 }
 
-// 程序版本
-const appVersion = (): string => (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
-
 // 把一个组合包文件夹打成 npm 包放进 dest：各组件的子文件夹里不带 src/、node_modules/ 和 package.json
 function packPack(dir: string, dest: string): string {
   const source = readPack(dir);
@@ -162,14 +173,14 @@ function packPack(dir: string, dest: string): string {
   return packNpm(dir, [...loose, ...inMembers], pkg, source.pack.version, dest);
 }
 
-// 打包一个组件文件夹或组合包文件夹(npm = 打成 npm 包)放进 dest，返回生成的文件；清单读不了或不合格、组合包不加 npm 时抛出异常
+// 打包一个组件文件夹或组合包文件夹(npm = 打成 npm 包)放进 dest，返回生成的文件；包不能使用、组合包不加 npm 时抛出异常
 export function pack(dir: string, npm: boolean, dest = out): string {
   if (isPack(dir)) {
     if (!npm) throw new Error('组合包不能打成 zip，加 --npm 打成 npm 包');
     return packPack(dir, dest);
   }
   const r = loadSingle(dir);
-  if (!r.ok) throw new Error(r.errors.join('；'));
+  if (!r.ok) throw new Error(reasonText(r.reason));
   const [{ manifest }] = r.items;
   const missing = missingFiles(manifest, dir);
   if (missing.length) throw new Error(missing.join('；'));

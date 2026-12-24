@@ -10,8 +10,8 @@
 | `src/main/components/sdk-range.ts` | 适用的程序版本：按版本范围判断包能否用于当前程序，不能用时给出原因 `UnusableReason` |
 | `src/main/components/active.ts` | 在用与生效的判定 `Active`：按装着的组件和组件设置给出开着的组件、各服务生效的提供者、插槽所属的面板、provider 设置项的值；不读磁盘。组件管理的 `active` 每次取用时按现在的组件和设置新建一份 |
 | `src/main/components/plans.ts` | 各运行环境的计划：按 `Active` 给出组件进程、面板页面、媒体页面、画布页面、主窗口要加载的内容，应用信息里的组件一栏，面板目录，动作声明的名单 |
-| `src/main/components/rows.ts` | 推给主窗口的组件列表：装着的每个组件一行 `ComponentRow`，不能加载的包文件夹每个一项 `BrokenComponent` |
-| `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描各来源并写明每个组件的来源，按 id 查询，列出组合包和不能加载的文件夹 |
+| `src/main/components/rows.ts` | 推给主窗口的组件列表：装着的每个组件一行 `ComponentRow`，不能使用的包每个一项 `UnusableInstalled` |
+| `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描各来源并写明每个组件的来源，按 id 查询，列出组合包和不能使用的包 |
 | `src/main/components/zip.ts` | 以 zip 安装的组件 `ZipComponents`：解压检查、安装、卸载和删除组件目录里的文件夹 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
 | `src/main/components/staging.ts` | 暂存文件夹 `Staging`：备好的内容以改名的方式整个换到目标位置，以 zip 安装和预装组件的安装共用 |
@@ -57,7 +57,7 @@
 | 开发文件夹 | `{ kind: 'dev', root }`，`root` 是登记的文件夹 | 任意位置，登记在设置的 `dev` 里 | 开发者模式下「从文件夹加载」 |
 | 只在这次运行加载的 | `{ kind: 'session' }` | 启动时给出的文件夹 | 开发用的显示方，见「发布改动」 |
 
-扫描按表里的次序读取各来源，优先级从低到高：同一个 id 在几个来源里都有时，取最后读取的一份。不合格的一份不参与，例如构建产物缺失或清单无效时使用已安装的 npm 包。前四种来源的组件走同一套开关、顺序、设置。
+扫描按表里的次序读取各来源，优先级从低到高：同一个 id 在几个来源里都有时，取最后读取的一份。不能使用的一份不参与，例如构建产物缺失或清单无效时使用已安装的 npm 包。前四种来源的组件走同一套开关、顺序、设置。
 
 每个组件只有一个来源，由扫描写进 `Installed.source`(`package.ts` 的 `InstallSource`)；读取一个包文件夹(`loadPackage`)不涉及来源。卸载、移除、列表里的包名和「开发中」均以该字段为准。
 
@@ -66,12 +66,28 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 扫描(`ComponentStore.scan`)：
 
 - `components/` 下名字以 `.` 开头的、`node_modules`、不是文件夹的都跳过；其余每个文件夹读 `component.json`，文件夹名要和清单的 id 一致。带 `pack.json` 的文件夹不加载，记成「暂不支持以 zip 安装组合包」。
-- 包文件夹用 `package.ts` 的 `loadPackage` 读(只能放单个组件的文件夹用 `loadSingle`)：组合包的 `pack.json` 或任何一个组件不合格时整个包不合格，里面的组件一个都不加载。安装 zip、添加开发文件夹、安装预装组件、市场安装之后的复核、构建和打包脚本也用这两个函数读包，合格的标准和错误文字相同。
+- 包文件夹用 `package.ts` 的 `loadPackage` 读(只能放单个组件的文件夹用 `loadSingle`)：组合包的 `pack.json` 或任何一个组件不合格时整个包不能使用，里面的组件一个都不加载。安装 zip、添加开发文件夹、安装预装组件、市场安装之后的复核、构建和打包脚本也用这两个函数读包，判断的标准和得到的原因相同。
 - 清单里写了 `data` 的，把数据文件按 JSON 读进来(内容由清单 `renderer` 指定的服务校验，布局 JSON 是按键渲染组件)。
 - 开发文件夹只在开发者模式开着时读。
-- 不合格的写一行错误日志；来源是文件夹、npm 包、开发文件夹的另记进「无法加载」列表(`ComponentStore.broken`：文件夹、名字、错误、来源；推给主窗口的是 `BrokenComponent`，来源只写明是否为开发文件夹)。
+- 不能使用的写一行错误日志；来源是文件夹、npm 包、开发文件夹的另列进 `ComponentStore.unusable`(见「不能使用的包」)。从源码运行时，组件全部由构建产物提供的 npm 包(安装版装进组件项目的预装包)不能使用时不列出、不写日志。
 
 启动、装 zip、卸载、npm 操作、开发文件夹的增减和文件改动、开发者模式开关时扫描。改磁盘的操作失败时磁盘上可能只变了一部分，也扫描并发布一次。开关、顺序、设置、secret 的改动不扫描。
+
+## 不能使用的包
+
+`loadPackage` 对不能使用的包给出原因(`UnusableReason`，按 `kind` 区分)，不给拼好的句子，界面按语言组织文字(`components/_shared/window/unusable.ts`)：
+
+| `kind` | 含义 | 附带 |
+|---|---|---|
+| `missing` | 没有写明适用的程序版本 | |
+| `appOld` | 当前程序太旧 | `needs`：最低需要的程序版本 |
+| `appNew` | 当前程序太新 | `range`：适用的版本范围 |
+| `invalid` | 清单、组合包的成员或数据文件有误 | `errors`：每项一句 |
+
+一个不能使用的包是一项 `UnusablePackage`：清单里的名称和版本(无法读取时名称用包名、文件夹名或 zip 的文件名，版本为 null)，包里各组件的 id(组合包是全部成员)，原因。
+
+- 装着的列在 `ComponentList.unusable`(`UnusableInstalled`)，另带文件夹、npm 包名、是否为开发文件夹。
+- 安装时选择的 zip、开发文件夹和市场的包不能使用时，操作的结果是 `{ ok: false, unusable }`(`InstallResult`、`ComponentPreview`)；其他失败是 `{ ok: false, error }`。
 
 ## 组合包
 
@@ -271,7 +287,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | 组件进程 | 按新的列表加载：只卸载、加载、重载变了的组件，见 [组件进程](component-process.md) |
 | 媒体页面 | 计划变了就整页重载，不等待组件进程的列表解密 secret；没有要运行页面代码的组件时关闭 |
 
-主窗口拿到的列表(`ComponentList`)是全部组件的行、装着的组合包(`packs`，见「组合包」)、无法加载的文件夹、开发者模式、组件进程的状态。每一行(`ComponentRow`)除清单里的内容外，还有这些算出来的字段：
+主窗口拿到的列表(`ComponentList`)是全部组件的行、装着的组合包(`packs`，见「组合包」)、不能使用的包(`unusable`)、开发者模式、组件进程的状态。每一行(`ComponentRow`)除清单里的内容外，还有这些算出来的字段：
 
 | 字段 | 内容 |
 |---|---|
@@ -301,7 +317,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 1. `components:pick`：选一个 `.zip`，用 Windows 自带的 `tar.exe` 解到 `components/.staging/new/`。
 2. `component.json` 要在最外层，或在唯一的子文件夹里；那里有 `pack.json` 时报「暂不支持以 zip 安装组合包」。校验清单；`page`、`media`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`data` 指向的文件要是 JSON。组件的 id 属于装着的 npm 组合包(从市场装的、预装的；开发文件夹登记的不算)时报「<id> 属于已安装的组合包 <包名>，不能以 zip 安装；需先卸载该组合包」：组合包里的组件只随整个包安装和卸载，组件目录里再有一个同 id 的文件夹，这个包之后换版本会被判成和已装的组件重复。
-3. 返回预览(`ComponentPreview`)：清单、是否带代码、已装的同 id 文件夹组件的版本。不合格时返回错误并清掉 `.staging`。
+3. 返回预览(`ComponentPreview`)：清单、是否带代码、已装的同 id 文件夹组件的版本。包不能使用时返回该包和原因，其他错误返回错误文字，两种情况都清除 `.staging`。
 4. `components:install`：参数为 `true` 时把同 id 的旧文件夹改名挪进 `.staging/old/`，再把解开的文件夹改名为 `components/<id>/`；旧文件夹被占用而无法改名，或新文件夹换不上时报错，旧版本保持完整。为 `false` 时放弃。两种情况都清掉 `.staging`。替换前再次检查 id 是否属于已安装的 npm 组合包(覆盖选定后才安装组合包的情况)，属于时报同样的错、不装。
 
 装上之后：
@@ -325,7 +341,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。删除选用该组件的记录(`withoutComponents`)，别的组件的 `provider` 设置项的值随之更新。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里视为未选择)；主窗口里对应设置项的下拉按未选择显示(宿主 `src/renderer/controls/fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时恢复选用。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据保留给该组件。
 
-无法加载的文件夹用 `components:remove-broken` 移除：npm 包按包里各清单写的 id 卸载并清理，开发文件夹取消登记，组件目录里的文件夹删除并按文件夹名(即组件 id)清理。清理的内容和卸载相同，同 id 的组件另有来源时设置和数据保留给它。
+不能使用的包用 `components:remove-unusable` 移除：npm 包按包里各清单写的 id 卸载并清理，开发文件夹取消登记，组件目录里的文件夹删除并按文件夹名(即组件 id)清理。清理的内容和卸载相同，同 id 的组件另有来源时设置和数据保留给它。
 
 哪些组件不能在界面上停用和卸载由组件页决定，见 [主窗口](main-window.md)。
 
@@ -389,7 +405,7 @@ npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删
 | `components:list` | 组件列表 |
 | `components:set` | 一个改动(`ComponentPatch`) |
 | `components:pick` / `components:install` | 选 zip 并解开检查 / 确认安装或放弃 |
-| `components:remove` / `components:remove-broken` | 卸载 / 移除无法加载的文件夹 |
+| `components:remove` / `components:remove-unusable` | 卸载 / 移除不能使用的包 |
 | `components:secret` / `components:secret-reveal` | 保存或清除一个 secret / 显示明文 |
 | `components:dev-add` | 登记一个开发文件夹 |
 | `components:open-folder` | 在资源管理器里打开组件的文件夹，只打开扫描到的组件文件夹 |

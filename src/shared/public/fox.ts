@@ -3,7 +3,7 @@
 
 import type { LanguageSetting, LogEntry, LogLevel, StatusItem, Text } from './base.ts';
 import type {
-  ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentSettings, MarketItem, MarketPackage, NpmOp,
+  ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentSettings, InstallResult, MarketItem, MarketPackage, NpmOp,
 } from './components.ts';
 import type { StorageOp } from './services.ts';
 
@@ -195,10 +195,10 @@ export interface FoxApi {
   compPick(): Promise<ComponentPreview>;               // 选一个组件 zip，解开检查后等确认
   compInstall(confirm: boolean): Promise<ComponentResult>;   // 安装选好的组件；false = 放弃
   compRemove(id: string): Promise<ComponentResult>;    // 卸载；开发中的组件只移除文件夹登记
-  compRemoveBroken(folder: string): Promise<ComponentResult>;
+  compRemoveUnusable(folder: string): Promise<ComponentResult>;   // 移除不能使用的一个包(ComponentList.unusable 里的 folder)
   compSet(patch: ComponentPatch): Promise<ComponentResult>;
   compSecret(id: string, key: string, value: string): Promise<ComponentResult>;   // 空字符串 = 清除
-  compDevAdd(): Promise<ComponentResult>;              // 选一个文件夹按开发中的组件加载
+  compDevAdd(): Promise<InstallResult>;            // 选一个文件夹按开发中的组件加载
   compOpenFolder(folder: string): Promise<void>;
   compHostRestart(): Promise<void>;                   // 重新启动组件进程
   xrRestart(): Promise<void>;                         // 重新启动停下了的 VR 运行时
@@ -220,7 +220,7 @@ export interface FoxApi {
   dirMake(rel: string, name: string): Promise<ComponentResult>;   // 在数据文件夹里新建文件夹
   logWrite(source: string, text: string, level?: LogLevel): void;   // 页面组件写日志
   compSecretReveal(id: string, key: string): Promise<SecretReveal>;   // 先过 Windows 安全验证
-  compNpm(op: NpmOp): Promise<ComponentResult>;        // 从 npm 装上、换版本或卸载组件
+  compNpm(op: NpmOp): Promise<InstallResult>;      // 从 npm 装上、换版本或卸载组件
   marketSearch(refresh: boolean): Promise<{ ok: true; items: MarketItem[] } | { ok: false; error: string }>;
   marketInfo(name: string, version?: string): Promise<{ ok: true; pkg: MarketPackage } | { ok: false; error: string }>;
   openExternal(url: string): Promise<void>;           // 用浏览器打开 http / https 地址

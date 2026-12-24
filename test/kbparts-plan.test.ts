@@ -62,7 +62,7 @@ function install(t: { after(fn: () => void): void }): ComponentStore {
   }
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: PRE, log: () => undefined });
   store.scan([]);
-  assert.deepEqual(store.broken, []);
+  assert.deepEqual(store.unusable, []);
   return store;
 }
 

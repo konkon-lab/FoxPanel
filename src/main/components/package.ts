@@ -6,8 +6,11 @@ import path from 'node:path';
 import { ENTRIES, entryFile, LISTED_ENTRIES } from '../../shared/entries.ts';
 import { isComponentId, parseManifest } from '../../shared/manifest.ts';
 import { isPackageName } from '../../shared/market.ts';
+import type { Text } from '../../shared/public/base.ts';
+import type { UnusablePackage, UnusableReason } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
+import { isText } from '../../shared/schema.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { insideDir } from '../paths.ts';
 
@@ -43,12 +46,22 @@ export interface Installed extends ComponentContent {
   pack?: string;         // 属于组合包：包的标识(见 PackInfo.name)；dir 是包文件夹里的子文件夹
 }
 
+// 内容不合格：错误每项一句
 interface Failed {
   ok: false;
   errors: string[];
 }
 
-export type LoadedSingle = ({ ok: true } & SingleContent) | Failed;
+// 不能使用的一个包文件夹：原因，和清单里的名称、版本、各组件的 id(无法读取时为 null、不在里面)
+export interface Refused {
+  ok: false;
+  reason: UnusableReason;
+  name: Text | null;
+  version: string | null;
+  ids: string[];
+}
+
+export type LoadedSingle = ({ ok: true } & SingleContent) | Refused;
 export type LoadedPackage = LoadedSingle | ({ ok: true } & PackContent);
 
 // 是否为只在这次运行加载的组件：不能停用、不能选用，不出现在组件列表里
@@ -178,8 +191,18 @@ function contentOf(dir: string, manifest: Manifest): { ok: true; item: Component
   return { ok: true, item };
 }
 
+// 按原因 reason 不能使用的包文件夹：名称、版本、id 不校验清单地读
+export function refused(dir: string, reason: UnusableReason): Refused {
+  const root = readJson(path.join(dir, isPack(dir) ? PACK_FILE : MANIFEST));
+  const [name, version] = isObject(root) ? [root['name'], root['version']] : [];
+  return { ok: false, reason, name: isText(name) ? name : null, version: typeof version === 'string' ? version : null, ids: packageIds(dir) };
+}
+
+// 不能使用的包交给界面的写法；清单里没有名称时用 fallback
+export const unusableOf = ({ reason, name, version, ids }: Refused, fallback: string): UnusablePackage => ({ name: name ?? fallback, version, ids, reason });
+
 // 读一个单个组件的包文件夹
-function loadComponent(dir: string): LoadedSingle {
+function readSingle(dir: string): ({ ok: true } & SingleContent) | Failed {
   const r = readManifest(dir);
   if (!r.ok) return r;
   const content = contentOf(dir, r.manifest);
@@ -187,7 +210,7 @@ function loadComponent(dir: string): LoadedSingle {
 }
 
 // 读一个组合包文件夹：pack.json 或任一个组件不合格(见 packMembers)时整包不合格
-function loadPack(dir: string): LoadedPackage {
+function readPack(dir: string): ({ ok: true } & PackContent) | Failed {
   const root = readFile(dir, PACK_FILE);
   if (!root.ok) return root;
   const parsed = parsePack(root.raw);
@@ -206,8 +229,16 @@ function loadPack(dir: string): LoadedPackage {
   return errors.length ? { ok: false, errors } : { ok: true, items, pack: { manifest: parsed.pack, main: members.main } };
 }
 
-// 读一个包文件夹，各处读包均经此处：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件
-export const loadPackage = (dir: string): LoadedPackage => (isPack(dir) ? loadPack(dir) : loadComponent(dir));
+// 用 read 读包文件夹 dir 的内容；不合格时为不能使用
+function load<T>(dir: string, read: (dir: string) => ({ ok: true } & T) | Failed): ({ ok: true } & T) | Refused {
+  const r = read(dir);
+  return r.ok ? r : refused(dir, { kind: 'invalid', errors: r.errors });
+}
 
-// 读一个只能放单个组件的包文件夹(以 zip 安装的)；是组合包时返回错误
-export const loadSingle = (dir: string): LoadedSingle => (isPack(dir) ? { ok: false, errors: ['暂不支持以 zip 安装组合包'] } : loadComponent(dir));
+// 读一个包文件夹，各处读包均经此处：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件
+export const loadPackage = (dir: string): LoadedPackage => (isPack(dir) ? load(dir, readPack) : load(dir, readSingle));
+
+// 读一个只能放单个组件的包文件夹(以 zip 安装的)；是组合包时不能使用
+export const loadSingle = (dir: string): LoadedSingle => (
+  isPack(dir) ? refused(dir, { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] }) : load(dir, readSingle)
+);

@@ -2,7 +2,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import type { LogEntry } from '../shared/public/base.ts';
-import type { ComponentList, ComponentPreview, ComponentResult } from '../shared/public/components.ts';
+import type { ComponentList, ComponentPreview, ComponentResult, InstallResult } from '../shared/public/components.ts';
 import type { CodeComponent, DirListing, FoxApi, InitPayload, SecretReveal, Settings, SysStats, UpdateState, VirtualMicView } from '../shared/public/fox.ts';
 import { IPC } from '../shared/types.ts';
 
@@ -15,10 +15,10 @@ const fox: FoxApi = {
   compPick: () => ipcRenderer.invoke(IPC.compPick) as Promise<ComponentPreview>,
   compInstall: confirm => ipcRenderer.invoke(IPC.compInstall, confirm) as Promise<ComponentResult>,
   compRemove: id => ipcRenderer.invoke(IPC.compRemove, id) as Promise<ComponentResult>,
-  compRemoveBroken: folder => ipcRenderer.invoke(IPC.compRemoveBroken, folder) as Promise<ComponentResult>,
+  compRemoveUnusable: folder => ipcRenderer.invoke(IPC.compRemoveUnusable, folder) as Promise<ComponentResult>,
   compSet: patch => ipcRenderer.invoke(IPC.compSet, patch) as Promise<ComponentResult>,
   compSecret: (id, key, value) => ipcRenderer.invoke(IPC.compSecret, id, key, value) as Promise<ComponentResult>,
-  compDevAdd: () => ipcRenderer.invoke(IPC.compDevAdd) as Promise<ComponentResult>,
+  compDevAdd: () => ipcRenderer.invoke(IPC.compDevAdd) as Promise<InstallResult>,
   compOpenFolder: folder => ipcRenderer.invoke(IPC.compOpenFolder, folder) as Promise<void>,
   compHostRestart: () => ipcRenderer.invoke(IPC.compHostRestart) as Promise<void>,
   xrRestart: () => ipcRenderer.invoke(IPC.xrRestart) as Promise<void>,
@@ -40,7 +40,7 @@ const fox: FoxApi = {
   dirList: rel => ipcRenderer.invoke(IPC.dirList, rel) as Promise<DirListing>,
   dirMake: (rel, name) => ipcRenderer.invoke(IPC.dirMake, rel, name) as Promise<ComponentResult>,
   compSecretReveal: (id, key) => ipcRenderer.invoke(IPC.compSecretReveal, id, key) as Promise<SecretReveal>,
-  compNpm: op => ipcRenderer.invoke(IPC.compNpm, op) as Promise<ComponentResult>,
+  compNpm: op => ipcRenderer.invoke(IPC.compNpm, op) as Promise<InstallResult>,
   marketSearch: refresh => ipcRenderer.invoke(IPC.marketSearch, refresh) as ReturnType<FoxApi['marketSearch']>,
   marketInfo: (name, version) => ipcRenderer.invoke(IPC.marketInfo, name, version) as ReturnType<FoxApi['marketInfo']>,
   openExternal: url => ipcRenderer.invoke(IPC.openExternal, url) as Promise<void>,

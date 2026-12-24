@@ -330,7 +330,7 @@ test('从源码运行：缺失或清单损坏的预装构建允许 npm 包兜底
     const item = store.get(id);
     assert.deepEqual([item?.manifest.version, item?.source], ['2.0.0', { kind: 'npm', name: pkgName(id) }]);
     assert.equal(store.resolve(id, 'page.js'), path.join(dirs[index] ?? assert.fail('缺少 npm 目录'), 'page.js'));
-    assert.ok(r.logs.some(text => text.startsWith(`${id} cannot load:`)));
+    assert.ok(r.logs.some(text => text.startsWith(`${id} cannot be used:`)));
   }
 });
 

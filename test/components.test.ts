@@ -14,7 +14,7 @@ import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/sha
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
 import {
-  active, appComponents, canvasPlan, EMPTY, kept, mainComponents, mediaPlan, panelInfos, panelPlans, providers, rowsOf, servingId, singleOf, sole, viewOf,
+  active, appComponents, canvasPlan, EMPTY, errorsOf, kept, mainComponents, mediaPlan, panelInfos, panelPlans, providers, rowsOf, servingId, singleOf, sole, viewOf,
   windowComponents, withoutEvery, xrFragments,
 } from './store-views.ts';
 
@@ -104,7 +104,7 @@ test('扫描：清单有误或文件夹名和 id 不一致的跳过', () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('扫描：算带不带代码时子文件夹无法读取的组件列入 broken，别的组件照常加载', t => {
+test('扫描：算带不带代码时子文件夹无法读取的组件不能使用，别的组件仍加载', t => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'yanuo.ok');
@@ -120,11 +120,11 @@ test('扫描：算带不带代码时子文件夹无法读取的组件列入 brok
   store.scan([]);
   mock.mock.restore();
   assert.deepEqual(store.all.map(c => c.manifest.id), ['yanuo.ok']);
-  assert.deepEqual(store.broken.map(b => b.name), ['yanuo.locked']);
-  assert.match(store.broken[0]?.errors.join() ?? '', /^无法读取组件文件夹：EPERM/);
+  assert.deepEqual(store.unusable.map(u => u.name), ['yanuo.locked']);
+  assert.match(errorsOf(store), /^无法读取组件文件夹：EPERM/);
   // 子文件夹能读时照常加载
   store.scan([]);
-  assert.deepEqual([store.get('yanuo.locked')?.code, store.broken.length], [false, 0]);
+  assert.deepEqual([store.get('yanuo.locked')?.code, store.unusable.length], [false, 0]);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -256,7 +256,7 @@ test('卸载：id 不是「作者.名字」格式的不拼成路径，组件目�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('开发文件夹：同 id 优先于已装的，文件指向开发文件夹；坏清单列进 broken', () => {
+test('开发文件夹：同 id 优先于已装的，文件指向开发文件夹；不能使用的列出，不取代已装的', () => {
   const { root, store } = setup();
   component(path.join(root, 'installed'), 'test.x');
   component(path.join(root, 'work'), 'test.x', { version: '2.0.0' });
@@ -268,17 +268,17 @@ test('开发文件夹：同 id 优先于已装的，文件指向开发文件夹�
   assert.deepEqual(store.all[0]?.source, { kind: 'dev', root: work });
   assert.equal(store.all[0]?.manifest.version, '2.0.0');
   assert.ok(store.resolve('test.x', 'page.js')?.startsWith(work));
-  assert.deepEqual(store.broken.map(b => [b.folder, b.source]), [[bad, { kind: 'dev', root: bad }]]);
+  assert.deepEqual(store.unusable.map(u => [u.folder, u.source]), [[bad, { kind: 'dev', root: bad }]]);
   // 开发文件夹里的一份不合格：使用已装的
   component(path.join(root, 'work'), 'test.x', { version: 'x' });
   store.scan([work]);
-  assert.deepEqual([store.all[0]?.source, store.broken.map(b => b.folder)], [{ kind: 'zip' }, [work]]);
+  assert.deepEqual([store.all[0]?.source, store.unusable.map(u => u.folder)], [{ kind: 'zip' }, [work]]);
   store.scan([]);
   assert.deepEqual(store.all[0]?.source, { kind: 'zip' });
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('npm 装的组件：读 node_modules/<包名>，同 id 时优先于文件夹；node_modules 本身不当组件；坏清单列进 broken', () => {
+test('npm 装的组件：读 node_modules/<包名>，同 id 时优先于文件夹；node_modules 本身不当组件；清单不合格的列为不能使用', () => {
   const { root, store } = setup();
   const installed = path.join(root, 'installed');
   component(installed, 'test.x');
@@ -286,7 +286,7 @@ test('npm 装的组件：读 node_modules/<包名>，同 id 时优先于文件�
   component(path.join(installed, 'node_modules'), 'foxpanel-component-bad', { id: 'test.bad', version: 'x' });
   store.scan([], { '@me/foxpanel-component-x': '3.0.0', 'foxpanel-component-bad': '1.0.0' });
   assert.deepEqual(store.all.map(c => [c.manifest.id, c.manifest.version, c.source]), [['test.x', '3.0.0', { kind: 'npm', name: '@me/foxpanel-component-x' }]]);
-  assert.deepEqual(store.broken.map(b => b.name), ['foxpanel-component-bad']);
+  assert.deepEqual(store.unusable.map(u => [u.source, u.ids]), [[{ kind: 'npm', name: 'foxpanel-component-bad' }, ['test.bad']]]);
   store.scan([]);
   assert.deepEqual(store.all.map(c => [c.manifest.version, c.source]), [['1.0.0', { kind: 'zip' }]]);
   fs.rmSync(root, { recursive: true, force: true });
@@ -321,7 +321,7 @@ test('改动：选用单选插槽的部件(记进选用记录并打开，顺序�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插槽的面板，不是 JSON 的列进 broken；皮肤仅使用选定的一个，也可全部不用；语言可全部停用', () => {
+test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插槽的面板，不是 JSON 的不能使用；皮肤仅使用选定的一个，也可全部不用；语言可全部停用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   const data = (id: string, extra: Record<string, unknown>, files: Record<string, string> = {}): void => {
@@ -343,7 +343,7 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   let s: ComponentSettings = { ...EMPTY, off: ['t.warm'] };
   assert.deepEqual(panelPlans(store, s)[0]?.parts, { layout: [{ id: 't.ru', name: 't.ru', config: {}, data: { rows: [[{ id: 'a', text: ['й', 'Й'] }]] }, renderer: 'keys' }] });
   assert.deepEqual(store.all.find(c => c.manifest.id === 't.ru')?.data, { rows: [[{ id: 'a', text: ['й', 'Й'] }]] });
-  assert.equal(store.broken[0]?.name, 't.bad');
+  assert.deepEqual(store.unusable.map(u => u.ids), [['t.bad']]);
   // 画数据的服务没有在用的提供者：这个部件不算在用，不进面板
   assert.deepEqual(panelPlans(store, applyPatch(s, { kind: 'on', id: 't.keys', on: false }, store.all))[0]?.parts, { layout: [] });
   // 皮肤：启用的恰为一个时即为该组件；两个都开着、没有选用记录时都不在用
@@ -1416,9 +1416,9 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   component(dir, 'a.vr', { page: undefined, main: 'page.js', provides: ['panels'] });
   component(dir, 'a.side');
   store.scan([]);
-  // 无法读取的文件夹仅记录一行日志，不列进不能加载的组件
-  assert.deepEqual([store.broken, logs.length], [[], 1]);
-  assert.match(logs[0] ?? '', /^missing cannot load: 无法读取 component\.json：/);
+  // 无法读取的文件夹仅记录一行日志，不列进不能使用的包
+  assert.deepEqual([store.unusable, logs.length], [[], 1]);
+  assert.match(logs[0] ?? '', /^missing cannot be used: 无法读取 component\.json：/);
   const s: ComponentSettings = { ...EMPTY, order: ['a.vr', 'a.side'] };
   assert.deepEqual(active(store, s).map(c => c.manifest.id), ['dev.display', 'a.vr', 'a.side']);
   assert.deepEqual(providers(store, 'panels', s), ['dev.display', 'a.vr']);

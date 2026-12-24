@@ -168,7 +168,7 @@ const AIM_SLACK = 3;                          // 指点事件的落点离面板�
 const PAGE_API = ['busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onSignal', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall'];
 // 只有主窗口有的接口里挑出来点名查的：组件管理、应用设置、更新、目录、市场、窗口控制
 const WINDOW_ONLY = [
-  'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm',
+  'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveUnusable', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm',
   'init', 'setLanguage', 'setApp', 'updateState', 'updateCheck', 'updateDownload', 'updateInstall', 'dirList', 'dirMake', 'openDataDir', 'marketSearch', 'marketInfo',
   'openExternal', 'windowPlan', 'logList', 'winMinimize', 'winMaximize', 'winClose', 'closeAnswer',
 ];

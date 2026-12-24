@@ -12,7 +12,8 @@
 export type { Caller, LanguageSetting, Locale, LogEntry, LogLevel, Messages, StatusItem, Text } from '../src/shared/public/base.ts';
 export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/public/manifest.ts';
 export type {
-  ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, MarketItem, MarketPack, MarketPackage, MarketSettings, MarketSummary, NpmOp, PackInfo,
+  ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, InstallResult, MarketItem, MarketPack, MarketPackage, MarketSettings, MarketSummary, NpmOp, PackInfo,
+  UnusablePackage, UnusableReason,
 } from '../src/shared/public/components.ts';
 export type { CloseAction, ThemeMode } from '../src/shared/public/fox.ts';
 // 组件数据、总线、组件的状态、远程服务

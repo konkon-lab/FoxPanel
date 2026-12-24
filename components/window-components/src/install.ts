@@ -5,6 +5,7 @@ import { fox, store } from '@konkon-lab/foxpanel-window';
 import type { PendingInstall, WindowMarketService } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { lastError, run } from './ops.ts';
+import { failureText } from '../../_shared/window/unusable.ts';
 
 // 市场提供的 market 服务，市场没有启用时为 null
 export const market = shallowRef<WindowMarketService | null>(null);
@@ -17,7 +18,7 @@ async function pick(): Promise<void> {
   lastError.value = '';
   const r = await fox.compPick();
   if (r.ok) pending.value = { manifest: r.manifest, code: r.code, replaces: r.replaces };
-  else if ('error' in r) lastError.value = r.error;
+  else if (!('cancelled' in r)) lastError.value = failureText(r);
 }
 
 // 确认(执行安装)或取消待确认的安装

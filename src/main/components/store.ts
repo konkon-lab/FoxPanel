@@ -6,13 +6,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { everyServices } from '../../shared/manifest.ts';
-import type { PackInfo } from '../../shared/public/components.ts';
+import type { PackInfo, UnusablePackage } from '../../shared/public/components.ts';
 import type { Log } from '../logs.ts';
 import { insideDir } from '../paths.ts';
 import {
-  loadPackage, loadSingle, packDirs, packName, withoutSession,
+  loadPackage, loadSingle, packDirs, packName, refused, unusableOf, withoutSession,
   type Installed, type InstallSource, type LoadedPackage, type PackContent,
 } from './package.ts';
+import { reasonLog } from './sdk-range.ts';
 import { readPreinstalled } from './settings.ts';
 
 export interface ComponentStoreDeps {
@@ -25,11 +26,9 @@ export interface ComponentStoreDeps {
   log: Log;
 }
 
-// 不能加载的一个包文件夹
-export interface BrokenPackage {
+// 不能使用的一个包文件夹
+export interface UnusableFolder extends UnusablePackage {
   folder: string;
-  name: string;          // 包名(npm 包)，其他来源是文件夹名
-  errors: string[];
   source: InstallSource;
 }
 
@@ -39,14 +38,14 @@ const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件
 function loadNamed(dir: string, id: string): LoadedPackage {
   const r = loadSingle(dir);
   const own = r.ok ? r.items[0].manifest.id : id;
-  return own === id ? r : { ok: false, errors: [`文件夹名和 id ${own} 不一致`] };
+  return own === id ? r : refused(dir, { kind: 'invalid', errors: [`文件夹名和 id ${own} 不一致`] });
 }
 
 export class ComponentStore {
   private readonly deps: ComponentStoreDeps;
   private list: Installed[] = [];
   private byId = new Map<string, Installed>();   // list 按 id 查
-  private bad: BrokenPackage[] = [];
+  private bad: UnusableFolder[] = [];
   private packList: PackInfo[] = [];
   // 组件 id → 组件目录里的各份(zip 装的文件夹、npm 包)，被其他来源取代的也在内
   private held = new Map<string, Installed[]>();
@@ -71,8 +70,8 @@ export class ComponentStore {
     return this.byId.get(id);
   }
 
-  // 不能加载的包文件夹，按读取的次序
-  get broken(): readonly BrokenPackage[] {
+  // 不能使用的包文件夹，按读取的次序
+  get unusable(): readonly UnusableFolder[] {
     return this.bad;
   }
 
@@ -102,19 +101,19 @@ export class ComponentStore {
   }
 
   // 扫描各来源，按优先级从低到高读取：组件目录里的文件夹、npm 包、预装的构建产物(从源码运行时)、开发文件夹、
-  // 只在这次运行加载的。同一 id 取后读取的一份；不合格的包里的组件一个都不加载，也不取代先读取的
+  // 只在这次运行加载的。同一 id 取后读取的一份；不能使用的包里的组件一个都不加载，也不取代先读取的
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
     const byId = new Map<string, Installed>();
-    const bad: BrokenPackage[] = [];
+    const bad: UnusableFolder[] = [];
     const held = new Map<string, Installed[]>();
+    const built = new Set<string>();   // 构建产物提供的组件 id
     const packs: { name: string; pack: PackContent['pack']; items: Installed[] }[] = [];
-    // 登记从文件夹 dir 读取的包，返回其中的组件；不合格时记录错误，返回空列表
+    // 包的称呼：npm 包是包名，其余是文件夹名
+    const nameOf = (dir: string, source: InstallSource): string => (source.kind === 'npm' ? source.name : path.basename(dir));
+    // 登记从文件夹 dir 读取的包，返回其中的组件；不能使用时返回空列表
     const put = (dir: string, source: InstallSource, r: LoadedPackage): Installed[] => {
       if (!r.ok) {
-        const name = source.kind === 'npm' ? source.name : path.basename(dir);
-        this.deps.log(`${name} cannot load: ${r.errors.join('; ')}`, 'error');
-        // 构建产物和只在这次运行加载的不由用户安装，仅记录日志
-        if (source.kind !== 'built' && source.kind !== 'session') bad.push({ folder: dir, name, errors: r.errors, source });
+        bad.push({ ...unusableOf(r, nameOf(dir, source)), folder: dir, source });
         return [];
       }
       const items = r.items.map((item): Installed => ({ ...item, source }));
@@ -127,6 +126,7 @@ export class ComponentStore {
         const { id } = item.manifest;
         byId.set(id, item);
         if (source.kind === 'zip' || source.kind === 'npm') held.set(id, [...held.get(id) ?? [], item]);
+        if (source.kind === 'built') built.add(id);
       }
       return items;
     };
@@ -165,9 +165,13 @@ export class ComponentStore {
         lead: main ?? first,
       });
     }
+    // 从源码运行时，安装版装进组件项目的预装包由构建产物取代，不能使用时也不列出、不记录
+    const issues = bad.filter(({ source, ids }) => source.kind !== 'npm' || !ids.length || !ids.every(id => built.has(id)));
+    for (const { folder, source, reason } of issues) this.deps.log(`${nameOf(folder, source)} cannot be used: ${reasonLog(reason)}`, 'error');
     this.list = [...byId.values()];
     this.byId = byId;
-    this.bad = bad;
+    // 构建产物和只在这次运行加载的不由用户安装，仅记录日志
+    this.bad = issues.filter(({ source }) => source.kind !== 'built' && source.kind !== 'session');
     this.held = held;
     this.packList = [...infos.values()];
     const every = everyServices(this.list.map(c => c.manifest));

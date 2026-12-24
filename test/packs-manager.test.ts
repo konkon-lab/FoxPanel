@@ -9,7 +9,7 @@ import { ComponentManager } from '../src/main/components/manager.ts';
 import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeComponent } from './comp-helpers.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { systemProgram } from '../src/main/paths.ts';
-import type { ComponentGroup, ComponentList, ComponentSettings } from '../src/shared/public/components.ts';
+import type { ComponentGroup, ComponentList, ComponentSettings, InstallResult } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 import { ManualClock } from './manual-clock.ts';
 import { packSummary, writePack, type PackFixture } from './pack-helpers.ts';
@@ -117,30 +117,37 @@ test('从 npm 安装组合包：包内组件全部安装，按包内顺序排在
 });
 
 test('安装组合包：包内有不合格的组件、与 package.json 不一致或包名与内容不符时卸载整个包并报错，不保留任何组件', async t => {
-  const cases: [string, PackFixture, (cwd: string) => void, RegExp][] = [
-    ['组件不合格', { members: IDS }, cwd => fs.rmSync(path.join(cwd, 'node_modules', PACK, 'tts', 'component.json')), /包里的内容不合格：tts：缺少 component\.json/],
+  const invalid = (error: string): InstallResult => (
+    { ok: false, unusable: { name: 'Pack', version: '1.0.0', ids: IDS, reason: { kind: 'invalid', errors: [error] } } }
+  );
+  const cases: [string, PackFixture, (cwd: string) => void, InstallResult][] = [
+    ['组件不合格', { members: IDS }, cwd => {
+      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.tts', { slot: undefined, provides: ['tts'], extra: 1 }, 'tts');
+    }, invalid('tts：未知字段 extra')],
     ['版本不一样', { members: IDS }, cwd => {
       writeComponent(path.join(cwd, 'node_modules', PACK), 'test.asr', { version: '1.0.1', slot: undefined, provides: ['asr'] }, 'asr');
-    }, /asr：version 1\.0\.1 与包版本 1\.0\.0 不一致/],
-    ['嵌套', { members: IDS }, cwd => fs.writeFileSync(path.join(cwd, 'node_modules', PACK, 'asr', 'pack.json'), '{}'), /组合包里不能再有组合包/],
-    ['多了一个组件', { members: [...IDS, 'test.extra'] }, () => undefined, /包里组件的 id test\.main、test\.tts、test\.asr、test\.extra 和 package\.json 写的 test\.main、test\.tts、test\.asr 不一致/],
-    ['少了一个组件', { members: ['test.main', 'test.tts'] }, () => undefined, /不一致/],
+    }, invalid('asr：version 1.0.1 与包版本 1.0.0 不一致')],
+    ['嵌套', { members: IDS }, cwd => fs.writeFileSync(path.join(cwd, 'node_modules', PACK, 'asr', 'pack.json'), '{}'), invalid('asr：组合包里不能再有组合包')],
+    ['多了一个组件', { members: [...IDS, 'test.extra'] }, () => undefined, {
+      ok: false, error: '包里组件的 id test.main、test.tts、test.asr、test.extra 和 package.json 写的 test.main、test.tts、test.asr 不一致',
+    }],
+    ['少了一个组件', { members: ['test.main', 'test.tts'] }, () => undefined, {
+      ok: false, error: '包里组件的 id test.main、test.tts 和 package.json 写的 test.main、test.tts、test.asr 不一致',
+    }],
     ['不是组合包', { members: IDS }, cwd => {
       fs.rmSync(path.join(cwd, 'node_modules', PACK), { recursive: true });
       writeComponent(path.join(cwd, 'node_modules'), 'test.main', {}, PACK);
-    }, /包名与包内容不一致/],
+    }, { ok: false, error: `${PACK} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json` }],
   ];
-  for (const [name, fixture, after, error] of cases) {
+  for (const [name, fixture, after, result] of cases) {
     await t.test(name, async t2 => {
       const r = rig(t2, dir => writeComponent(dir, 'test.old'));
       r.manager.start();
       electron.fork = fakeYarn(fixture, after);
       registry(t2, { '1.0.0': IDS });
-      const result = await add() as { ok: boolean; error?: string };
-      assert.equal(result.ok, false);
-      assert.match(result.error ?? '', error);
+      assert.deepEqual(await add(), result);
       assert.deepEqual(await r.ids(), ['test.old']);
-      assert.deepEqual([(await r.list()).packs, (await r.list()).broken], [[], []]);
+      assert.deepEqual([(await r.list()).packs, (await r.list()).unusable], [[], []]);
       assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order, r.settings().off], [{}, [], []]);
       assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', PACK)), false);
       assert.deepEqual(r.bus, []);
@@ -197,7 +204,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
   assert.deepEqual(await addOne(), duplicate);
   assert.deepEqual(r.manager.yarn.dependencies(), { [PACK]: '1.0.0' });
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', one)), false);
-  assert.deepEqual([await r.ids(), r.manager.store.get('test.tts')?.source, (await r.list()).broken], [[...IDS].sort(), { kind: 'npm', name: PACK }, []]);
+  assert.deepEqual([await r.ids(), r.manager.store.get('test.tts')?.source, (await r.list()).unusable], [[...IDS].sort(), { kind: 'npm', name: PACK }, []]);
   // 组合包装着：装之前就拒绝
   electron.fork = noYarn;
   const changed = r.changed.length;
@@ -304,7 +311,7 @@ test('卸载组合包中的任一组件：卸载整个包，清除全部组件�
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', PACK)), false);
 });
 
-test('移除不能加载的组合包：按包里 pack.json 和各清单写的 id 清理', async t => {
+test('移除不能使用的组合包：按包里 pack.json 和各清单写的 id 清理', async t => {
   const r = rig(t);
   r.manager.start();
   registry(t, { '1.0.0': IDS });
@@ -317,12 +324,12 @@ test('移除不能加载的组合包：按包里 pack.json 和各清单写的 id
   writeComponent(at, 'test.main', { version: '9.0.0', slot: undefined, provides: ['main'] }, 'main');
   r.manager.start();
   const list = await r.list();
-  assert.deepEqual([list.rows, list.packs, list.broken.map(b => [b.folder, b.name])], [[], [], [[at, PACK]]]);
+  assert.deepEqual([list.rows, list.packs, list.unusable.map(u => [u.folder, u.npm, u.ids])], [[], [], [[at, PACK, IDS]]]);
   assert.deepEqual(r.settings().order, IDS);
-  assert.deepEqual(await invoke(IPC.compRemoveBroken, at), { ok: true });
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, at), { ok: true });
   assert.deepEqual([r.settings().order, r.settings().config, r.manager.secrets.has('test.tts', 'apiKey'), r.manager.yarn.dependencies()], [[], {}, false, {}]);
   assert.deepEqual(r.bus.map(([, id]) => id).sort(), [...IDS].sort());
-  assert.deepEqual((await r.list()).broken, []);
+  assert.deepEqual((await r.list()).unusable, []);
 });
 
 test('分组中的位置：页面单独移动子组件时恢复到领头组件之后；整体移动后保持位置，重启或启停组件均不改变', async t => {
@@ -388,7 +395,7 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
   assert.equal(r.manager.secrets.has('test.main', 'apiKey'), true);
   assert.equal(await invoke(IPC.storageCall, 'test.tts', { op: 'get', key: 'k' }), 1);
   assert.deepEqual(r.bus, []);
-  assert.deepEqual((await r.list()).broken, []);
+  assert.deepEqual((await r.list()).unusable, []);
   // 再次启动时不作任何改动
   r.manager.start();
   assert.deepEqual(r.settings(), s);
@@ -430,7 +437,8 @@ test('开发文件夹登记组合包的根目录：里面的组件都加载、�
   assert.ok(fs.existsSync(path.join(dev, 'tts', 'component.json')));
 
   fs.rmSync(path.join(dev, 'tts', 'component.json'));
-  const result = await invoke(IPC.compDevAdd) as { ok: boolean; error?: string };
-  assert.match(result.error ?? '', /tts：缺少 component\.json/);
+  assert.deepEqual(await invoke(IPC.compDevAdd), {
+    ok: false, unusable: { name: 'Pack', version: '1.0.0', ids: ['test.main'], reason: { kind: 'invalid', errors: ['tts：缺少 component.json'] } },
+  });
   assert.deepEqual(r.settings().dev, []);
 });

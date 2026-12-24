@@ -1,5 +1,5 @@
 // 以 zip 安装的组件：在组件目录里各占一个 <id>/ 文件夹。选择 zip 后解压到暂存文件夹并检查，确认后安装；
-// 卸载和移除不能加载的组件时删除对应的文件夹。
+// 卸载和移除不能使用的组件时删除对应的文件夹。
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import type { Manifest } from '../../shared/public/manifest.ts';
 import { errorText } from '../../shared/util.ts';
 import type { Log } from '../logs.ts';
 import { systemProgram } from '../paths.ts';
-import { isPack, loadSingle, MANIFEST, missingFiles, readManifest } from './package.ts';
+import { isPack, loadSingle, MANIFEST, missingFiles, readManifest, unusableOf } from './package.ts';
 import { Staging } from './staging.ts';
 import type { ComponentStore } from './store.ts';
 
@@ -24,11 +24,11 @@ function rootOf(dir: string): string | null {
 
 export class ZipComponents {
   private readonly dir: string;   // 组件目录
-  private readonly catalog: Pick<ComponentStore, 'packOf' | 'broken'>;
+  private readonly catalog: Pick<ComponentStore, 'packOf' | 'unusable'>;
   private readonly staging: Staging;   // 待确认的 zip 解压在组件目录下的暂存文件夹里
   private staged: { root: string; manifest: Manifest } | null = null;
 
-  constructor(dir: string, catalog: Pick<ComponentStore, 'packOf' | 'broken'>, log: Log) {
+  constructor(dir: string, catalog: Pick<ComponentStore, 'packOf' | 'unusable'>, log: Log) {
     this.dir = dir;
     this.catalog = catalog;
     this.staging = new Staging(dir, log);
@@ -53,7 +53,10 @@ export class ZipComponents {
       const root = rootOf(tmp);
       if (root === null) throw new Error(`包里没有 ${MANIFEST}`);
       const r = loadSingle(root);
-      if (!r.ok) throw new Error(r.errors.join('；'));
+      if (!r.ok) {
+        this.discard();
+        return { ok: false, unusable: unusableOf(r, path.basename(zip)) };
+      }
       const [{ manifest: m, code }] = r.items;
       this.refusePacked(m.id);
       const [missing] = missingFiles(m, root);
@@ -95,14 +98,13 @@ export class ZipComponents {
   remove(id: string): void {
     if (!isComponentId(id)) throw new Error('组件不存在');
     const dir = path.join(this.dir, id);
-    if (!readManifest(dir).ok && !this.catalog.broken.some(b => b.folder === dir)) throw new Error('组件不存在');
+    if (!readManifest(dir).ok && !this.catalog.unusable.some(u => u.folder === dir)) throw new Error('组件不存在');
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
-  // 删掉组件目录里一个不能加载的文件夹
-  removeBroken(folder: string): void {
-    const b = this.catalog.broken.find(x => x.folder === folder && x.source.kind === 'zip');
-    if (!b) throw new Error('文件夹不存在');
+  // 删除组件目录里一个不能使用的文件夹
+  removeUnusable(folder: string): void {
+    if (!this.catalog.unusable.some(u => u.folder === folder && u.source.kind === 'zip')) throw new Error('文件夹不存在');
     fs.rmSync(folder, { recursive: true, force: true });
   }
 }

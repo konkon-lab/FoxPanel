@@ -1,10 +1,10 @@
-// 测试用的 @konkon-lab/foxpanel-window(window-a-*.test.ts、core-setting-fields.test.ts 导入它，下面的模块钩子让组件的代码也用它)：响应式的假 store，fox.compSet 只把改动记下来，t 原样返回键。
+// 测试用的 @konkon-lab/foxpanel-window(window-a-*.test.ts、core-setting-fields.test.ts 导入它，下面的模块钩子让组件的代码也用它)：响应式的假 store，fox.compSet 只把改动记下来，t 返回注册过的文案，没有注册的键原样返回。
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive, ref } from 'vue';
 import { isVisible, shapeOf, textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import { compareVersions } from '../src/shared/version.ts';
-import type { Locale } from '../src/shared/public/base.ts';
+import type { Locale, Messages } from '../src/shared/public/base.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
 import type { ComponentList, ComponentPatch, ComponentResult, ComponentRow, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 
@@ -12,10 +12,15 @@ export { createTable } from '../src/renderer/table.ts';
 export { compareVersions, defineMessages, isVisible, shapeOf, textOf };
 
 export const locale = ref<Locale>('zh-Hans');
-export const t = (key: string): string => key;
+// 注册过的文案(define 填)；没有注册的键由 t 原样返回
+const messages: Partial<Record<Locale, Readonly<Record<string, string>>>> = {};
+export const define = (bundle: Messages): void => { Object.assign(messages, bundle); };
+export const t = (key: string, params: Readonly<Record<string, string | number>> = {}): string =>
+  messages[locale.value]?.[key]?.replace(/\{(\w+)\}/g, (_m, name: string) => String(params[name] ?? '')) ?? key;
 
 export const store = reactive({
-  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], broken: [] as ComponentList['broken'], devMode: false, host: 'idle' },
+  version: '0.5.0',
+  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], unusable: [] as ComponentList['unusable'], devMode: false, host: 'idle' },
   settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string> } },
 });
 // 主窗口的页面登记表：没有页面
@@ -28,7 +33,7 @@ export function openPage(page: string, at: string | null = null): void {
 }
 export const beforeNavigate = () => (): void => undefined;
 
-// fox.compSet 收到的改动，fox.compRemove 收到的组件 id 和 fox.compRemoveBroken 收到的文件夹，以及它们下一次的答复
+// fox.compSet 收到的改动，fox.compRemove 收到的组件 id 和 fox.compRemoveUnusable 收到的文件夹，以及它们下一次的答复
 export const patches: ComponentPatch[] = [];
 export const removed: string[] = [];
 export const reply: { next: ComponentResult } = { next: { ok: true } };
@@ -37,7 +42,7 @@ export const fox = {
     patches.push(patch);
     return Promise.resolve(reply.next);
   },
-  compRemoveBroken(folder: string): Promise<ComponentResult> {
+  compRemoveUnusable(folder: string): Promise<ComponentResult> {
     removed.push(folder);
     return Promise.resolve(reply.next);
   },

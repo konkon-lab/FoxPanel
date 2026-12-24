@@ -2,16 +2,17 @@
 
 import { ref } from 'vue';
 import { fox } from '@konkon-lab/foxpanel-window';
-import type { ComponentPatch, ComponentResult, ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentPatch, ComponentRow, InstallResult, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import { failureText } from '../../_shared/window/unusable.ts';
 
 // 最近一次操作的错误，空 = 没有
 export const lastError = ref('');
 
 // 等待操作完成：开始时清除上一次的错误，出错时写入 lastError；返回是否成功
-export async function run(op: Promise<ComponentResult>): Promise<boolean> {
+export async function run(op: Promise<InstallResult>): Promise<boolean> {
   lastError.value = '';
   const r = await op;
-  if (!r.ok) lastError.value = r.error;
+  if (!r.ok) lastError.value = failureText(r);
   return r.ok;
 }
 

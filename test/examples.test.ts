@@ -102,7 +102,7 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, CLOCK_ID, true]);
   zips.install();
   store.scan([]);
-  assert.deepEqual(store.broken, []);
+  assert.deepEqual(store.unusable, []);
   const info = panelInfos(store, EMPTY)[0];
   assert.deepEqual(
     [info?.id, info?.width, info?.height, info?.meters, info?.keep, info?.icon],
@@ -342,7 +342,7 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, WRIST_ID, true]);
   zips.install();
   store.scan([]);
-  assert.deepEqual(store.broken, []);
+  assert.deepEqual(store.unusable, []);
   const info = panelInfos(store, EMPTY)[0];
   assert.deepEqual(
     [info?.id, info?.width, info?.height, info?.meters, info?.minMeters, info?.maxMeters, info?.anchor, info?.glance, info?.keep],

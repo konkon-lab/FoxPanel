@@ -49,7 +49,7 @@ export const POLICY: Readonly<Record<Channel, ChannelPolicy>> = {
   compSet: WINDOW,
   compSecret: WINDOW,
   compDevAdd: WINDOW,
-  compRemoveBroken: WINDOW,
+  compRemoveUnusable: WINDOW,
   compOpenFolder: WINDOW,
   compHostRestart: WINDOW,
   xrRestart: WINDOW,

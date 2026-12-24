@@ -16,7 +16,7 @@ import type { Log } from '../src/main/logs.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
-import { EMPTY, rowsOf } from './store-views.ts';
+import { EMPTY, errorsOf, rowsOf } from './store-views.ts';
 import { projectAt } from './yarn-project.ts';
 
 const PACK = '@test/foxpanel-pack-x';
@@ -58,7 +58,7 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
     ['test.solo', { kind: 'npm', name: 'foxpanel-component-solo' }, undefined, moduleDir(r.dir, 'foxpanel-component-solo')],
   ]);
   assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', description: 'D', version: '1.0.0', license: 'MIT', main: 'test.main', ids: IDS, lead: 'test.main' }]);
-  assert.deepEqual(s.broken, []);
+  assert.deepEqual(s.unusable, []);
   assert.equal(s.resolve('test.tts', 'page.js'), path.join(moduleDir(r.dir, PACK), 'tts', 'page.js'));
   assert.equal(s.resolve('test.tts', '../main/page.js'), null);
   const rows = rowsOf(s, { ...EMPTY, order: IDS }, () => false);
@@ -69,7 +69,7 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
   assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: null, ids: IDS, lead: 'test.main' }]);
 });
 
-test('扫描：组合包内任一组件不合格时，整包记为一项加载失败，包内组件均不加载', async t => {
+test('扫描：组合包内任一组件不合格时，整包记为一项不能使用，包内组件均不加载', async t => {
   const cases: [string, (at: string) => void, RegExp][] = [
     ['清单不合格', at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({ id: 'test.tts' })), /^tts：/],
     ['版本和包的不一样', at => single(path.join(at, 'tts'), 'test.tts', '1.0.1'), /tts：version 1\.0\.1 与包版本 1\.0\.0 不一致/],
@@ -90,10 +90,38 @@ test('扫描：组合包内任一组件不合格时，整包记为一项加载�
       const s = store(r);
       s.scan([], { [PACK]: '1.0.0' });
       assert.deepEqual([s.all.length, s.packs.length], [0, 0]);
-      assert.deepEqual(s.broken.map(b => [b.folder, b.name, b.source]), [[at, PACK, NPM]]);
-      assert.match(s.broken[0]?.errors.join('；') ?? '', error);
+      assert.deepEqual(s.unusable.map(u => [u.folder, u.source, u.reason.kind]), [[at, NPM, 'invalid']]);
+      assert.match(errorsOf(s), error);
     });
   }
+});
+
+test('扫描：不能使用的组合包带清单里的名称、版本和全部成员的 id；pack.json 无法读取时用包名', t => {
+  const r = rig(t);
+  const at = writePack(moduleDir(r.dir, PACK), { version: '1.2.0', members: IDS, main: 'test.main', pkg: PACK, pack: { name: { 'zh-Hans': '甲', en: 'A' } } });
+  fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({ id: 'test.tts' }));
+  const s = store(r);
+  s.scan([], { [PACK]: '1.2.0' });
+  assert.deepEqual(s.unusable.map(u => [u.name, u.version, u.ids]), [[{ 'zh-Hans': '甲', en: 'A' }, '1.2.0', IDS]]);
+  fs.writeFileSync(path.join(at, 'pack.json'), '{');
+  s.scan([], { [PACK]: '1.2.0' });
+  assert.deepEqual(s.unusable.map(u => [u.name, u.version, u.ids]), [[PACK, null, []]]);
+});
+
+test('扫描：从源码运行时，组件全部由构建产物提供的 npm 包不能使用时不列出、不记录；还有其他组件的列出', t => {
+  const r = rig(t);
+  writePack(path.join(r.packs, 'x'), { members: IDS, pkg: PACK });
+  const old = writePack(moduleDir(r.dir, PACK), { version: '0.9.0', members: IDS, pkg: PACK, pack: { extra: 1 } });
+  const s = store(r, true);
+  s.scan([], { [PACK]: '0.9.0' });
+  assert.deepEqual([s.unusable, r.logs, s.all.map(c => c.source)], [[], [], IDS.map(() => BUILT)]);
+  writePack(moduleDir(r.dir, PACK), { version: '0.9.0', members: [...IDS, 'test.mt'], pkg: PACK, pack: { extra: 1 } });
+  s.scan([], { [PACK]: '0.9.0' });
+  assert.deepEqual([s.unusable.map(u => u.folder), r.logs.length], [[old], 1]);
+  // 安装版不读构建产物，列出
+  const packed = store(r);
+  packed.scan([], { [PACK]: '0.9.0' });
+  assert.deepEqual(packed.unusable.map(u => u.folder), [old]);
 });
 
 test('扫描：从源码运行时读取构建产物中的组合包，不被同 id 的 npm 包覆盖；开发文件夹登记的组合包覆盖同 id 的组合包', t => {
@@ -128,7 +156,7 @@ test('扫描：从源码运行时读取构建产物中的组合包，不被同 i
   // 不合格的开发文件夹
   fs.rmSync(path.join(dev, 'new', 'component.json'));
   s.scan([dev], {});
-  assert.deepEqual(s.broken.map(b => [b.folder, b.name, b.source]), [[dev, 'dev-pack', { kind: 'dev', root: dev }]]);
+  assert.deepEqual(s.unusable.map(u => [u.folder, u.source]), [[dev, { kind: 'dev', root: dev }]]);
   assert.equal(s.get('test.new'), undefined);
   assert.deepEqual(s.get('test.tts')?.source, BUILT);
 });
@@ -140,7 +168,8 @@ test('扫描：从源码运行时构建产物里的组合包不合格，记错�
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
   const s = store(r, true);
   s.scan([], { [PACK]: '1.0.0' });
-  assert.ok(r.logs.some(text => text.startsWith('x cannot load:')));
+  assert.ok(r.logs.some(text => text.startsWith('x cannot be used:')));
+  assert.deepEqual(s.unusable, []);
   assert.deepEqual(s.all.map(c => [c.manifest.id, c.source]), IDS.map(id => [id, NPM]));
 });
 
@@ -150,13 +179,14 @@ test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 z
   const s = store(r);
   s.scan([]);
   const zips = new ZipComponents(r.dir, s, text => { r.logs.push(text); });
-  assert.deepEqual([s.all.length, s.broken.map(b => [b.name, b.errors])], [0, [['test.folder', ['暂不支持以 zip 安装组合包']]]]);
+  const reason = { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] };
+  assert.deepEqual([s.all.length, s.unusable.map(u => [path.basename(u.folder), u.reason])], [0, [['test.folder', reason]]]);
   for (const nested of [false, true]) {
     const src = writePack(path.join(r.root, `zip-${nested}`, 'inner'), { members: IDS, pkg: null });
     const zip = path.join(r.root, `pack-${nested}.zip`);
     execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', nested ? path.dirname(src) : src, '.'], { windowsHide: true });
-    assert.deepEqual(zips.stage(zip), { ok: false, error: '暂不支持以 zip 安装组合包' });
-    assert.equal(zips.stagedId, null);
+    assert.deepEqual(zips.stage(zip), { ok: false, unusable: { name: 'Pack', version: '1.0.0', ids: IDS, reason } });
+    assert.deepEqual([zips.stagedId, fs.existsSync(path.join(r.dir, '.staging'))], [null, false]);
   }
 });
 
@@ -351,7 +381,7 @@ test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、n
   assert.deepEqual(s.all.map(c => [c.manifest.id, c.source, c.manifest.version]).sort(), [
     ['test.asr', NPM, '2.0.0'], ['test.main', NPM, '2.0.0'], ['test.other', { kind: 'npm', name: old('test.other') }, '1.0.0'], ['test.tts', NPM, '2.0.0'],
   ]);
-  assert.deepEqual(s.broken, []);
+  assert.deepEqual(s.unusable, []);
 });
 
 test('预装的组合包换不上时，提供同 id 的旧包保留；旧包的文件夹无法删除时已不在依赖清单里，只记警告', t => {

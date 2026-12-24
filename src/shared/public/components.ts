@@ -134,12 +134,19 @@ export type UnusableReason =
   | { kind: 'appNew'; range: string }
   | { kind: 'invalid'; errors: string[] };
 
-// 清单有误、不能加载的组件文件夹
-export interface BrokenComponent {
+// 不能使用的一个包：单个组件或组合包
+export interface UnusablePackage {
+  name: Text;                // 清单里的名称；无法读取时是包名、文件夹名或 zip 的文件名
+  version: string | null;    // 清单里的版本；无法读取时为 null
+  ids: string[];             // 包里各组件的 id(组合包是全部成员)，无法读取的不在里面
+  reason: UnusableReason;
+}
+
+// 装着而不能使用的一个包
+export interface UnusableInstalled extends UnusablePackage {
   folder: string;
-  name: string;      // 文件夹名
-  errors: string[];
-  dev: boolean;
+  dev: boolean;              // 开发者模式从文件夹加载的
+  npm?: string;              // 从 npm 装的：包名
 }
 
 // 组件进程：无主进程组件 / 运行中 / 退出后等待重启 / 连续崩溃已停下
@@ -160,7 +167,7 @@ export interface PackInfo {
 export interface ComponentList {
   rows: ComponentRow[];
   packs: PackInfo[];
-  broken: BrokenComponent[];
+  unusable: UnusableInstalled[];
   devMode: boolean;
   host: HostStatus;
 }
@@ -169,9 +176,13 @@ export interface ComponentList {
 export type ComponentPreview =
   | { ok: true; manifest: Manifest; code: boolean; replaces: string | null }   // replaces = 已装的旧版本
   | { ok: false; cancelled: true }
-  | { ok: false; error: string };
+  | { ok: false; error: string }
+  | { ok: false; unusable: UnusablePackage };
 
 export type ComponentResult = { ok: true } | { ok: false; error: string };
+
+// 安装组件的结果：包不能使用时给出该包和原因，其他失败给出错误文字
+export type InstallResult = ComponentResult | { ok: false; unusable: UnusablePackage };
 
 // 主窗口对组件的改动
 export type ComponentPatch =

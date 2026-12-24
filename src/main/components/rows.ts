@@ -1,15 +1,15 @@
 // 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供；
-// 不能加载的包文件夹每个一项。
+// 不能使用的包文件夹每个一项。
 
 import { needsOf, ownerKey, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { Text } from '../../shared/public/base.ts';
-import type { BrokenComponent, ComponentRow } from '../../shared/public/components.ts';
+import type { ComponentRow, UnusableInstalled } from '../../shared/public/components.ts';
 import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
 import { componentUrl, secretsOf } from './plans.ts';
 import { configOf, isPick, sortByOrder } from './settings.ts';
-import type { BrokenPackage } from './store.ts';
+import type { UnusableFolder } from './store.ts';
 
 // 部件挂进的插槽、数据给的服务的名字：由声明该扩展点的组件命名(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
 // 多个组件均有命名时取设置顺序最前者；均未命名时为 undefined
@@ -92,5 +92,7 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
   });
 }
 
-// 不能加载的一个包文件夹在列表里的写法
-export const brokenRow = ({ folder, name, errors, source }: BrokenPackage): BrokenComponent => ({ folder, name, errors, dev: source.kind === 'dev' });
+// 不能使用的一个包文件夹在列表里的写法
+export const unusableRow = ({ source, ...rest }: UnusableFolder): UnusableInstalled => ({
+  ...rest, dev: source.kind === 'dev', ...(source.kind === 'npm' ? { npm: source.name } : {}),
+});

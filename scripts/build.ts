@@ -21,7 +21,7 @@ import { HOST_LIBS, LIB_DIR, PANEL_LIBS, WINDOW_LIBS, type LibName } from '../sr
 import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts';
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, unrecorded, type BundleMeta } from './licenses.ts';
-import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, SKIP } from './pack-component.ts';
+import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, reasonText, SKIP } from './pack-component.ts';
 import { entryProblems, hostImports } from './component-entries.ts';
 import { ENTRY_NAMES, type EntryName } from '../src/shared/entries.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
@@ -178,7 +178,7 @@ async function buildPack(dir: string, dest: string): Promise<BundleMeta[]> {
 // 预装组件的构建产物里放 npm 包的 package.json：包名取自组件文件夹中 package.json 的名称，其余按清单生成
 function writePackage(dir: string, dest: string): void {
   const built = loadSingle(dest);
-  if (!built.ok) throw new Error(`${dir}：${built.errors.join('；')}`);
+  if (!built.ok) throw new Error(`${dir}：${reasonText(built.reason)}`);
   const [{ manifest }] = built.items;
   const files = fs.readdirSync(dest).filter(f => !SKIP.has(f)).sort();
   const pkg = packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dest, files), APP_VERSION);

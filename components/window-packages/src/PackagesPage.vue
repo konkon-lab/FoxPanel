@@ -10,6 +10,7 @@ import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
+import { failureText } from '../../_shared/window/unusable.ts';
 import { entriesOf, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
@@ -81,7 +82,7 @@ async function run(list: readonly Entry[]): Promise<void> {
     const to = targetOf(e);
     const id = e.ids[0];
     const res = to === REMOVE && id !== undefined ? await fox.compRemove(id) : e.npm && to !== REMOVE ? await fox.compNpm({ op: 'add', name: e.npm, version: to }) : { ok: true as const };
-    if (!res.ok) lastError.value = res.error;
+    if (!res.ok) lastError.value = failureText(res);
     delete target[e.key];
   }
   busy.value = false;

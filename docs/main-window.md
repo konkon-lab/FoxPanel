@@ -104,7 +104,7 @@
 
 | 导出 | 说明 |
 |---|---|
-| `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、清单有误的 `broken`、`devMode`、组件进程状态 `host`)、`update`(更新状态，按 `state` 区分带哪些字段，见 [自动更新](release.md#自动更新))、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
+| `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、不能使用的包 `unusable`、`devMode`、组件进程状态 `host`)、`update`(更新状态，按 `state` 区分带哪些字段，见 [自动更新](release.md#自动更新))、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
 | `fox` | 主进程接口(`FoxApi`) |
 | `t`、`locale` | 取文案、当前界面语言 |
 | `nav`、`openPage`、`beforeNavigate` | 跳转与离开检查 |
@@ -307,7 +307,7 @@
 
 ### 「加载失败」页
 
-有清单有误的文件夹时，组件树的最后多一项「分组：加载失败」，点了打开 `BrokenView.vue`：逐条列出文件夹的名字和原因，每个可以卸载(开发文件夹是移除)；标题行的按钮是新建分组(建在顶层的最后)和安装组件。
+有不能使用的包时，组件树的最后多一项「分组：加载失败」，点了打开 `BrokenView.vue`：逐条列出包的名称、版本和原因，每个可以卸载(开发文件夹是移除)；标题行的按钮是新建分组(建在顶层的最后)和安装组件。
 
 ### 组合包
 
@@ -521,3 +521,4 @@
 | `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示(位置和宽度由使用它的页面给出) |
 | `components-service.ts` | 保存组件管理的 `components` 服务给页面用，组件管理没有启用时为 null |
 | `protect.ts` | 保护名单 |
+| `unusable.ts` | 不能使用的包的文字：名称和版本、原因、安装失败时的一句 |

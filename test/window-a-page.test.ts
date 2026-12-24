@@ -105,11 +105,11 @@ test('组件树：组件放到组合包上时排在整个包旁边，搜索后�
   assert.deepEqual(patches, [{ kind: 'groups', groups: ['x.demo', 'x.lead', 'x.tool'] }]);
 });
 
-test('「加载失败」页：逐条列出文件夹的名字和原因，按钮是卸载或移除；标题行只有新建分组和安装组件，新建后打开该分组', async () => {
+test('「加载失败」页：逐条列出不能使用的包的名称、版本和原因，按钮是卸载或移除；标题行只有新建分组和安装组件，新建后打开该分组', async () => {
   const root = await open([row('x.demo')], 'x.demo');
-  store.comps.broken = [
-    { folder: 'C:/c/bad', name: 'bad', errors: ['缺少 id', '缺少 name'], dev: false },
-    { folder: 'D:/dev/mine', name: 'mine', errors: ['缺少 id'], dev: true },
+  store.comps.unusable = [
+    { folder: 'C:/c/bad', name: 'bad', version: '1.0.0', ids: [], dev: false, reason: { kind: 'invalid', errors: ['缺少 id', '缺少 name'] } },
+    { folder: 'D:/dev/mine', name: 'mine', version: null, ids: [], dev: true, reason: { kind: 'missing' } },
   ];
   nav.at = 'd:broken';
   await flush();
@@ -117,7 +117,7 @@ test('「加载失败」页：逐条列出文件夹的名字和原因，按钮�
   assert.ok(view);
   assert.equal(textOf(byTag(view, 'h1')[0]!), 'cp.groupTitle');
   assert.deepEqual(byTag(view, 'button').map(n => n.props['title'] ?? textOf(n)), ['cp.newGroup', 'comp.install', 'comp.uninstall', 'comp.removeDev']);
-  assert.match(textOf(view), /bad · cp\.brokenDesc缺少 id；缺少 name/);
+  assert.match(textOf(view), /bad 1\.0\.0 · comp\.unusable\.invalid.*mine · comp\.unusable\.missing/);
 
   removed.length = 0;
   for (const n of byClass(view, 'link')) fire(n, 'onClick');

@@ -20,6 +20,10 @@ export default defineMessages({
   'comp.replaces': '替换已装的 {version}',
   'comp.codeWarn': '这个组件带代码，能在你的电脑上运行任意程序。只装信任的来源。',
   'comp.confirmInstall': '安装',
+  'comp.unusable.missing': '没有写明适用的程序版本，不能使用。',
+  'comp.unusable.appOld': '至少需要程序 {needs}，当前为 {app}。',
+  'comp.unusable.appNew': '不适用于当前的程序 {app}(适用范围：{range})。',
+  'comp.unusable.invalid': '清单有误，无法加载：{errors}',
 }, {
   'zh-Hant': {
     'comp.cancel': '取消',
@@ -40,6 +44,10 @@ export default defineMessages({
     'comp.replaces': '取代已裝的 {version}',
     'comp.codeWarn': '這個元件含程式碼，能在你的電腦上執行任意程式。只裝信任的來源。',
     'comp.confirmInstall': '安裝',
+    'comp.unusable.missing': '沒有寫明適用的程式版本，不能使用。',
+    'comp.unusable.appOld': '至少需要程式 {needs}，目前為 {app}。',
+    'comp.unusable.appNew': '不適用於目前的程式 {app}(適用範圍：{range})。',
+    'comp.unusable.invalid': '清單有誤，無法載入：{errors}',
   },
   ja: {
     'comp.cancel': 'キャンセル',
@@ -60,6 +68,10 @@ export default defineMessages({
     'comp.replaces': 'インストール済みの {version} を置き換えます',
     'comp.codeWarn': 'このコンポーネントはコードを含み、パソコン上で任意のプログラムを実行できます。信頼できる提供元のものだけをインストールしてください。',
     'comp.confirmInstall': 'インストール',
+    'comp.unusable.missing': '対応するアプリのバージョンが書かれていないため、使用できません。',
+    'comp.unusable.appOld': 'アプリ {needs} 以降が必要です(現在は {app})。',
+    'comp.unusable.appNew': '現在のアプリ {app} には対応していません(対応範囲：{range})。',
+    'comp.unusable.invalid': 'マニフェストに誤りがあり、読み込めません：{errors}',
   },
   en: {
     'comp.cancel': 'Cancel',
@@ -80,6 +92,10 @@ export default defineMessages({
     'comp.replaces': 'Replaces installed {version}',
     'comp.codeWarn': 'This component contains code and can run any program on your computer. Only install it from a source you trust.',
     'comp.confirmInstall': 'Install',
+    'comp.unusable.missing': 'It does not state which app versions it works with, so it cannot be used.',
+    'comp.unusable.appOld': 'Requires app {needs} or later. The current version is {app}.',
+    'comp.unusable.appNew': 'Does not work with the current app {app} (supported range: {range}).',
+    'comp.unusable.invalid': 'The manifest has errors and cannot be loaded: {errors}',
   },
   ko: {
     'comp.cancel': '취소',
@@ -100,5 +116,9 @@ export default defineMessages({
     'comp.replaces': '설치된 {version}을(를) 교체합니다',
     'comp.codeWarn': '이 구성 요소는 코드를 포함하며 컴퓨터에서 어떤 프로그램이든 실행할 수 있습니다. 신뢰할 수 있는 곳에서 받은 것만 설치하세요.',
     'comp.confirmInstall': '설치',
+    'comp.unusable.missing': '지원하는 앱 버전이 적혀 있지 않아 사용할 수 없습니다.',
+    'comp.unusable.appOld': '앱 {needs} 이상이 필요합니다(현재 {app}).',
+    'comp.unusable.appNew': '현재 앱 {app}에서는 사용할 수 없습니다(지원 범위: {range}).',
+    'comp.unusable.invalid': '매니페스트에 오류가 있어 불러올 수 없습니다: {errors}',
   },
 });

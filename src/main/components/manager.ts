@@ -5,11 +5,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Active, kept, singleOf, withoutEvery } from './active.ts';
-import { loadPackage, packageIds } from './package.ts';
+import { loadPackage, packageIds, unusableOf } from './package.ts';
 import * as plans from './plans.ts';
-import { brokenRow, componentRows } from './rows.ts';
+import { componentRows, unusableRow } from './rows.ts';
 import { ComponentStore } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
+import { reasonLog } from './sdk-range.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
 import { Yarn, type YarnFork } from './yarn.ts';
@@ -20,7 +21,7 @@ import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
 import type {
-  ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentRow, ComponentSettings, HostStatus, NpmOp,
+  ComponentList, ComponentPatch, ComponentPreview, ComponentRow, ComponentSettings, HostStatus, InstallResult, NpmOp, UnusablePackage,
 } from '../../shared/public/components.ts';
 import type { CodeComponent, SecretReveal, VerifyError } from '../../shared/public/fox.ts';
 import type { ComponentForm, Manifest } from '../../shared/public/manifest.ts';
@@ -80,15 +81,28 @@ function featuresOf(r: ComponentRow, panels: ReadonlySet<string>): ComponentForm
 
 const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: errorText(e) });
 
-// 执行一个操作：成功时 { ok: true }，抛出的异常转成 { ok: false, error }
-async function attempt(run: () => void | Promise<void>): Promise<ComponentResult> {
+// 安装的包不能使用
+class UnusableError extends Error {
+  readonly unusable: UnusablePackage;
+
+  constructor(unusable: UnusablePackage) {
+    super('package cannot be used');
+    this.unusable = unusable;
+  }
+}
+
+// 执行一个操作：成功时 { ok: true }；包不能使用时 { ok: false, unusable }，其他异常转成 { ok: false, error }
+async function attempt(run: () => void | Promise<void>): Promise<InstallResult> {
   try {
     await run();
     return { ok: true };
   } catch (e) {
-    return fail(e);
+    return e instanceof UnusableError ? { ok: false, unusable: e.unusable } : fail(e);
   }
 }
+
+// 安装失败的原因在日志里的写法
+const failureLog = (r: Exclude<InstallResult, { ok: true }>): string => ('error' in r ? r.error : `cannot be used: ${reasonLog(r.unusable.reason)}`);
 
 // 收窄页面发来的 npm 操作(IPC 参数)；格式无效时为 null
 function parseNpmOp(raw: unknown): NpmOp | null {
@@ -188,7 +202,7 @@ export class ComponentManager {
       const features = featuresOf(r, panels);
       if (features.length) r.features = features;
     }
-    return { rows, packs: [...this.store.packs], broken: this.store.broken.map(brokenRow), devMode: active.settings.devMode, host: host.status };
+    return { rows, packs: [...this.store.packs], unusable: this.store.unusable.map(unusableRow), devMode: active.settings.devMode, host: host.status };
   }
 
   // 重新扫描，规整设置，重新监视
@@ -396,7 +410,7 @@ export class ComponentManager {
     const loaded = loadPackage(this.yarn.folder(name));
     const got = loaded.ok ? loaded.items.map(c => c.manifest.id) : [];
     const again = !loaded.ok ? [] : loaded.pack ? this.store.taken(got, name) : this.store.packed(got, name);
-    const problem = !loaded.ok ? `包里的${info.pack ? '内容' : ' component.json '}不合格：${loaded.errors.join('；')}`
+    const problem = !loaded.ok ? ''
       : (loaded.pack !== null) !== (info.pack !== undefined) ? `${name} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json`
         : got.length !== wants.length || got.some(id => !wants.includes(id)) ? `包里组件的 id ${got.join('、')} 和 package.json 写的 ${wants.join('、')} 不一致`
           : again.length ? duplicate(again) : '';
@@ -406,7 +420,7 @@ export class ComponentManager {
       this.read();
       this.save(before, this.deps.get());
       this.publish();
-      throw new Error(left === null ? problem : `${problem}；${left}`);
+      throw loaded.ok ? new Error(left === null ? problem : `${problem}；${left}`) : new UnusableError(unusableOf(loaded, name));
     }
     this.deps.log(`installed ${name}@${info.version}`, 'info', info.component?.id);
     this.settle(before, loaded.items.map(c => c.manifest), id => !known.has(id), had.filter(id => !this.store.get(id)));
@@ -430,7 +444,7 @@ export class ComponentManager {
     if (r.canceled || !file) return { ok: false, cancelled: true };
     const preview = this.zip.stage(file);
     if (preview.ok) this.deps.log(`unpacked ${preview.manifest.id} ${preview.manifest.version} (${file})`);
-    else this.deps.log(`cannot unpack ${file}: ${'error' in preview ? preview.error : ''}`, 'warn');
+    else if (!('cancelled' in preview)) this.deps.log(`cannot install ${file}: ${failureLog(preview)}`, 'warn');
     return preview;
   }
 
@@ -466,17 +480,17 @@ export class ComponentManager {
     }
   }
 
-  // 按来源移除一个不能加载的包文件夹：卸载 npm 包，取消登记开发文件夹，删除组件目录里的文件夹并按文件夹名(即组件 id)清理。
+  // 按来源移除一个不能使用的包文件夹：卸载 npm 包，取消登记开发文件夹，删除组件目录里的文件夹并按文件夹名(即组件 id)清理。
   // 同一文件夹经几个来源读取时，取优先级最高的来源
-  private async removeBroken(folder: string): Promise<void> {
-    const source = this.store.broken.findLast(b => b.folder === folder)?.source;
+  private async removeUnusable(folder: string): Promise<void> {
+    const source = this.store.unusable.findLast(u => u.folder === folder)?.source;
     switch (source?.kind) {
       case 'npm': return this.npm({ op: 'remove', name: source.name });
       case 'dev': return this.dropDev(source.root);
       default: {
         const id = path.basename(folder);
         const before = this.active.sole();
-        await this.onDisk(() => this.zip.removeBroken(folder));
+        await this.onDisk(() => this.zip.removeUnusable(folder));
         this.forget(before, isComponentId(id) ? [id] : []);
       }
     }
@@ -515,7 +529,7 @@ export class ComponentManager {
     const dir = picked.filePaths[0];
     if (picked.canceled || !dir) return;
     const r = loadPackage(dir);
-    if (!r.ok) throw new Error(r.errors.join('；'));
+    if (!r.ok) throw new UnusableError(unusableOf(r, path.basename(dir)));
     const ids = r.items.map(c => c.manifest.id);
     const s = this.deps.get();
     this.save(this.active.sole(), { ...s, dev: s.dev.includes(dir) ? s.dev : [...s.dev, dir], order: [...s.order, ...ids.filter(id => !s.order.includes(id))] });
@@ -525,7 +539,7 @@ export class ComponentManager {
 
   // 在资源管理器里打开一个文件夹；只打开登记过的组件文件夹
   private async openFolder(folder: string): Promise<void> {
-    const known = this.store.all.some(c => c.dir === folder) || this.store.broken.some(b => b.folder === folder);
+    const known = this.store.all.some(c => c.dir === folder) || this.store.unusable.some(u => u.folder === folder);
     if (known) await this.deps.openPath(folder);
   }
 
@@ -541,7 +555,7 @@ export class ComponentManager {
     ipc.handle(IPC.compPick, POLICY.compPick, (): Promise<ComponentPreview> => this.pick());
     ipc.handle(IPC.compInstall, POLICY.compInstall, (_e, confirm) => attempt(() => this.confirmInstall(confirm === true)));
     ipc.handle(IPC.compRemove, POLICY.compRemove, (_e, id) => (typeof id === 'string' ? attempt(() => this.remove(id)) : badArgs));
-    ipc.handle(IPC.compRemoveBroken, POLICY.compRemoveBroken, (_e, folder) => (typeof folder === 'string' ? attempt(() => this.removeBroken(folder)) : badArgs));
+    ipc.handle(IPC.compRemoveUnusable, POLICY.compRemoveUnusable, (_e, folder) => (typeof folder === 'string' ? attempt(() => this.removeUnusable(folder)) : badArgs));
     ipc.handle(IPC.compSet, POLICY.compSet, (_e, patch) => attempt(() => this.change(parsePatch(patch))));
     ipc.handle(IPC.compSecret, POLICY.compSecret, (_e, id, key, value) => (
       typeof id === 'string' && typeof key === 'string' && typeof value === 'string' ? attempt(() => this.setSecret(id, key, value)) : badArgs
@@ -551,11 +565,11 @@ export class ComponentManager {
     ));
     ipc.handle(IPC.compDevAdd, POLICY.compDevAdd, () => attempt(() => this.addDevFolder()));
     ipc.handle(IPC.compHostRestart, POLICY.compHostRestart, () => this.deps.host().restart());
-    ipc.handle(IPC.compNpm, POLICY.compNpm, async (_e, raw): Promise<ComponentResult> => {
+    ipc.handle(IPC.compNpm, POLICY.compNpm, async (_e, raw): Promise<InstallResult> => {
       const op = parseNpmOp(raw);
       if (!op) return badArgs;
       const r = await attempt(() => this.npm(op));
-      if (!r.ok) this.deps.log(r.error, 'warn', 'market');
+      if (!r.ok) this.deps.log(`${op.name}: ${failureLog(r)}`, 'warn', 'market');
       return r;
     });
     ipc.handle(IPC.marketSearch, POLICY.marketSearch, (_e, refresh) => (

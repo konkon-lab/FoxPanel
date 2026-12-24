@@ -28,7 +28,7 @@ function dropRoot(): void {
     </label>
     <div role="tree" :aria-label="t('comp.title')">
       <tree-items :seg="visibleRoot" />
-      <div v-if="store.comps.broken.length" role="group" :aria-label="t('cp.group.broken')">
+      <div v-if="store.comps.unusable.length" role="group" :aria-label="t('cp.group.broken')">
         <div class="group" :class="{ on: selection.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="openGroup(BROKEN_KEY)" @keydown.enter="openGroup(BROKEN_KEY)">
           <span class="title">{{ t('cp.groupTitle', { name: t('cp.group.broken') }) }}</span>
         </div>

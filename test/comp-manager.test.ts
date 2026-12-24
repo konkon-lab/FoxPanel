@@ -11,7 +11,7 @@ import { ComponentManager, RELOAD_MS } from '../src/main/components/manager.ts';
 import { panelPlans } from '../src/main/components/plans.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { systemProgram } from '../src/main/paths.ts';
-import type { ComponentList, ComponentPatch, ComponentSettings } from '../src/shared/public/components.ts';
+import type { ComponentList, ComponentPatch, ComponentSettings, InstallResult } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
@@ -211,15 +211,41 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
   assert.deepEqual([r.settings().dev, r.manager.store.all.length], [[], 0]);
   assert.ok(fs.existsSync(path.join(work, 'component.json')));
   assert.deepEqual(r.bus, []);
-  // 选的文件夹清单不合格：不登记
-  electron.picked = { canceled: false, filePaths: [r.root] };
-  assert.equal((await invoke(IPC.compDevAdd) as { ok: boolean }).ok, false);
+  // 选的文件夹不能使用：不登记，返回原因
+  const bad = writeComponent(path.join(r.root, 'work'), 'test.bad', { version: 'x' });
+  electron.picked = { canceled: false, filePaths: [bad] };
+  assert.deepEqual(await invoke(IPC.compDevAdd), {
+    ok: false, unusable: { name: 'test.bad', version: 'x', ids: ['test.bad'], reason: { kind: 'invalid', errors: ['version 应为 x.y.z 格式'] } },
+  });
   electron.picked = { canceled: true, filePaths: [] };
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
   assert.deepEqual(r.settings().dev, []);
 });
 
-test('移除不能加载的组件按来源处理：npm 包从组件项目中卸载，开发文件夹只取消登记；均不影响同 id 的已装组件', async t => {
+test('列表里不能使用的包：带清单里的名称、版本、组件 id 和原因，npm 包带包名，开发文件夹带标记', async t => {
+  const r = rig(t, dir => {
+    writeComponent(path.join(dir, 'node_modules'), 'test.npm', { name: { 'zh-Hans': '甲', en: 'A' }, version: '1.2.0', slot: 5 }, PACKAGE);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '1.2.0' } }));
+    fs.mkdirSync(path.join(dir, 'test.empty'));
+  });
+  const work = writeComponent(path.join(r.root, 'work'), 'test.dev');
+  r.manager.start();
+  await invoke(IPC.compSet, { kind: 'devMode', on: true });
+  electron.picked = { canceled: false, filePaths: [work] };
+  assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
+  writeComponent(path.join(r.root, 'work'), 'test.dev', { version: 'x' });
+  await invoke(IPC.compSet, { kind: 'devMode', on: false });
+  await invoke(IPC.compSet, { kind: 'devMode', on: true });
+  const { rows, unusable } = await r.list();
+  assert.deepEqual(rows, []);
+  assert.deepEqual(unusable.map(({ reason, ...rest }) => ({ ...rest, kind: reason.kind })), [
+    { folder: path.join(r.dir, 'test.empty'), name: 'test.empty', version: null, ids: [], dev: false, kind: 'invalid' },
+    { folder: path.join(r.dir, 'node_modules', PACKAGE), name: { 'zh-Hans': '甲', en: 'A' }, version: '1.2.0', ids: ['test.npm'], dev: false, npm: PACKAGE, kind: 'invalid' },
+    { folder: work, name: 'test.dev', version: 'x', ids: ['test.dev'], dev: true, kind: 'invalid' },
+  ]);
+});
+
+test('移除不能使用的组件按来源处理：npm 包从组件项目中卸载，开发文件夹只取消登记；均不影响同 id 的已装组件', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.dev');
     writeComponent(path.join(dir, 'node_modules'), 'test.dev', { version: 'x' }, PACKAGE);
@@ -228,7 +254,7 @@ test('移除不能加载的组件按来源处理：npm 包从组件项目中卸�
   const work = writeComponent(path.join(r.root, 'work'), 'test.dev', { version: '2.0.0' });
   const pkg = path.join(r.dir, 'node_modules', PACKAGE);
   const version = (): string | undefined => r.manager.store.get('test.dev')?.manifest.version;
-  const broken = async (): Promise<[string, string, boolean][]> => (await r.list()).broken.map(b => [b.folder, b.name, b.dev]);
+  const unusable = async (): Promise<[string, boolean][]> => (await r.list()).unusable.map(u => [u.folder, u.dev]);
   r.manager.start();
   await invoke(IPC.compSet, { kind: 'devMode', on: true });
   electron.picked = { canceled: false, filePaths: [work] };
@@ -239,13 +265,13 @@ test('移除不能加载的组件按来源处理：npm 包从组件项目中卸�
   await invoke(IPC.compSet, { kind: 'devMode', on: false });
   await invoke(IPC.compSet, { kind: 'devMode', on: true });
   assert.equal(version(), '1.0.0');
-  assert.deepEqual(await broken(), [[pkg, PACKAGE, false], [work, 'test.dev', true]]);
-  assert.deepEqual(await invoke(IPC.compRemoveBroken, work), { ok: true });
+  assert.deepEqual(await unusable(), [[pkg, false], [work, true]]);
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, work), { ok: true });
   assert.deepEqual([r.settings().dev, fs.existsSync(path.join(work, 'component.json'))], [[], true]);
-  assert.deepEqual(await broken(), [[pkg, PACKAGE, false]]);
+  assert.deepEqual(await unusable(), [[pkg, false]]);
   electron.fork = () => assert.fail('卸载不运行 yarn');
-  assert.deepEqual(await invoke(IPC.compRemoveBroken, pkg), { ok: true });
-  assert.deepEqual([r.manager.yarn.dependencies(), fs.existsSync(pkg), await broken()], [{}, false, []]);
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, pkg), { ok: true });
+  assert.deepEqual([r.manager.yarn.dependencies(), fs.existsSync(pkg), await unusable()], [{}, false, []]);
   assert.deepEqual([version(), r.settings().order, r.bus], ['1.0.0', ['test.dev'], []]);
 });
 
@@ -282,7 +308,7 @@ test('开发文件夹里面板的入口文件保存后：触发监视、通知�
   assert.equal(planOf('test.kb'), before.kb);
 });
 
-test('安装 zip、卸载、删除无法加载的文件夹均重新扫描；卸载后清除设置并经总线通知', async t => {
+test('安装 zip、卸载、删除不能使用的文件夹均重新扫描；卸载后清除设置并经总线通知', async t => {
   const r = rig(t, dir => {
     fs.mkdirSync(path.join(dir, 'test.bad'));
     fs.writeFileSync(path.join(dir, 'test.bad', 'component.json'), '{');
@@ -333,12 +359,12 @@ test('安装 zip、卸载、删除无法加载的文件夹均重新扫描；卸�
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.zip']]);
 
   const bad = path.join(r.dir, 'test.bad');
-  assert.deepEqual((await r.list()).broken.map(b => b.folder), [bad]);
-  assert.deepEqual(await invoke(IPC.compRemoveBroken, bad), { ok: true });
+  assert.deepEqual((await r.list()).unusable.map(u => u.folder), [bad]);
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, bad), { ok: true });
   assert.equal(r.scans(), 6);
   assert.ok(!fs.existsSync(bad));
-  assert.deepEqual((await r.list()).broken, []);
-  assert.equal((await invoke(IPC.compRemoveBroken, r.root) as { ok: boolean }).ok, false);
+  assert.deepEqual((await r.list()).unusable, []);
+  assert.equal((await invoke(IPC.compRemoveUnusable, r.root) as { ok: boolean }).ok, false);
   assert.ok(fs.existsSync(r.root));
 });
 
@@ -387,7 +413,7 @@ test('写入磁盘的操作失败：重新扫描并发布，列表与磁盘一�
   assert.equal(r.changed.length, 3);
   assert.deepEqual(await ids(), ['test.b', 'test.npm']);
   assert.deepEqual(r.manager.yarn.dependencies(), { [PACKAGE]: '1.0.0' });
-  assert.deepEqual((await r.list()).broken.map(b => b.name).sort(), ['test.bad']);
+  assert.deepEqual((await r.list()).unusable.map(u => u.name), ['test.bad']);
   // 装包时 yarn 以非 0 退出码结束
   electron.fork = () => {
     const p = new FakeProcess();
@@ -399,14 +425,14 @@ test('写入磁盘的操作失败：重新扫描并发布，列表与磁盘一�
   assert.equal(r.scans(), 5);
   assert.equal(r.changed.length, 4);
 
-  // 无法删除的无效文件夹：报错，仍列于 broken 中
+  // 不能使用的文件夹无法删除：报错，仍在列表中
   const bad = path.join(r.dir, 'test.bad');
   const rm = t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY: resource busy or locked'); });
-  assert.deepEqual(await invoke(IPC.compRemoveBroken, bad), { ok: false, error: 'EBUSY: resource busy or locked' });
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, bad), { ok: false, error: 'EBUSY: resource busy or locked' });
   rm.mock.restore();
   assert.equal(r.scans(), 6);
   assert.equal(r.changed.length, 5);
-  assert.ok((await r.list()).broken.some(b => b.folder === bad));
+  assert.ok((await r.list()).unusable.some(u => u.folder === bad));
   assert.deepEqual(r.bus, []);
 });
 
@@ -483,10 +509,10 @@ test('npm 安装未通过校验而包文件夹无法删除：错误写明原因�
   assert.ok(result.error?.includes(left));
   assert.equal(fs.existsSync(path.join(left, 'component.json')), true);
   const list = await r.list();
-  assert.deepEqual([list.rows, list.broken, r.manager.yarn.dependencies(), r.settings().order], [[], [], {}, []]);
+  assert.deepEqual([list.rows, list.unusable, r.manager.yarn.dependencies(), r.settings().order], [[], [], {}, []]);
 });
 
-test('移除不能加载的组件：清除其设置、secret、数据并经总线通知；同 id 的组件另有来源时保留', async t => {
+test('移除不能使用的组件：清除其设置、secret、数据并经总线通知；同 id 的组件另有来源时保留', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.zip', { config: config() });
     writeComponent(dir, 'test.both', { config: config() });
@@ -507,10 +533,10 @@ test('移除不能加载的组件：清除其设置、secret、数据并经总�
   electron.picked = { canceled: false, filePaths: [writeComponent(path.join(r.root, 'work'), 'test.both', { config: config() })] };
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'devMode', on: true }), { ok: true });
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
-  assert.deepEqual((await r.list()).broken.map(b => b.folder).sort(), [npm, path.join(r.dir, 'test.both'), path.join(r.dir, 'test.zip')].sort());
+  assert.deepEqual((await r.list()).unusable.map(u => u.folder).sort(), [npm, path.join(r.dir, 'test.both'), path.join(r.dir, 'test.zip')].sort());
 
-  for (const { folder } of (await r.list()).broken) assert.deepEqual(await invoke(IPC.compRemoveBroken, folder), { ok: true });
-  assert.deepEqual((await r.list()).broken, []);
+  for (const { folder } of (await r.list()).unusable) assert.deepEqual(await invoke(IPC.compRemoveUnusable, folder), { ok: true });
+  assert.deepEqual((await r.list()).unusable, []);
   assert.deepEqual(r.settings().config, { 'test.both': { n: 7 } });
   assert.deepEqual(ids.map(id => r.manager.secrets.has(id, 'apiKey')), [false, true, false]);
   assert.deepEqual(ids.map(id => r.manager.storage.call(id, { op: 'get', key: 'k' })), [null, 1, null]);
@@ -523,8 +549,9 @@ test('开发文件夹的数据文件无法读取：报出原因，不登记', as
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'devMode', on: true }), { ok: true });
   const dir = writeComponent(path.join(r.root, 'work'), 'test.data', { page: undefined, slot: 'keyboard', data: 'layout.json', renderer: 'keys', requires: { keys: {} } });
   electron.picked = { canceled: false, filePaths: [dir] };
-  const refusedAdd = await invoke(IPC.compDevAdd) as { ok: boolean; error?: string };
-  assert.match(refusedAdd.error ?? '', /无法读取 layout\.json/);
+  const refused = await invoke(IPC.compDevAdd) as InstallResult;
+  assert.ok('unusable' in refused && refused.unusable.reason.kind === 'invalid');
+  assert.match(refused.unusable.reason.errors.join(), /无法读取 layout\.json/);
   assert.deepEqual([r.settings().dev, r.settings().order], [[], []]);
   fs.writeFileSync(path.join(dir, 'layout.json'), '{}');
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });

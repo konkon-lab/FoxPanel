@@ -34,6 +34,10 @@ export const kept = (store: ComponentStore, before: ReadonlyMap<string, string>,
 export const withoutEvery = (store: ComponentStore, s: ComponentSettings): ComponentSettings => dropEvery(store.loaded, s);
 export const singleOf = (store: ComponentStore, m: Manifest): string | null => singleKeyOf(store.loaded, m);
 
+// 不能使用的各包里清单的错误，连成一句
+export const errorsOf = (store: ComponentStore): string =>
+  store.unusable.flatMap(({ reason }) => (reason.kind === 'invalid' ? reason.errors : [])).join('；');
+
 export const rowsOf = (store: ComponentStore, s: ComponentSettings, secretSet: (id: string, key: string) => boolean): ComponentRow[] => componentRows(viewOf(store, s), secretSet);
 export const appComponents = (store: ComponentStore, s: ComponentSettings): AppInfo['components'] => plans.appComponents(viewOf(store, s));
 export const mainComponents = (store: ComponentStore, s: ComponentSettings): plans.MainComponent[] => plans.mainComponents(viewOf(store, s));

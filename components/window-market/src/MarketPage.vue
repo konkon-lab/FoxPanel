@@ -13,6 +13,7 @@ import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion,
 import { comps } from '../../_shared/window/components-service.ts';
 import { formText } from '../../_shared/window/i18n.ts';
 import { listedName } from '../../_shared/window/packs.ts';
+import { failureText } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
 
@@ -156,7 +157,7 @@ async function install(): Promise<void> {
   working.value = c.item.name;
   const r = await fox.compNpm({ op: 'add', name: c.item.name, version: c.pkg.version });
   working.value = null;
-  if (!r.ok) error.value = r.error;
+  if (!r.ok) error.value = failureText(r);
 }
 </script>
 
