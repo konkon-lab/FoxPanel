@@ -31,7 +31,8 @@ type Exposed = Record<string, Record<string, unknown>>;
 // 组件自己的设置
 const CONFIG = { model: 'cosyvoice-v3-flash', voice: 'longhua_v3', customVoices: [] };
 // 清单 requires 的 aliyun 服务交出的设置：密钥和接入域名
-const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: '' } };
+const DOMAIN = 'dashscope.aliyuncs.com';
+const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: DOMAIN } };
 
 // 百炼合成服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、总线上发的、记的用量、日志；
 // synth 像宿主那样把一次调用交给它登记的实现
@@ -109,7 +110,7 @@ test('百炼合成服务：接口拒绝、超过字数、不是文字、页面�
   assert.deepEqual([sent.length, tts.usage, tts.logs], [1, [], []]);
 
   // 未填写的密钥提供为空串：照常登记，调用时失败
-  const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: '' } });
+  const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: DOMAIN } });
   assert.deepEqual(noKey.served, [['synthesizer', {}]]);
   await assert.rejects(noKey.synth('a'), /bailian api key not set/);
   assert.equal(sent.length, 1);
@@ -129,8 +130,9 @@ test('百炼合成服务：aliyun 服务没交出设置时加载失败', () => {
   assert.throws(() => mount({ ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
 });
 
-test('百炼合成服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字时加载失败', () => {
+test('百炼合成服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', () => {
   assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { domain: '' } }), { message: 'service "aliyun" does not expose "apiKey"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 5, domain: '' } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mount(CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 5, domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
 });

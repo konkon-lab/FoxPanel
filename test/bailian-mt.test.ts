@@ -36,7 +36,8 @@ type Exposed = Record<string, Record<string, unknown>>;
 // 组件自己的设置
 const CONFIG = { model: 'qwen-mt-flash' };
 // 清单 requires 的 aliyun 服务交出的设置：密钥和接入域名
-const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: '' } };
+const DOMAIN = 'dashscope.aliyuncs.com';
+const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: DOMAIN } };
 
 // 读百炼组合包里一个组件的清单；name 是子文件夹名
 const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', name, 'component.json'), 'utf8'));
@@ -149,7 +150,7 @@ test('百炼翻译服务：无法识别的目标语言、非文字参数、页�
   assert.deepEqual([sent.length, mt.usage, mt.logs], [0, [], []]);
 
   // 未填写的密钥提供为空串：照常登记，调用时失败
-  const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: '' } });
+  const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: DOMAIN } });
   assert.deepEqual(noKey.served, [['translator', { prompt: false }]]);
   await assert.rejects(noKey.translate('你好', 'ja'), /bailian api key not set/);
   assert.deepEqual([sent.length, noKey.usage, noKey.logs], [0, [], ['error bailian api key not set']]);
@@ -161,10 +162,11 @@ test('百炼翻译服务：aliyun 服务没交出设置时加载失败', () => {
   assert.throws(() => mount({ ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
 });
 
-test('百炼翻译服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字时加载失败', () => {
+test('百炼翻译服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', () => {
   assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
-  assert.throws(() => mount(CONFIG, { aliyun: { domain: '' } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mount(CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
   assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test', domain: null } }), { message: 'service "aliyun" does not expose "domain"' });
+  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
 });
 
 test('百炼翻译服务：接口拒绝、没有译文时调用失败并记一行，不记用量', async t => {

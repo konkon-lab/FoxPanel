@@ -248,7 +248,7 @@
 | `apiKey` | 密钥，`share: "aliyun-bailian"`，`expose` | 空 | 百炼 API Key |
 | `domain` | 文字，`expose` | `dashscope.aliyuncs.com` | 接入域名 |
 
-域名取用前去掉首尾空白、协议头和路径并转小写，空的用默认域名。三个接口地址：
+域名取用前去掉首尾空白、协议头和路径并转小写。结果为空时三个组件加载失败，组件页显示加载失败，运行日志里是 `load failed: bailian endpoint domain not set`；填好或重置为默认值后重新加载。三个接口地址：
 
 | 用途 | 地址 |
 |---|---|

@@ -88,7 +88,10 @@ test('接入根域名：去掉协议和路径后补全三个接口地址', () =>
     asr: 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference',
     mt: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
   });
-  assert.equal(bailianUrls('').tts, 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer');
+});
+
+test('接入根域名：未填写、仅有协议或路径时抛出，不使用默认域名', () => {
+  for (const domain of ['', '  ', 'https://', ' /api/v1']) assert.throws(() => bailianUrls(domain), { message: 'bailian endpoint domain not set' }, JSON.stringify(domain));
 });
 
 test('百炼计费：合成按万字符、翻译按百万 Token、识别按秒；价格表中未列出的模型不计费', () => {

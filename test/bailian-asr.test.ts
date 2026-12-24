@@ -244,7 +244,8 @@ test('识别连接：task-started 之后收到 task-failed 时报出原因，断
 // 组件自己的设置
 const CONFIG = { model: 'fun-asr-realtime', language: 'zh' };
 // 清单 requires 的 aliyun 服务交出的设置：密钥和接入域名
-const EXPOSED = { aliyun: { apiKey: 'sk-test', domain: '' } };
+const DOMAIN = 'dashscope.aliyuncs.com';
+const EXPOSED = { aliyun: { apiKey: 'sk-test', domain: DOMAIN } };
 const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
 
 test('百炼识别服务的清单：提供 recognizer，由语音输入选用；设置只有模型和识别语言，识别语言的三项各有五种语言的说明；没有媒体页部分，装上时关着', () => {
@@ -440,7 +441,7 @@ test('百炼识别服务：未发送 end 即开始下一次，前一次的连接
 
 test('百炼识别服务：未填写密钥(提供的值为空串)时照常登记，不建立连接，记录错误并发布 failed', t => {
   useFakes(t);
-  const noKey = mountRecognizer(asrPlugin, CONFIG, { aliyun: { apiKey: '', domain: '' } });
+  const noKey = mountRecognizer(asrPlugin, CONFIG, { aliyun: { apiKey: '', domain: DOMAIN } });
   assert.deepEqual(noKey.states, [EMPTY]);
   noKey.begin(1);
   noKey.audio(1);
@@ -458,8 +459,9 @@ test('百炼识别服务：aliyun 服务没交出设置时加载失败', () => {
   assert.throws(() => mountRecognizer(asrPlugin, { ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
 });
 
-test('百炼识别服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字时加载失败', () => {
+test('百炼识别服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', () => {
   assert.throws(() => mountRecognizer(asrPlugin, CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
-  assert.throws(() => mountRecognizer(asrPlugin, CONFIG, { aliyun: { domain: '' } }), { message: 'service "aliyun" does not expose "apiKey"' });
-  assert.throws(() => mountRecognizer(asrPlugin, CONFIG, { aliyun: { apiKey: ['sk-test'], domain: '' } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mountRecognizer(asrPlugin, CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mountRecognizer(asrPlugin, CONFIG, { aliyun: { apiKey: ['sk-test'], domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mountRecognizer(asrPlugin, CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
 });
