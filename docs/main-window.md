@@ -47,7 +47,7 @@
 | `admin` | `false` | 启动时请求管理员权限 |
 | `theme` | `system` | `light` / `dark` / `system` |
 | `zoom` | `1` | 主窗口缩放，限制在 0.5–1.5 |
-| `gpu` | `high-performance` | 页面渲染的显卡：默认高性能、`system` 跟随系统，或设备的持久标识；下次启动生效 |
+| `gpu` | `high-performance` | 页面渲染的显卡：`high-performance` 高性能显卡，或设备的持久标识，其余的值按默认处理；下次启动生效 |
 | `autoCheck` | `true` | 启动时检查更新 |
 | `autoDownload` | `true` | 发现新版本时在后台下载 |
 | `prerelease` | `true` | 也接收测试版 |

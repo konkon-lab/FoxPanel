@@ -24,7 +24,6 @@ const fallback = computed(() => state.value !== null && state.value.selected !==
 const options = computed(() => {
   const items: { label: string; value: string; disabled?: boolean }[] = adapters.value.map(a => ({ label: a.name, value: a.id }));
   if (value.value === 'high-performance') items.unshift({ label: t('graphics.default'), value: 'high-performance', disabled: true });
-  else if (selected.value === 'system') items.unshift({ label: t('graphics.system'), value: 'system', disabled: true });
   else if (missing.value) items.unshift({ label: t('graphics.missing'), value: selected.value, disabled: true });
   return items;
 });

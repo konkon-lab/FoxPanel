@@ -115,7 +115,7 @@ export interface AppSettings {
   admin: boolean;          // 启动时请求管理员权限
   theme: ThemeMode;
   zoom: number;            // 主窗口缩放 0.5–1.5
-  gpu: string;             // high-performance、system 或显卡的持久标识
+  gpu: string;             // high-performance 或显卡的持久标识(取自 GraphicsState 的 adapters)
   autoCheck: boolean;      // 启动时检查更新
   autoDownload: boolean;   // 发现新版本时在后台下载
   prerelease: boolean;     // 也接收测试版

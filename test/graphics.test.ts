@@ -28,11 +28,10 @@ function rig(selected: string, initial: GraphicsAdapter[] | GraphicsCatalog | Er
   return { source, switches, logs, graphics };
 }
 
-test('显卡选择：默认高性能、系统默认与具体设备互斥，具体设备使用 D3D11 和当前 LUID', () => {
+test('显卡选择：默认高性能与具体设备互斥，具体设备使用 D3D11 和当前 LUID', () => {
   const automatic = rig('high-performance');
   assert.deepEqual([...automatic.switches], [['force_high_performance_gpu', '']]);
   assert.equal(automatic.graphics.read().preferred, discrete.id);
-  assert.deepEqual([...rig('system').switches], []);
   const exact = rig(integrated.id);
   assert.deepEqual([...exact.switches], [['use-angle', 'd3d11'], ['use-adapter-luid', integrated.luid]]);
   assert.deepEqual(exact.graphics.read(), {
@@ -92,9 +91,9 @@ test('显卡选择：一块设备读取失败时其余显卡仍可选，首选�
   assert.equal(automatic.graphics.read().preferred, '');
 });
 
-test('显卡设置：只保留模式或持久设备标识，拒绝参数、临时编号和错误类型', () => {
-  for (const gpu of ['system', 'high-performance', discrete.id]) assert.equal(readApp({ gpu }).gpu, gpu);
-  for (const gpu of [undefined, null, 1, {}, [], '0,120', '--use-angle=gl', 'gpu:abc', `gpu:${'A'.repeat(64)}`, `gpu:${'a'.repeat(65)}`]) {
+test('显卡设置：只保留高性能或持久设备标识，拒绝其余的模式、参数、临时编号和错误类型', () => {
+  for (const gpu of ['high-performance', discrete.id]) assert.equal(readApp({ gpu }).gpu, gpu);
+  for (const gpu of [undefined, null, 1, {}, [], 'system', '0,120', '--use-angle=gl', 'gpu:abc', `gpu:${'A'.repeat(64)}`, `gpu:${'a'.repeat(65)}`]) {
     assert.equal(readApp({ gpu }).gpu, 'high-performance');
   }
 });

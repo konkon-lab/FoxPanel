@@ -45,14 +45,14 @@ export class Graphics {
     const matches = this.adapters.filter(a => a.id === selected);
     const adapter = matches.length === 1 ? matches[0] : undefined;
     this.vendor = (adapter ?? this.adapters.find(a => a.id === this.preferred))?.vendor;
-    this.applied = selected === 'system' ? 'system' : adapter?.id ?? 'high-performance';
+    this.applied = adapter?.id ?? 'high-performance';
     for (const name of ['force_high_performance_gpu', 'force_low_power_gpu', 'use-adapter-luid']) deps.commandLine.removeSwitch(name);
     if (adapter) {
       deps.commandLine.appendSwitch('use-angle', 'd3d11');
       deps.commandLine.appendSwitch('use-adapter-luid', adapter.luid);
       deps.log(`graphics: ${adapter.name}, LUID ${adapter.luid}`);
     } else {
-      if (this.applied === 'high-performance') deps.commandLine.appendSwitch('force_high_performance_gpu');
+      deps.commandLine.appendSwitch('force_high_performance_gpu');
       if (selected !== this.applied) deps.log('graphics: selected adapter unavailable, using high-performance GPU', 'warn');
       deps.log(`graphics: ${this.applied}`);
     }
