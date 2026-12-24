@@ -7,7 +7,7 @@ import type { Rect } from './frame.ts';
 export const HOLD_MS = 250;      // 双手按住握把且取景矩形成立持续此时长(毫秒)后显示取景框，即设置 holdMs 的默认值
 export const RELEASE_MS = 120;   // 取景期间任一握把松开或取景矩形不成立持续此时长(毫秒)视为取消
 export const GRIP_REST = 0.1;    // 握把力度(0–1)不超过此值视为完全松开：手放在握把上时传感器读数不会降至 0
-export const GRIP_MIN = 0.15;    // 力度达到此值才视为按住；设置的 gripForce 低于此值时以此值为准
+export const GRIP_MIN = 0.15;    // 设置 gripForce 的最小值：高于 GRIP_REST，手放在握把上时的读数不视为按住
 export const GRIP_SLACK = 0.1;   // 按住后力度低于阈值的幅度不超过此值时仍视为按住：握持不动时力度会上下波动
 
 // idle 空闲；arming 握把已按住、未达时长；framing 显示取景框；draining 已截图或取消，等待按键全部松开。
@@ -36,7 +36,7 @@ export interface GestureInput {
   dtMs: number;
 }
 
-// 按住的判定条件：gripForce 为握把力度(0–1)，holdMs 为双手按住握把且取景矩形成立后显示取景框所需的时长(毫秒)
+// 按住的判定条件：gripForce 为握把力度(GRIP_MIN–1)，holdMs 为双手按住握把且取景矩形成立后显示取景框所需的时长(毫秒)
 export interface Hold {
   gripForce: number;
   holdMs: number;
@@ -61,8 +61,7 @@ export const touched = (g: Grip): boolean => g.key || (g.force ?? 0) > GRIP_REST
 // 判定按住：held 表示此前已按住，此时允许力度略低于阈值
 export function gripped(g: Grip, gripForce: number, held: boolean): boolean {
   if (g.key) return true;
-  const need = Math.max(gripForce, GRIP_MIN);
-  return touched(g) && (g.force ?? 0) >= (held ? need - GRIP_SLACK : need);
+  return touched(g) && (g.force ?? 0) >= (held ? gripForce - GRIP_SLACK : gripForce);
 }
 
 // 推进一步状态机

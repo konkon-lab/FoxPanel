@@ -3,7 +3,7 @@
 
 import type { Locale, XrEye } from '@konkon-lab/foxpanel-sdk';
 import { rgbOf, type Rgb } from './color.ts';
-import { HOLD_MS } from './gesture.ts';
+import { GRIP_MIN, HOLD_MS } from './gesture.ts';
 import { packOf, threadsOf, type Pack } from './ocr-models.ts';
 import { customThresholds, MERGES, PRESETS, SHAPE, type Merge, type Thresholds } from './paragraphs.ts';
 
@@ -37,7 +37,7 @@ export interface Range {
 export const RANGES = {
   backdrop: { min: 0, max: 1, fallback: 1 },
   markOpacity: { min: 0.1, max: 1, fallback: 1 },
-  gripForce: { min: 0, max: 1, fallback: 0.5 },
+  gripForce: { min: GRIP_MIN, max: 1, fallback: 0.5 },
   holdMs: { min: 0, max: 2000, fallback: HOLD_MS },
   mergeLineGap: { min: 0, max: 3, fallback: PRESETS.standard.lineGap },
   mergeSameRow: { min: 0.1, max: 1, fallback: SHAPE.sameRow },
@@ -60,7 +60,7 @@ export interface Display {
 export interface Framing {
   markColor: Rgb;        // 取景时角标的颜色
   markOpacity: number;   // 角标的不透明度，0.1–1
-  gripForce: number;     // 握把力度(0–1)达到此值方视为按下，低于 gesture.ts 的 GRIP_MIN 时按 GRIP_MIN；仅对可报告力度的手柄生效
+  gripForce: number;     // 握把力度达到此值(GRIP_MIN–1)方视为按下；仅对可报告力度的手柄生效
   holdMs: number;        // 两侧握把持续按住达到该时长(毫秒，整数)后显示取景框
 }
 

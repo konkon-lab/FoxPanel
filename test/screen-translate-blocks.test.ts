@@ -267,7 +267,7 @@ test('设置：译文显示、取景、识别前的处理、显卡各项', () =>
 
 test('设置：数字夹在范围里，不是数字的用默认值；毫秒取整', () => {
   const low = readSettings({ backdrop: -1, markOpacity: 0, gripForce: -0.5, holdMs: -10 }, 'en');
-  assert.deepEqual([low.display.backdrop, low.framing], [0, { markColor: [255, 255, 255], markOpacity: 0.1, gripForce: 0, holdMs: 0 }]);
+  assert.deepEqual([low.display.backdrop, low.framing], [0, { markColor: [255, 255, 255], markOpacity: 0.1, gripForce: 0.15, holdMs: 0 }]);
   const high = readSettings({ backdrop: 3, markOpacity: 9, gripForce: 2, holdMs: 99_999 }, 'en');
   assert.deepEqual([high.display.backdrop, high.framing], [1, { markColor: [255, 255, 255], markOpacity: 1, gripForce: 1, holdMs: 2000 }]);
   assert.equal(readSettings({ holdMs: 250.4 }, 'en').framing.holdMs, 250);

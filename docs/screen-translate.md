@@ -73,7 +73,7 @@
 
 - 手势计时里一帧最多算 50 毫秒(`TICK_MAX_MS`)：出现卡顿的一帧不会一次计满按住时长。
 - 一只手的动作没有绑定(读数的 `bound` 为假)时按没按下处理。
-- **握把算不算按住**(`gripped`，两只手分别判断)：`Squeeze` 有值的手柄看力度，到了设置 `gripForce` 算按住(`gripForce` 低于 0.15 时按 0.15，`GRIP_MIN`)；按住之后力度低到 `gripForce` 以下 0.1(`GRIP_SLACK`)才不算，握着不动时力度上下浮动不打断计时。`Squeeze` 没有值(手柄不报力度，或者绑定里没绑它)的看 `Frame` 按没按下。默认绑定里 Index 手柄的 `Squeeze` 绑握把的力度(`force_sensor` 的 `force`)，Touch 手柄绑握把的行程(`trigger` 的 `pull`)，Vive 手柄的握把只有按下和松开、不绑。
+- **握把算不算按住**(`gripped`，两只手分别判断)：`Squeeze` 有值的手柄看力度，到了设置 `gripForce`(最小 0.15，`GRIP_MIN`)算按住；按住之后力度低到 `gripForce` 以下 0.1(`GRIP_SLACK`)才不算，握着不动时力度上下浮动不打断计时。`Squeeze` 没有值(手柄不报力度，或者绑定里没绑它)的看 `Frame` 按没按下。默认绑定里 Index 手柄的 `Squeeze` 绑握把的力度(`force_sensor` 的 `force`)，Touch 手柄绑握把的行程(`trigger` 的 `pull`)，Vive 手柄的握把只有按下和松开、不绑。
 - **算不算全部松开**(`touched`，`draining` 用)和 `gripForce` 无关：力度不超过 0.1(`GRIP_REST`)、`Frame` 也没按着才算。截图、取消之后握把松到一半时继续屏蔽；传感器无法回零的残余读数不会让屏蔽一直开着。
 - **`Frame` 绑到了别的按键上**：`Squeeze` 有值的手柄上 `Frame` 按着时，比较两个动作的读数来自哪个按键(读数的 `origin`，SteamVR 给的 `activeOrigin`；0 = 不知道)。是同一个按键(默认绑定，都是握把)或不知道时只看力度；不是同一个时按着 `Frame` 就算按住。`Squeeze` 还绑在握把上时握握把照样能取景，如不需要，在 SteamVR 的手柄设置里将「取景握把的力度」的绑定予以删除。
 - 角标随事件变化：`show` 显示设置 `markColor` 那个颜色的角标，`move` 仅移动位置，`hide` 和 `capture` 收起。两张角标图像(取景的 `mark.frame`、识别期间的 `mark.busy`)在取用时上传(`XrHandle.image`)，四个角标的悬浮层(键 `corner.0`–`corner.3`，排序 6，宽 3 厘米)的来源在两张之间换。设置 `markOpacity` 写在图像的不透明度里，识别期间的蓝紫色角标也用它。
@@ -327,7 +327,7 @@
 |---|---|---|---|
 | `markColor` | 文字框 | `#ffffff` | 取景时角标的颜色 |
 | `markOpacity` | 滑块，0.1–1 | 1 | 角标的不透明度 |
-| `gripForce` | 滑块，0–1 | 0.5 | 握把的力度到了它才算按住，低于 0.15 时按 0.15；只对报力度的手柄有用 |
+| `gripForce` | 滑块，0.15–1 | 0.5 | 握把的力度到了它才算按住；只对报力度的手柄有用 |
 | `holdMs` | 数字，0–2000 | 250 | 两只握把按住这么久(毫秒)出现取景框 |
 
 识别：

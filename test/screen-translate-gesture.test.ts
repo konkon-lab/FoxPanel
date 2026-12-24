@@ -59,11 +59,9 @@ test('握把：力度达到设定值才视为按住，按住后回落不超过 0
   assert.deepEqual([0, 0.3].map(force => gripped({ force, key: true }, 1, false)), [true, true]);
 });
 
-test('握把：设定力度为 0 时，手指轻放在握把上的微小读数不视为按住；按住后降至 0.1 才视为松开', () => {
-  for (const need of [0, 0.05, 0.1]) {
-    assert.deepEqual([0, 0.004, 0.1, 0.14, 0.15].map(f => gripped(grip(f), need, false)), [false, false, false, false, true], `${need}`);
-    assert.deepEqual([0.1, 0.11].map(f => gripped(grip(f), need, true)), [false, true], `${need}`);
-  }
+test('握把：设定力度为最小值时，手指轻放在握把上的微小读数不视为按住；按住后降至 0.1 才视为松开', () => {
+  assert.deepEqual([0, 0.004, 0.1, 0.14, 0.15].map(f => gripped(grip(f), GRIP_MIN, false)), [false, false, false, false, true]);
+  assert.deepEqual([0.1, 0.11].map(f => gripped(grip(f), GRIP_MIN, true)), [false, true]);
   assert.deepEqual([0, 0.004, 0.1, 0.11].map(f => touched(grip(f))), [false, false, false, true]);
   assert.deepEqual([touched({ force: null, key: true }), touched({ force: 0, key: true }), touched({ force: null, key: false })], [true, true, false]);
 });
@@ -81,7 +79,7 @@ test('握把的力度在设置的力度上下浮动：到过一次之后的小�
 });
 
 test('截图后握把力度低于设定值但未完全松开时继续屏蔽按键；传感器无法归零的残余读数不影响判断', () => {
-  for (const need of [0, 0.5, 1]) {
+  for (const need of [GRIP_MIN, 0.5, 1]) {
     const start = run(REST, [grips(1, 1), { ...grips(1, 1), dtMs: HOLD_MS }, { ...grips(1, 1), triggers: [true, false], shoot: true }], HOLD_MS, need).state;
     for (const patch of [grips(0.3, 0.3), grips(0, 0.3), grips(0.11, 0)]) {
       const r = run(start, [patch], HOLD_MS, need);
