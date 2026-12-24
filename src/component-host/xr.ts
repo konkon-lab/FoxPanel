@@ -14,7 +14,7 @@ import {
   type EyeSection, type XrCommand, type XrDesired, type XrIncoming, type XrResult,
 } from '../shared/xr-codec.ts';
 import { SPACES } from '../shared/xr-codes.ts';
-import type { Rows } from '../shared/xr-memory.ts';
+import { closeHandle, createEvent, MappedMemory, readRows, setEvent, waitAny, type Rows } from '../shared/xr-memory.ts';
 import type { XrRequest, XrToProcess, XrWants } from '../shared/xr-thread.ts';
 import { FaultWindow } from '../shared/fault-window.ts';
 import { errorText } from '../shared/util.ts';
@@ -47,9 +47,9 @@ export interface XrNative {
   readRows(handle: bigint, shape: Rows, into: Uint8Array): void;
 }
 
-// 注入项：原生能力(第一次用到时加载)、发给宿主、记日志、调组件的回调(出错只记日志)、时钟和计时器
+// 注入项：原生能力、发给宿主、记日志、调组件的回调(出错只记日志)、时钟和计时器
 export interface XrHostDeps {
-  native(): Promise<XrNative>;
+  native: XrNative;
   post(m: XrRequest): void;
   log(component: string, text: string, level: LogLevel): void;
   guard(component: string, what: string, fn: () => unknown): void;
@@ -66,18 +66,10 @@ export interface XrOwner {
   hold(fn: () => unknown): { forget(): void };
 }
 
-// 原生实现(xr-memory.ts，经 koffi 调 kernel32)
-export async function loadNative(): Promise<XrNative> {
-  const m = await import('../shared/xr-memory.ts');
-  return {
-    open: (mapping, size) => m.MappedMemory.open(mapping, size),
-    createEvent: m.createEvent,
-    setEvent: m.setEvent,
-    closeHandle: m.closeHandle,
-    waitAny: m.waitAny,
-    readRows: m.readRows,
-  };
-}
+// 原生实现(xr-memory.ts，经 koffi 调 kernel32)；koffi 在第一次调用时加载，无法加载时每次调用均抛出
+export const xrNative: XrNative = {
+  open: (mapping, size) => MappedMemory.open(mapping, size), createEvent, setEvent, closeHandle, waitAny, readRows,
+};
 
 // 每个像素的第 1、3 个字节对调(BGRA 换成 RGBA)；pixels 是新分配的、长度为 4 的倍数
 function swapRedBlue(pixels: Uint8Array): void {
@@ -385,7 +377,6 @@ class Client implements XrHandle {
   private desiredBytes: Uint8Array = encodeDesired(this.desired);
   private latest: XrFrame | null = null;
   private link: Link | null = null;
-  private gen = 0;                     // 交来段、运行时停下的次数：等原生库加载期间又交来新的段或运行时停了时，先交来的不用
   private down = false;                // 收到断开事件后还没有新的快照
   private ended = false;               // 不再取用了(收到 xrFailed，或段接连读不了)：之后交来的段都不用
   private readonly breaks = new FaultWindow(BREAK_WINDOW_MS);   // 段读不了的次数
@@ -552,7 +543,6 @@ class Client implements XrHandle {
   broken(link: Link): void {
     if (this.link !== link) return link.stop();
     this.link = null;
-    this.gen++;
     const lease = this.lease;
     this.lease = NO_LEASE;
     this.deps.post({ t: 'xrRelease', component: this.component, lease });
@@ -602,7 +592,6 @@ class Client implements XrHandle {
   // 这次取用结束了(xrFailed)：停下用着的段，等着结果的收 null，session 为 off；之后交来的段不用
   fail(): void {
     this.ended = true;
-    this.gen++;
     this.link?.stop();
     this.link = null;
   }
@@ -611,19 +600,18 @@ class Client implements XrHandle {
   // 把手照旧有效，期望状态和图像留着，运行时起来后交来新的段时重写
   pause(): void {
     if (this.ended || this.released) return;
-    this.gen++;
     this.link?.stop();
     this.link = null;
     this.offline();
   }
 
-  // 运行时交来段(第一次，或运行时重起后再交一次)：换用新段，等着结果的收 null，重写期望状态、重新上传图像
-  async linked(m: Extract<XrToProcess, { t: 'xrLink' }>): Promise<void> {
-    const gen = ++this.gen;
-    const native = await this.deps.native();
+  // 运行时交来段(第一次，或运行时重起后再交一次)：换用新段，等着结果的收 null，重写期望状态、重新上传图像。
+  // 把手已释放或这次取用已结束时关闭交来的句柄；koffi 无法加载时抛出
+  linked(m: Extract<XrToProcess, { t: 'xrLink' }>): void {
+    const { native } = this.deps;
     const mapping = BigInt(m.mapping);
     const event = BigInt(m.event);
-    if (this.released || this.ended || gen !== this.gen) {
+    if (this.released || this.ended) {
       native.closeHandle(mapping);
       native.closeHandle(event);
       return;
@@ -738,14 +726,14 @@ export class XrHost {
       client.fail();
       return;
     }
-    if (client) {
-      client.linked(m).catch((e: unknown) => this.deps.log(m.component, `vr: ${errorText(e)}`, 'warn'));
-      return;
+    // koffi 无法加载时原生调用抛出：记一行 warn，其他组件不受影响
+    try {
+      if (client) return client.linked(m);
+      // 不是当前的取用(已释放)：关闭复制进来的句柄
+      this.deps.native.closeHandle(BigInt(m.mapping));
+      this.deps.native.closeHandle(BigInt(m.event));
+    } catch (e) {
+      this.deps.log(m.component, `vr: ${errorText(e)}`, 'warn');
     }
-    // 不是当前的取用(已经放掉)：关掉复制进来的句柄
-    this.deps.native().then(native => {
-      native.closeHandle(BigInt(m.mapping));
-      native.closeHandle(BigInt(m.event));
-    }).catch((e: unknown) => this.deps.log(m.component, `vr: ${errorText(e)}`, 'warn'));
   }
 }

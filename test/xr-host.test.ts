@@ -35,6 +35,7 @@ class FakeNative implements XrNative {
   private waiters: { handles: readonly bigint[]; resolve: (r: number | null) => void; reject: (e: Error) => void }[] = [];
   private next = 100n;
   eventError = false;              // 为真时 createEvent 抛出
+  missing = false;                 // 为真时映射段和关闭句柄均抛出(koffi 无法加载)
   clock: Clock;
 
   constructor(clock: Clock) {
@@ -46,6 +47,7 @@ class FakeNative implements XrNative {
   }
 
   open(mapping: bigint, size: number): XrSegment {
+    this.need();
     const mem = this.segments.get(mapping);
     if (!mem || mem.size !== size) throw new Error(`no segment ${mapping}`);
     return mem;
@@ -67,8 +69,13 @@ class FakeNative implements XrNative {
   }
 
   closeHandle(h: bigint): boolean {
+    this.need();
     this.take(h);
     return true;
+  }
+
+  private need(): void {
+    if (this.missing) throw new Error('cannot load koffi');
   }
 
   // 交来一段图像(运行时交进本进程的)，返回它的句柄
@@ -204,7 +211,7 @@ interface Timer { ms: number; fn: () => void; cancelled: boolean }
 
 const WALL = 1_700_000_000_000;   // 假的墙上时间在时钟 0 时的值(毫秒)
 
-function setup(load?: () => Promise<XrNative>): {
+function setup(): {
   host: XrHost; native: FakeNative; posts: XrRequest[]; logs: { id: string; text: string; level: LogLevel }[]; clock: Clock; beats: (() => void)[]; owner: Owned;
   timers: Timer[]; fire(ms: number): void;
   delays: { ms: number; end: () => void }[];   // 进行中的 delay，调 end 到时
@@ -221,7 +228,7 @@ function setup(load?: () => Promise<XrNative>): {
     for (const t of timers.splice(0)) if (!t.cancelled && t.ms === ms) t.fn();
   };
   const host = new XrHost({
-    native: load ?? (() => Promise.resolve(native)),
+    native,
     post: m => { posts.push(m); },
     log: (id, text, level) => { logs.push({ id, text, level }); },
     guard: (_id, _what, fn) => { fn(); },
@@ -962,36 +969,25 @@ test('建退出事件失败：关掉段和快照事件，记一行 warn', async 
   assert.ok(logs.some(l => l.level === 'warn' && l.text === 'vr: no event'));
 });
 
-test('加载原生部分期间：把手放掉了，或又交来新的段，先交来的这一份关掉句柄', async () => {
-  const opens: (() => void)[] = [];
-  const gate = setup(() => new Promise(resolve => opens.push(() => resolve(gate.native))));
-  const xr = gate.host.serviceFor('a', gate.owner);
-  // 又交来新的段：旧的关掉，用新的
-  const handle = xr.acquire();
-  const first = new Side(gate.native);
-  const second = new Side(gate.native);
-  gate.host.receive(first.link('a'));
-  gate.host.receive(second.link('a'));
-  for (const open of opens.splice(0)) open();
+test('交来段的同一轮即换用；koffi 无法加载时记一行 warn、不抛出，把手为 off', async () => {
+  const { host, native, logs, owner } = setup();
+  const handle = host.serviceFor('a', owner).acquire();
+  handle.setLayers([layer('one')]);
+  const side = new Side(native);
+  host.receive(side.link('a'));
+  assert.deepEqual(side.desired?.layers.map(l => l.key), ['one']);
+  host.receive({ t: 'xrDown', component: 'a', lease: 1 });
+  native.missing = true;
+  host.receive(new Side(native).link('a'));
+  host.receive(new Side(native).link('a', 9));   // 不是当前的取用
+  assert.deepEqual(logs, Array.from({ length: 2 }, () => ({ id: 'a', text: 'vr: cannot load koffi', level: 'warn' })));
+  native.missing = false;
   await settle();
-  assert.ok(gate.native.closed.has(first.mapping) && gate.native.closed.has(first.event));
-  assert.ok(!second.mem.closed);
-  second.frame(frameOf(1));
-  await settle();
-  assert.equal(handle.frame?.seq, 1);
-  // 放掉了：交来的关掉
-  const again = xr.acquire();
-  const third = new Side(gate.native);
-  gate.host.receive(third.link('a', 2));
-  again.release();
-  for (const open of opens.splice(0)) open();
-  await settle();
-  assert.ok(gate.native.closed.has(third.mapping) && gate.native.closed.has(third.event));
-  assert.ok(!third.mem.closed, '没映射过');
+  assert.equal(handle.session, 'off');
+  assert.ok(side.mem.closed);
 });
 
-test('原生部分的模块被导入时不加载 koffi', async () => {
-  await import('../src/shared/xr-memory.ts');
+test('ctx.xr 的原生部分被导入时不加载 koffi', () => {
   const cache = createRequire(import.meta.url).cache;
   assert.ok(!Object.keys(cache).some(k => /[\\/]koffi[\\/]/.test(k)));
 });
@@ -1061,19 +1057,5 @@ test('运行时停了(xrDown)：把手照旧有效，交一份没连着的快照
   await settle();
   assert.equal(handle.session, 'tracking');
   assert.deepEqual(events, ['disconnected', 'connected']);
-});
-
-test('运行时停了时交来的段还在加载原生部分：先交来的这一份关掉句柄', async () => {
-  let resolve: (n: XrNative) => void = () => undefined;
-  const loading = new Promise<XrNative>(r => { resolve = r; });
-  const { host, native, owner } = setup(() => loading);
-  const handle = host.serviceFor('a', owner).acquire();
-  const side = new Side(native);
-  host.receive(side.link('a'));
-  host.receive({ t: 'xrDown', component: 'a', lease: 1 });
-  resolve(native);
-  await settle();
-  assert.ok(native.closed.has(side.mapping) && native.closed.has(side.event));
-  assert.equal(handle.session, 'off');
 });
 

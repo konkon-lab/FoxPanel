@@ -18,7 +18,7 @@ import { pagesPart } from './pages.ts';
 import { relayPart } from './relay.ts';
 import { statePart } from './state.ts';
 import { micPart } from './virtual-mic.ts';
-import { loadNative, XrHost } from './xr.ts';
+import { XrHost, xrNative } from './xr.ts';
 
 const port = process.parentPort;
 const post = (m: FromProcess): void => port.postMessage(m);
@@ -45,10 +45,9 @@ const diagnostics = diagnosticsPart(link);
 const logs = logsPart(link);
 const state = statePart(link);
 
-// 组件的 ctx.xr：原生库在第一次交来段时加载(只加载一次)
-let xrNative: ReturnType<typeof loadNative> | null = null;
+// 组件的 ctx.xr
 const xr = new XrHost({
-  native: () => (xrNative ??= loadNative()),
+  native: xrNative,
   post,
   log: (id, text, level) => post({ t: 'log', component: id, text, level }),
   guard,
