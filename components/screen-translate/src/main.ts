@@ -18,7 +18,7 @@ import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
 import { DRAWN, MODELS, OP, PROMPT, readDrawn, readOp, readPromptPatch, SHEET, SHEET_READY } from './channels.ts';
 import { textPlane } from './depth.ts';
-import { Grab } from './grab.ts';
+import { grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
 import { connect, type Link, type OcrPort } from './ocr-client.ts';
 import { DICTS, MODELS_FOLDER, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
@@ -214,10 +214,12 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     },
   });
 
+  const after = (ms: number, run: () => void): (() => void) => {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+  };
   const shot: Shot = new Shot({
-    grab: rect => (session.connected
-      ? new Grab({ now: () => performance.now(), eye: (eye, box) => session.eye(eye, box), head: () => session.headPose(), log }, settings.eye, rect)
-      : null),
+    grab: (rect, signal) => grab({ eye: (eye, box) => session.eye(eye, box), head: () => session.headPose(), after, log }, settings.eye, rect, signal),
     // 删除模型文件期间不识别：否则待删除的模型会重新加载
     read: async (bitmap, signal) => {
       await vacated(signal);
@@ -242,10 +244,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     unavailable: () => translator.fault,
     // 提示词仅提供给状态中声明支持提示词的翻译服务
     translate: (text, target) => translator.translate(text, target, translator.state?.prompt ? prompt : ''),
-    after: (ms, run) => {
-      const timer = setTimeout(run, ms);
-      return () => clearTimeout(timer);
-    },
+    after,
     settings: () => settings,
     busy: rect => session.busy(rect),
     sheet: layer,

@@ -6,7 +6,7 @@ import type { Mat34 } from '../components/_shared/mat.ts';
 import type { TranslatorFault } from '../components/_shared/translator-client.ts';
 import type { Block } from '../components/screen-translate/src/blocks.ts';
 import { cropBox, quadOf, sheetSize, type Rect } from '../components/screen-translate/src/frame.ts';
-import type { GrabStep } from '../components/screen-translate/src/grab.ts';
+import type { GrabResult } from '../components/screen-translate/src/grab.ts';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
 import { textWeight } from '../components/_shared/language.ts';
@@ -18,8 +18,7 @@ import { defaultRect, settle, VIEW } from './screen-translate-helpers.ts';
 const RECT = defaultRect();
 const BOX = cropBox(VIEW, RECT) ?? assert.fail('取景矩形不在图像里');
 const BITMAP: Bitmap = { width: BOX.right - BOX.left, height: BOX.bottom - BOX.top, rgba: new Uint8Array((BOX.right - BOX.left) * (BOX.bottom - BOX.top) * 4) };
-const DONE: GrabStep = { kind: 'done', bitmap: BITMAP, box: BOX, view: VIEW, pair: null };
-const PENDING: GrabStep = { kind: 'pending' };
+const DONE: GrabResult = { kind: 'done', bitmap: BITMAP, box: BOX, view: VIEW, pair: null };
 
 // 位图中自上而下第 row 行的一行文字(各行间距较大，不会合并)
 const line = (text: string, row: number): Line => {
@@ -34,7 +33,7 @@ interface Asked<A, R> {
   reject(error: Error): void;
 }
 
-// 一套假依赖：取图的各步由 steps 给(用完了一直是最后一步)，识别和翻译的调用记下来、由测试给结果
+// 一套假依赖：取图、识别和翻译的调用记下来，取图的结果是 grabbed(为 null 时由测试给)，识别和翻译的由测试给
 function rig() {
   const r = {
     logs: [] as string[],
@@ -43,23 +42,29 @@ function rig() {
     drawn: [] as Block[][],                      // 各次 draw 的内容
     heads: [] as Mat34[],                        // 各次 open 给的头显的姿态
     published: 0,
-    steps: [DONE] as GrabStep[],
-    grabs: 0,                                    // 开始过几次取图
-    stepped: 0,                                  // 取图走过几步
-    cancelled: 0,
-    connected: true,
+    grabbed: DONE as GrabResult | null,
+    grabs: [] as Asked<AbortSignal, GrabResult>[],
     reads: [] as Asked<AbortSignal, Line[]>[],
     asked: [] as Asked<[string, string], string>[],
     measured: [] as number[],                    // 各次计算平面时传入的行数
     surface: Promise.resolve<Rect | null>(null), // 计算平面的结果
     unavailable: null as TranslatorFault | null,
     timers: [] as { ms: number; run(): void; cancelled: boolean }[],   // 各次 after 设置的计时，由测试触发到期
+    failOpen: null as Error | null,              // 不是 null 时译文页的 open 抛出它
     failDraw: null as Error | null,              // 不是 null 时译文页的 draw 抛出它
     settings: readSettings({ merge: 'none' }, 'zh-Hans'),
     shot: null as unknown as Shot,
     // 走 n 帧
     tick(n = 1): void {
       for (let i = 0; i < n; i++) r.shot.tick();
+    },
+    // 截图并走到取图开始，取图的结果由返回值给
+    toGrabbing(): Asked<AbortSignal, GrabResult> {
+      r.grabbed = null;
+      r.shot.capture(RECT);
+      r.tick(SETTLE_TICKS + 1);
+      r.grabbed = DONE;
+      return r.grabs.at(-1) ?? assert.fail('没开始取图');
     },
     // 截图并走到识别开始
     async toReading(): Promise<Asked<AbortSignal, Line[]>> {
@@ -77,18 +82,11 @@ function rig() {
     statuses: (): string[] => r.shot.state.items.map(i => (i.status === 'failed' ? `failed ${i.fault}` : i.status)),
   };
   r.shot = new Shot({
-    grab: () => {
-      if (!r.connected) return null;
-      r.grabs++;
-      return {
-        step: () => {
-          r.stepped++;
-          const step = r.steps.length > 1 ? r.steps.shift() : r.steps[0];
-          return step ?? PENDING;
-        },
-        cancel: () => { r.cancelled++; },
-      };
-    },
+    grab: (_rect, signal) => new Promise((resolve, reject) => {
+      r.grabs.push({ args: signal, resolve, reject });
+      signal.addEventListener('abort', () => reject(signal.reason as Error));
+      if (r.grabbed) resolve(r.grabbed);
+    }),
     // 识别出的各行由测试给，交回的位图是发去识别的那一张
     read: (bitmap, signal) => new Promise((resolve, reject) => {
       r.reads.push({ args: signal, resolve: lines => resolve({ lines, bitmap }), reject });
@@ -112,6 +110,7 @@ function rig() {
     },
     sheet: {
       open: (quad, size) => {
+        if (r.failOpen) throw r.failOpen;
         r.trail.push(`sheet.open ${size.width}x${size.height} ${quad.meters.toFixed(3)}`);
         r.heads.push(quad.head);
       },
@@ -135,39 +134,39 @@ test('截图：隐藏上一次的译文，等待 3 帧后取图；取图后角�
   r.shot.capture(RECT);
   assert.deepEqual([r.trail, r.phases(), r.published], [['not busy', 'sheet.clear', 'sheet.show true'], 'settling -', 1]);
   r.tick(3);
-  assert.deepEqual([r.grabs, r.phases()], [0, 'settling -']);
-  r.steps = [PENDING, PENDING, DONE];
+  assert.deepEqual([r.grabs.length, r.phases()], [0, 'settling -']);
+  r.grabbed = null;
   r.tick();
-  assert.deepEqual([r.grabs, r.stepped, r.phases()], [1, 1, 'grabbing -']);
-  r.tick();
-  assert.equal(r.phases(), 'grabbing -');
-  r.tick();
+  // 取图期间的帧不再次请求取图
+  r.tick(5);
+  await settle();
+  assert.deepEqual([r.grabs.length, r.phases(), r.reads.length], [1, 'grabbing -', 0]);
+  r.grabs[0]?.resolve(DONE);
+  await settle();
   const size = sheetSize(RECT);
   // 矩形离眼睛 0.4 米，译文推到 1.5 米处：宽 0.3 × 1.5 / 0.4 米
   assert.deepEqual([r.trail.slice(3), r.busy], [['busy', `sheet.open ${size.width}x${size.height} 1.125`], RECT]);
-  assert.deepEqual([r.grabs, r.stepped, r.phases(), r.reads.length], [1, 3, 'reading -', 1]);
-  // 之后的帧不再调用取图
+  assert.deepEqual([r.phases(), r.reads.length], ['reading -', 1]);
   r.tick(5);
-  assert.equal(r.stepped, 3);
-  await settle();
+  assert.equal(r.grabs.length, 1);
 });
 
-test('取图失败：取景矩形超出图像(view)、未取得图像(image)、未连接(image)，各记录一行日志，隐藏角标和译文', () => {
-  for (const [step, phase, log] of [
-    [{ kind: 'failed', fault: 'view', detail: 'frame is outside the 200x200 eye image' }, 'failed view', 'warn: capture failed (view): frame is outside the 200x200 eye image'],
-    [{ kind: 'failed', fault: 'image', detail: 'no eye image after 10 tries' }, 'failed image', 'error: capture failed (image): no eye image after 10 tries'],
-  ] as const) {
-    const r = rig();
-    r.steps = [step];
-    r.shot.capture(RECT);
-    r.tick(SETTLE_TICKS + 1);
-    assert.deepEqual([r.phases(), r.logs, r.trail.slice(3), r.reads.length], [phase, [log], ['not busy', 'sheet.clear'], 0]);
+test('取图失败：取景矩形超出图像(view)、未取得图像(image)、取图或译文页抛出异常(image)，各记录一行日志，隐藏角标和译文', async () => {
+  const r = rig();
+  for (const [end, phase, log] of [
+    [grab => grab.resolve({ kind: 'failed', fault: 'view', detail: 'frame is outside the 200x200 eye image' }), 'failed view', 'warn: capture failed (view): frame is outside the 200x200 eye image'],
+    [grab => grab.resolve({ kind: 'failed', fault: 'image', detail: 'no eye image after 10 tries' }), 'failed image', 'error: capture failed (image): no eye image after 10 tries'],
+    [grab => grab.reject(new Error('malformed matrix')), 'failed image', 'error: capture failed (image): malformed matrix'],
+    [grab => {
+      r.failOpen = new Error('too many canvas pages');
+      grab.resolve(DONE);
+    }, 'failed image', 'error: capture failed (image): too many canvas pages'],
+  ] as [(grab: Asked<AbortSignal, GrabResult>) => void, string, string][]) {
+    r.logs.length = 0;
+    end(r.toGrabbing());
+    await settle();
+    assert.deepEqual([r.phases(), r.logs, r.trail.slice(-2), r.busy, r.reads.length], [phase, [log], ['not busy', 'sheet.clear'], null, 0]);
   }
-  const off = rig();
-  off.connected = false;
-  off.shot.capture(RECT);
-  off.tick(SETTLE_TICKS + 1);
-  assert.deepEqual([off.phases(), off.logs], ['failed image', ['error: capture failed (image): steamvr is not connected']]);
 });
 
 test('识别出错视为失败(ocr)；未识别到文字时直接完成，不生成段落', async () => {
@@ -318,18 +317,19 @@ test('翻译途中再截图：记一行日志，旧的在途结果回来后不�
   assert.deepEqual([r.drawn.length, r.published, r.asked.length, r.phases()], [draws, published, 1, 'settling -']);
 });
 
-test('识别途中再截图：前一次的识别被中止，它的结果不用；取图途中再截图：前一次的取图取消', async () => {
+test('识别途中再截图：前一次的识别被中止，它的结果不用；取图途中再截图：前一次的取图被中止，它的结果不用', async () => {
   const r = rig();
   const first = await r.toReading();
   r.shot.capture(RECT);
   assert.deepEqual([first.args.aborted, r.logs], [true, ['capture replaced, dropped 0 pending segments']]);
   await settle();
   assert.equal(r.phases(), 'settling -');
-  r.steps = [PENDING];
-  r.tick(SETTLE_TICKS + 1);
-  assert.deepEqual([r.phases(), r.cancelled], ['grabbing -', 0]);
+  const grab = r.toGrabbing();
+  assert.deepEqual([r.phases(), grab.args.aborted], ['grabbing -', false]);
   r.shot.capture(RECT);
-  assert.equal(r.cancelled, 1);
+  assert.equal(grab.args.aborted, true);
+  await settle();
+  assert.deepEqual([r.phases(), r.reads.length, r.logs.filter(l => l.includes('failed'))], ['settling -', 1, []]);
 });
 
 test('切换：已有译文的段落改为显示原文，待翻译的段落仍显示虚线框，再次切换恢复译文；状态中记录当前显示的内容', async () => {
@@ -449,12 +449,11 @@ test('移动：译文收起且本次截图之后不再显示，识别和翻译�
 
 test('移动：取图期间推动摇杆同样收起；当前显示原文时状态恢复为译文', async () => {
   const r = rig();
-  r.steps = [PENDING, DONE];
-  r.shot.capture(RECT);
-  r.tick(SETTLE_TICKS + 1);
+  const grab = r.toGrabbing();
   assert.equal(r.phases(), 'grabbing -');
   r.shot.leave();
-  r.tick();
+  grab.resolve(DONE);
+  await settle();
   assert.deepEqual([r.phases(), r.busy, r.trail.some(s => s.startsWith('sheet.open'))], ['reading -', null, false]);
   await r.toTranslating([line('Hello', 0)]);
   r.asked.at(-1)?.resolve('你好');
@@ -493,7 +492,7 @@ test('清空：作废进行中的流程，隐藏角标和译文，恢复到初�
   r.asked[0]?.resolve('你好');
   await settle();
   r.tick(5);
-  assert.deepEqual([r.shot.state, r.published, r.grabs], [IDLE_SHOT, published, 1]);
+  assert.deepEqual([r.shot.state, r.published, r.grabs.length], [IDLE_SHOT, published, 1]);
 });
 
 test('取景时隐藏译文，取消取景时恢复显示', () => {
@@ -505,16 +504,14 @@ test('取景时隐藏译文，取消取景时恢复显示', () => {
 
 test('识别的矩形：取图完成起给出，不受取景影响；识别结束、失败、移动、清空、再次截图、断开、停用时清除', async () => {
   const framed = rig();
-  framed.steps = [PENDING, DONE];
-  framed.shot.capture(RECT);
-  framed.tick(SETTLE_TICKS + 1);
+  const grab = framed.toGrabbing();
   framed.shot.framing(true);
   assert.deepEqual([framed.phases(), framed.busy], ['grabbing -', null]);
-  framed.tick();
+  grab.resolve(DONE);
+  await settle();
   assert.deepEqual([framed.phases(), framed.busy], ['reading -', RECT]);
   framed.shot.framing(false);
   assert.equal(framed.busy, RECT);
-  await settle();
 
   const ends: Record<string, (r: ReturnType<typeof rig>, reading: Asked<AbortSignal, Line[]>) => void> = {
     'translating -': (_r, reading) => reading.resolve([line('Hello', 0)]),
@@ -600,22 +597,26 @@ test('断开：进行中的识别和翻译正常完成；组件停用后断开�
   assert.deepEqual([r.phases(), r.shot.state.items.map(i => i.translated)], ['done -', ['你好', '世界']]);
 
   const stopped = rig();
-  stopped.steps = [PENDING];
-  stopped.shot.capture(RECT);
-  stopped.tick(SETTLE_TICKS + 1);
+  const grab = stopped.toGrabbing();
   const published = stopped.published;
   stopped.shot.stop();
   stopped.shot.detached();
-  assert.deepEqual([stopped.cancelled, stopped.logs, stopped.published], [1, [], published]);
+  await settle();
+  assert.deepEqual([grab.args.aborted, stopped.logs, stopped.published], [true, [], published]);
 });
 
-test('断开：取消进行中的取图并视为失败(image)；已有的结果保留；停用后进行中的结果不发布', async () => {
+test('断开：隐藏后等待期间、取图期间的本次截图视为失败(image)，取图被中止；已有的结果保留；停用后进行中的结果不发布', async () => {
+  const waiting = rig();
+  waiting.shot.capture(RECT);
+  waiting.shot.detached();
+  waiting.tick(SETTLE_TICKS + 1);
+  assert.deepEqual([waiting.phases(), waiting.grabs.length], ['failed image', 0]);
+
   const r = rig();
-  r.steps = [PENDING];
-  r.shot.capture(RECT);
-  r.tick(SETTLE_TICKS + 1);
+  const grab = r.toGrabbing();
   r.shot.detached();
-  assert.deepEqual([r.phases(), r.cancelled, r.logs], ['failed image', 1, ['warn: capture failed (image): steamvr disconnected']]);
+  await settle();
+  assert.deepEqual([r.phases(), grab.args.aborted, r.logs], ['failed image', true, ['warn: capture failed (image): steamvr disconnected']]);
 
   const done = rig();
   await done.toTranslating([line('Hello', 0)]);

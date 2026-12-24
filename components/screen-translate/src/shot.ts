@@ -1,6 +1,6 @@
 // 一次截图的流程：隐藏取景框和上次的译文并等待若干帧 → 获取眼睛的图像 → 识别文字 → 计算文字所在的平面 → 各行并成段落 → 逐段翻译，
 // 每段有了结果就重画译文页、发布状态。再次截图或清空时，前次未完成的流程作废，其后返回的结果不予采用；
-// 断开时尚未取得图像的记为失败，已取得图像的照常识别和翻译(结果显示在面板中)。
+// 断开时尚未取得图像的记为失败，已取得图像的仍识别和翻译(结果显示在面板中)。
 // 取图、识别、翻译、角标、译文页、计时均为注入项，本模块不直接调用原生库。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
@@ -10,7 +10,7 @@ import type { TranslatorFault } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { sideOf, spotOf, type Block, type Side, type Spot } from './blocks.ts';
 import { quadOf, resultQuad, sheetSize, type Placement, type Rect } from './frame.ts';
-import type { Grabbed, GrabStep } from './grab.ts';
+import type { Grabbed, GrabResult } from './grab.ts';
 import type { Line, Seen } from './ocr-protocol.ts';
 import { palette } from './palette.ts';
 import { paragraphsOf } from './paragraphs.ts';
@@ -32,12 +32,6 @@ export class ReadTimeout extends Error {
   }
 }
 
-// 进行中的一次取图
-export interface Capture {
-  step(): GrabStep;   // 每帧一次
-  cancel(): void;
-}
-
 // 译文页和它的悬浮窗口
 export interface SheetPort {
   // 放到这个位置(head 是取图那一刻头显的姿态)，页面的宽高设为 size
@@ -48,7 +42,7 @@ export interface SheetPort {
 }
 
 export interface ShotDeps {
-  grab(rect: Rect): Capture | null;                                // 开始取眼睛的图像；未连接 SteamVR 时为 null
+  grab(rect: Rect, signal: AbortSignal): Promise<GrabResult>;      // 取眼睛的图像；signal 中止时这一次作废
   read(bitmap: Bitmap, signal: AbortSignal): Promise<Seen>;        // 识别位图里的文字，传入的位图此后不可再用，结果里交回同一份像素；signal 中止时这一次作废、按 signal 的原因失败
   after(ms: number, run: () => void): () => void;                  // ms 毫秒后调 run；返回的函数取消它
   surface(grabbed: Grabbed, lines: readonly Line[], rect: Rect): Promise<Rect | null>;   // 文字所在平面上容纳各行文字的矩形；无须计算或无法计算时为 null
@@ -79,10 +73,9 @@ export class Shot {
   private readonly deps: ShotDeps;
   private epoch = 0;                              // 截图序号(清空、断开时同样加 1)；未完成流程的结果返回时编号不符则丢弃
   private current: ShotState = IDLE_SHOT;
-  private rect: Rect | null = null;               // 这次截图的取景矩形
+  private rect: Rect | null = null;               // 等待取图的取景矩形；没有等待时为 null
   private settled = 0;                            // 隐藏后经过的帧数
-  private grabbing: Capture | null = null;
-  private reading: AbortController | null = null; // 进行中的识别
+  private work: AbortController | null = null;    // 进行中的取图、识别；作废时中止
   private segments: Segment[] = [];
   private warned = false;                         // 本次截图已记录过无法翻译的日志
   private hidden = false;                         // 取得图像之后玩家移动过或连接已断开：本次的译文不再显示，结果仅列在面板中
@@ -119,33 +112,17 @@ export class Shot {
     this.deps.sheet.show(!on);
   }
 
-  // 每个显示帧调用一次
+  // 每个显示帧调用一次：隐藏后等待的帧数已满时开始取图
   tick(): void {
     const { rect } = this;
     if (!rect) return;
-    if (this.current.phase === 'settling') {
-      if (this.settled < SETTLE_TICKS) {
-        this.settled++;
-        return;
-      }
-      this.grabbing = this.deps.grab(rect);
-      if (!this.grabbing) return this.fail('image', 'steamvr is not connected');
-      this.set({ ...this.current, phase: 'grabbing' });
+    if (this.settled < SETTLE_TICKS) {
+      this.settled++;
+      return;
     }
-    if (this.current.phase !== 'grabbing' || !this.grabbing) return;
-    const step = this.grabbing.step();
-    if (step.kind === 'pending') return;
-    this.grabbing = null;
-    if (step.kind === 'failed') return this.fail(step.fault, step.detail);
-    const quad = resultQuad(rect, position(step.view.pose));
-    if (!quad) return this.fail('view', 'the eye is not in front of the frame');
-    if (!this.hidden) {
-      this.deps.busy(rect);
-      // 在识别期间加载页面；测得文字的距离后移至文字所在的平面
-      this.deps.sheet.open({ ...quad, head: step.view.head }, sheetSize(rect));
-    }
-    this.set({ ...this.current, phase: 'reading' });
-    this.run(this.epoch, step, rect).catch((e: unknown) => this.deps.log(`capture stopped: ${errorText(e)}`, 'error'));
+    this.rect = null;
+    this.set({ ...this.current, phase: 'grabbing' });
+    this.run(this.epoch, rect).catch((e: unknown) => this.deps.log(`capture stopped: ${errorText(e)}`, 'error'));
   }
 
   // 玩家在游戏中移动：译文与原文的位置不再对应，收起译文，本次截图的译文不再显示；识别和翻译照常进行。
@@ -171,7 +148,6 @@ export class Shot {
   // 清空：未完成的流程作废，隐藏译文，恢复为未截图的初始状态
   clear(): void {
     this.halt();
-    this.rect = null;
     this.segments = [];
     this.deps.busy(null);
     this.deps.sheet.clear();
@@ -197,16 +173,14 @@ export class Shot {
     this.stopped = true;
     this.halt();
     this.deps.busy(null);
-    this.rect = null;
   }
 
   // 未完成的取图、识别、翻译全部作废
   private halt(): void {
     this.epoch++;
-    this.grabbing?.cancel();
-    this.grabbing = null;
-    this.reading?.abort(new Error('capture replaced'));
-    this.reading = null;
+    this.rect = null;
+    this.work?.abort(new Error('capture replaced'));
+    this.work = null;
   }
 
   private set(state: ShotState): void {
@@ -222,17 +196,45 @@ export class Shot {
     this.set({ ...this.current, phase: 'failed', fault, original: false });
   }
 
-  // 识别、合并段落、逐段翻译；epoch 为开始时的编号，中途编号不符即终止。
+  // 取图，成功后进入识别：角标和译文页就位。作废或失败时返回 null；取图中抛出的异常记为失败(image)
+  private async take(epoch: number, rect: Rect, signal: AbortSignal): Promise<Grabbed | null> {
+    try {
+      const result = await this.deps.grab(rect, signal);
+      if (epoch !== this.epoch) return null;
+      if (result.kind === 'failed') {
+        this.fail(result.fault, result.detail);
+        return null;
+      }
+      const quad = resultQuad(rect, position(result.view.pose));
+      if (!quad) {
+        this.fail('view', 'the eye is not in front of the frame');
+        return null;
+      }
+      if (!this.hidden) {
+        this.deps.busy(rect);
+        // 在识别期间加载页面；测得文字的距离后移至文字所在的平面
+        this.deps.sheet.open({ ...quad, head: result.view.head }, sheetSize(rect));
+      }
+      this.set({ ...this.current, phase: 'reading' });
+      return result;
+    } catch (e) {
+      if (epoch === this.epoch) this.fail('image', errorText(e));
+      return null;
+    }
+  }
+
+  // 取图、识别、合并段落、逐段翻译；epoch 为开始时的编号，中途编号不符即终止。
   // 识别超过 READ_MS 记为失败(ocr)；译文无法绘制或状态无法发布记为失败(show)
-  private async run(epoch: number, sent: Grabbed, rect: Rect): Promise<void> {
-    const reading = this.reading = new AbortController();
-    const untimed = this.deps.after(READ_MS, () => reading.abort(new ReadTimeout()));
+  private async run(epoch: number, rect: Rect): Promise<void> {
+    const work = this.work = new AbortController();
+    const sent = await this.take(epoch, rect, work.signal);
+    if (!sent) return;
+    const untimed = this.deps.after(READ_MS, () => work.abort(new ReadTimeout()));
     let target: string;
     try {
-      const { lines, bitmap } = await this.deps.read(sent.bitmap, reading.signal);
+      const { lines, bitmap } = await this.deps.read(sent.bitmap, work.signal);
       if (epoch !== this.epoch) return;
       const grabbed = { ...sent, bitmap };
-      this.reading = null;
       const found = lines.length ? await this.deps.surface(grabbed, lines, rect) : null;
       if (epoch !== this.epoch) return;
       if (found && !this.hidden) this.deps.sheet.open({ ...quadOf(found), head: grabbed.view.head }, sheetSize(found));
@@ -241,7 +243,6 @@ export class Shot {
       this.segments = this.segmentsOf(lines, settings, grabbed, found ?? rect);
     } catch (e) {
       if (epoch !== this.epoch) return;
-      this.reading = null;
       this.fail('ocr', errorText(e));
       return;
     } finally {

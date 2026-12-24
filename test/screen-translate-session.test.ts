@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { XrEye, XrLayer, XrLayerState } from '@konkon-lab/foxpanel-sdk';
 import type { Block, Sheet } from '../components/screen-translate/src/blocks.ts';
 import { cornerPoses, cropBox, frameRect, MARK_METERS, pairBox, type Rect } from '../components/screen-translate/src/frame.ts';
-import { Grab, GRAB_RETRY_MS, GRAB_TRIES, PAIR_TRIES, PROBE, STRIPS, stripsOf, type GrabStep } from '../components/screen-translate/src/grab.ts';
+import { grab, GRAB_RETRY_MS, GRAB_TRIES, PAIR_TRIES, PROBE, STRIPS, stripsOf, type GrabResult } from '../components/screen-translate/src/grab.ts';
 import { ACK_MS, FRAME_MS, Layer, LINGER_MS, RESULT_SORT, SHEET_FPS, SHOW_MS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_IMAGES, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, ACTION_STICK, MOVE_SET, STICK_MIN } from '../components/screen-translate/src/session.ts';
@@ -470,30 +470,39 @@ test('角标：取景优先于识别，取景期间识别开始或结束均不�
 
 // ---------- 取图 ----------
 
-// 一次取图：假的眼睛图像、手动走的时间；眼睛在原点朝 -Z 看(左眼在左边 6 厘米)，图像 200 × 200，矩形在正前方 0.5 米
+// 取图的环境：假的眼睛图像、由测试触发到期的计时；眼睛在原点朝 -Z 看(左眼在左边 6 厘米)，图像 200 × 200，矩形在正前方 0.5 米
 function grabbing() {
   const eyes = new FakeEyes();
   eyes.eyeToHead[0] = at(-0.06, 0, 0);
-  const clock = { now: 0 };
   const rect: Rect = { center: [0, 0, -0.5], right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1], width: 0.4, height: 0.2 };
   const g = {
-    eyes, clock, rect,
+    eyes, rect,
     logs: [] as string[],
     head: IDENTITY as Mat34 | null,
-    grab: null as unknown as Grab,
+    timers: [] as { ms: number; run(): void; cancelled: boolean }[],
+    abort: new AbortController(),
     view: { head: IDENTITY, pose: IDENTITY, frustum: { left: -1, right: 1, top: -1, bottom: 1 }, width: 200, height: 200 },
-    // 推进到不是 pending 为止(最多 n 步)，每步之间让读回回来
-    async run(n = 20): Promise<GrabStep> {
-      let step = g.grab.step();
-      for (let i = 0; i < n && step.kind === 'pending'; i++) {
-        await settle();
-        step = g.grab.step();
-      }
-      return step;
+    run: (): Promise<GrabResult> => grab({
+      eye: (eye, box) => eyes.read(eye, box),
+      head: () => g.head,
+      after: (ms, run) => {
+        const timer = { ms, run, cancelled: false };
+        g.timers.push(timer);
+        return () => { timer.cancelled = true; };
+      },
+      log: text => { g.logs.push(text); },
+    }, 1, rect, g.abort.signal),
+    // 了解两只眼的读回已经请求、还没有结果时执行 change，之后取图继续进行
+    async afterProbe(change: () => void): Promise<GrabResult> {
+      eyes.held = true;
+      const result = g.run();
+      change();
+      eyes.held = false;
+      eyes.flush();
+      return result;
     },
     reads: (eye?: XrEye) => eyes.asks.filter(a => a.box !== PROBE && (eye === undefined || a.eye === eye)),
   };
-  g.grab = new Grab({ now: () => clock.now, eye: (eye, box) => eyes.read(eye, box), head: () => g.head, log: text => { g.logs.push(text); } }, 1, rect);
   return g;
 }
 
@@ -501,10 +510,13 @@ const ROUND = 2 + 2 * STRIPS;   // 一轮请求的读回：两只眼的整块，
 
 test('取图：先各读两只眼的一个像素，再按最新的头显姿态算裁剪区域，同一时刻请求两只眼的整块和各 8 行；各行和整块相同时返回主眼的像素和同一帧的另一只眼', async () => {
   const g = grabbing();
-  assert.deepEqual(g.grab.step(), { kind: 'pending' });
+  g.eyes.held = true;
+  const result = g.run();
   assert.deepEqual(g.eyes.asks, [{ eye: 1, box: PROBE }, { eye: 0, box: PROBE }]);
   await settle();
-  assert.deepEqual(g.grab.step(), { kind: 'pending' });
+  assert.equal(g.eyes.asks.length, 2);
+  g.eyes.flush();
+  await settle();
   const box = cropBox(g.view, g.rect);
   assert.deepEqual(box, { left: 52, top: 72, right: 148, bottom: 128 });
   const other = pairBox(g.view, { ...g.view, pose: at(-0.06, 0, 0) }, box ?? assert.fail());
@@ -514,8 +526,8 @@ test('取图：先各读两只眼的一个像素，再按最新的头显姿态�
   assert.deepEqual(g.reads(), [
     { eye: 1, box }, { eye: 0, box: other }, ...stripsOf(box).map(row => ({ eye: 1, box: row })), ...stripsOf(other).map(row => ({ eye: 0, box: row })),
   ]);
-  await settle();
-  const done = g.grab.step();
+  g.eyes.flush();
+  const done = await result;
   if (done.kind !== 'done' || !done.pair) assert.fail('没有取得另一只眼');
   assert.deepEqual([done.box, done.view, done.bitmap.width, done.bitmap.height], [box, g.view, 96, 56]);
   // 像素是图像里那一块：红是 x、绿是 y
@@ -524,11 +536,7 @@ test('取图：先各读两只眼的一个像素，再按最新的头显姿态�
   assert.deepEqual([...done.bitmap.rgba.subarray(done.bitmap.rgba.length - 4)], [147, 127, 0, 255]);
   assert.deepEqual([...done.bitmap.rgba.subarray(96 * 4, 96 * 4 + 4)], [...full.rgba.subarray((73 * 200 + 52) * 4, (73 * 200 + 52) * 4 + 4)]);
   assert.deepEqual([done.pair.box, done.pair.view.pose, done.pair.bitmap.width], [other, at(-0.06, 0, 0), other.right - other.left]);
-  assert.deepEqual(g.logs, ['eye image read in 1 round, both eyes are from the same frame']);
-  // 结束后再次调用仍返回同一结果，不再请求
-  const asks = g.eyes.asks.length;
-  assert.equal(g.grab.step(), done);
-  assert.equal(g.eyes.asks.length, asks);
+  assert.deepEqual([g.logs, g.eyes.asks.length], [['eye image read in 1 round, both eyes are from the same frame'], 2 + ROUND]);
 });
 
 test('取图：换算用读回时的头显姿态和运行时给的视锥、眼睛相对头显的变换', async () => {
@@ -543,47 +551,29 @@ test('取图：换算用读回时的头显姿态和运行时给的视锥、眼�
   assert.deepEqual(done.view.frustum, { left: -0.9, right: 1.1, top: -1.2, bottom: 1 });
 });
 
-test('取图：读回没完成时不阻塞，每帧返回 pending', async () => {
-  const g = grabbing();
-  g.eyes.held = true;
-  for (let i = 0; i < 5; i++) {
-    assert.deepEqual(g.grab.step(), { kind: 'pending' });
-    await settle();
-  }
-  assert.equal(g.eyes.asks.length, 2);
-  g.eyes.flush();
-  await settle();
-  g.grab.step();
-  assert.equal(g.reads().length, ROUND);
-  g.eyes.flush();
-  await settle();
-  assert.equal(g.grab.step().kind, 'done');
-});
-
-test('取图：SteamVR 给不出主眼的图像时每 200 毫秒再了解一次，第 2 次取到照常继续', async () => {
+test('取图：SteamVR 给不出主眼的图像时每 200 毫秒再了解一次，第 2 次取到时继续', async () => {
   const g = grabbing();
   g.eyes.unready = 2;
   assert.deepEqual([GRAB_RETRY_MS, GRAB_TRIES], [200, 10]);
-  g.grab.step();
+  const result = g.run();
   await settle();
-  // 未到重试时间的帧不再请求
-  for (g.clock.now = 10; g.clock.now < 200; g.clock.now += 10) assert.deepEqual(g.grab.step(), { kind: 'pending' });
-  assert.equal(g.eyes.asks.length, 2);
-  g.clock.now = 200;
-  assert.equal((await g.run()).kind, 'done');
-  assert.equal(g.eyes.asks.length, 4 + ROUND);
+  // 未到重试时间不再请求
+  assert.deepEqual([g.eyes.asks.length, g.timers.map(t => t.ms)], [2, [200]]);
+  g.timers[0]?.run();
+  assert.equal((await result).kind, 'done');
+  assert.deepEqual([g.eyes.asks.length, g.timers.length], [4 + ROUND, 1]);
 });
 
 test('取图：连续 10 次了解不到主眼的图像视为取图失败(image)', async () => {
   const g = grabbing();
   g.eyes.closedEyes = [1];
-  let step: GrabStep = { kind: 'pending' };
-  for (g.clock.now = 0; g.clock.now <= 2000 && step.kind === 'pending'; g.clock.now += 10) {
-    step = g.grab.step();
+  const result = g.run();
+  for (let i = 0; i < 9; i++) {
     await settle();
+    g.timers[i]?.run();
   }
-  assert.deepEqual(g.grab.step(), { kind: 'failed', fault: 'image', detail: 'no eye image after 10 tries' });
-  assert.equal(g.eyes.asks.length, 20);
+  assert.deepEqual(await result, { kind: 'failed', fault: 'image', detail: 'no eye image after 10 tries' });
+  assert.deepEqual([g.eyes.asks.length, g.timers.length], [20, 9]);
 });
 
 test('取图：头显姿态无效或取景矩形超出图像时视为取图失败(view)，不请求读回', async () => {
@@ -600,15 +590,10 @@ test('取图：头显姿态无效或取景矩形超出图像时视为取图失�
 
 test('取图：主眼的那一块读不回时视为取图失败(image)；读回的那一帧头显姿态无效时视为取景失败(view)，原因各自写明', async () => {
   const g = grabbing();
-  g.grab.step();
-  await settle();
-  g.eyes.closedEyes = [1];
-  assert.deepEqual(await g.run(), { kind: 'failed', fault: 'image', detail: 'the eye image was not read back' });
+  assert.deepEqual(await g.afterProbe(() => { g.eyes.closedEyes = [1]; }), { kind: 'failed', fault: 'image', detail: 'the eye image was not read back' });
   const lost = grabbing();
-  lost.grab.step();
-  await settle();
-  lost.eyes.head = null;
-  assert.deepEqual(await lost.run(), { kind: 'failed', fault: 'view', detail: 'head pose was not valid when the eye image was taken' });
+  assert.deepEqual(await lost.afterProbe(() => { lost.eyes.head = null; }), { kind: 'failed', fault: 'view', detail: 'head pose was not valid when the eye image was taken' });
+  assert.deepEqual([g.logs, lost.logs], [[], []]);
 });
 
 test('取图：一轮读回期间画面更新时重新读取；始终无法取得同一帧时仅返回主眼的图像', async () => {
@@ -625,9 +610,9 @@ test('取图：一轮读回期间画面更新时重新读取；始终无法取�
         g.eyes.image = next;
       }
     };
-    const step = await g.run();
-    if (step.kind !== 'done') assert.fail('取图没有完成');
-    assert.deepEqual([reads, step.pair !== null], updates === 2 ? [3 * ROUND, true] : [PAIR_TRIES * ROUND, false], `第 ${at} 次读取之前换帧`);
+    const result = await g.run();
+    if (result.kind !== 'done') assert.fail('取图没有完成');
+    assert.deepEqual([reads, result.pair !== null], updates === 2 ? [3 * ROUND, true] : [PAIR_TRIES * ROUND, false], `第 ${at} 次读取之前换帧`);
     assert.deepEqual(g.logs, [updates === 2 ? 'eye image read in 3 rounds, both eyes are from the same frame' : 'eye image read in 4 rounds, no image of the other eye from the same frame']);
   }
 });
@@ -651,15 +636,34 @@ test('取图：重新读取时头显姿态无效，采用第一轮读到的主�
   assert.deepEqual([kept.kind, kept.kind === 'done' && kept.pair, kept.kind === 'done' && [...kept.bitmap.rgba.subarray(0, 4)]], ['done', null, [52, 72, 0, 255]]);
 });
 
-test('取图：取消后不再请求，之后回来的读回不用', async () => {
+test('取图：读回抛出的错误交给调用方', async () => {
   const g = grabbing();
-  g.eyes.held = true;
-  g.grab.step();
-  g.grab.cancel();
-  g.grab.cancel();
-  g.eyes.flush();
+  g.eyes.onRead = () => { if (g.eyes.asks.length > 2) throw new Error('坏了'); };
+  await assert.rejects(g.run(), { message: '坏了' });
+});
+
+test('取图：中止时立即以中止的原因失败；之后回来的读回不用、不再请求，等待重试的计时取消', async () => {
+  const replaced = new Error('capture replaced');
+  // 分别在了解两只眼期间、读取一轮期间中止
+  for (const asks of [2, 2 + ROUND]) {
+    const g = grabbing();
+    g.eyes.held = true;
+    const result = g.run();
+    if (asks > 2) g.eyes.flush();
+    await settle();
+    g.abort.abort(replaced);
+    await assert.rejects(result, replaced);
+    g.eyes.flush();
+    await settle();
+    assert.deepEqual([g.eyes.asks.length, g.logs], [asks, []]);
+  }
+  const waiting = grabbing();
+  waiting.eyes.unready = 2;
+  const result = waiting.run();
   await settle();
-  assert.deepEqual([g.grab.step(), g.eyes.asks.length], [{ kind: 'failed', fault: 'image', detail: 'cancelled' }, 2]);
+  waiting.abort.abort(replaced);
+  await assert.rejects(result, replaced);
+  assert.deepEqual([waiting.timers.map(t => t.cancelled), waiting.eyes.asks.length], [[true], 2]);
 });
 
 // ---------- 动作的声明 ----------
