@@ -93,7 +93,7 @@ const done = (reboot = false): Setup => ({ running: null, last: { action: 'insta
 const CANCELLED: Setup = { running: null, last: { action: 'install', outcome: 'cancelled' } };
 const failed = (step: VirtualMicSetupStep, code = 0): Setup => ({ running: null, last: { action: 'install', outcome: 'failed', step, code } });
 const tag = (tone: string, key: string, spin = false): unknown => ({ tone, key, spin });
-const INSTALL = { key: 'vm.install', primary: true, disabled: false };
+const INSTALL = { clickable: true };
 const USAGE = { key: 'vm.descUsage', params: { name: NAME } };
 
 // ---------- 运行中和录音音量 ----------
@@ -236,7 +236,7 @@ test('正在安装：设备不在运行时是转圈的「正在安装」和两�
     const l = linesOf(viewOf({ device: deviceOf(kind) }, { setup: { running: 'install', last: null } }));
     assert.deepEqual(l.tags, [tag('idle', 'vm.installing', true)], kind);
     assert.deepEqual(l.desc, { key: 'vm.descInstalling', params: {} }, kind);
-    assert.deepEqual(l.button, { key: 'vm.install', primary: false, disabled: true }, kind);
+    assert.deepEqual(l.button, { clickable: false }, kind);
     assert.deepEqual([l.note, l.notice, l.volume], [null, null, null], kind);
   }
 });
@@ -406,7 +406,7 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
         for (const setup of setups) {
           for (const driver of [null, DRIVER, NO_PACKAGE]) {
             const l = linesOf(viewOf({ device: deviceOf(kind), capturing, endpoint }, { setup, driver }));
-            for (const key of [...l.tags.map(x => x.key), l.desc.key, l.button?.key, l.note, l.notice?.key, l.volume?.desc, l.volume?.fix]) if (key) used.add(key);
+            for (const key of [...l.tags.map(x => x.key), l.desc.key, l.note, l.notice?.key, l.volume?.desc, l.volume?.fix]) if (key) used.add(key);
           }
         }
       }

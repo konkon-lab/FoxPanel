@@ -23,11 +23,9 @@ export interface MicDesc {
   params: Record<string, string | number>;
 }
 
-// 第一行的按钮「安装」：未安装时为主按钮，正在安装时不可点击
+// 第一行的按钮「安装」：未安装时可点击(主按钮)，正在安装时不可点击
 export interface MicButton {
-  key: 'vm.install';
-  primary: boolean;
-  disabled: boolean;
+  clickable: boolean;
 }
 
 // 行下的提示：warn 为已取消，bad 为安装程序的签名不符或安装失败(参数 detail 为失败的步骤和错误码)
@@ -103,13 +101,13 @@ function statusOf(view: MicView, row: MicRow): Status {
   const only = (head: MicTag, text: MicDesc, button: MicButton | null = null): Status => ({ tags: [head], desc: text, button, live: false });
   const { device } = row;
   if (device.kind === 'running') return runningOf(row);
-  if (view.setup.running) return only(tag('idle', 'vm.installing', true), desc('vm.descInstalling'), { key: 'vm.install', primary: false, disabled: true });
+  if (view.setup.running) return only(tag('idle', 'vm.installing', true), desc('vm.descInstalling'), { clickable: false });
   const restart = only(tag('warn', 'vm.restart'), desc('vm.descRestart'));
   if (awaitsRestart(view, row)) return restart;
   switch (device.kind) {
     case 'absent':
       return view.driver?.included
-        ? only(tag('idle', 'vm.absent'), desc('vm.descAbsent', { driver: view.driver.name }), { key: 'vm.install', primary: true, disabled: false })
+        ? only(tag('idle', 'vm.absent'), desc('vm.descAbsent', { driver: view.driver.name }), { clickable: true })
         : only(tag('idle', 'vm.absent'), desc('vm.descNoPackage'));
     case 'nodriver': return only(tag('bad', 'vm.error'), desc('vm.descNoDriver'));
     case 'problem': return only(tag('bad', 'vm.error'), desc('vm.descProblem', { code: device.code }));
@@ -133,7 +131,7 @@ function volumeOf(row: MicRow): MicVolume | null {
 // 其他失败写出对应步骤，有错误码时一并写出
 function noticeOf(view: MicView, button: MicButton | null): MicNotice | null {
   const last = view.setup.last;
-  if (!last || !button || button.disabled) return null;
+  if (!last || !button?.clickable) return null;
   if (last.outcome === 'cancelled') return { tone: 'warn', key: 'vm.cancelled', params: {} };
   if (last.outcome !== 'failed') return null;
   const { step, code } = last;
@@ -165,15 +163,14 @@ export function micCredit(view: MicView): MicCredit | null {
   };
 }
 
-// 编号为 index 的一支的两行；情况中不含该支时为 null
-export function micLines(view: MicView, index = 0): MicLines | null {
-  const row = view.mics.find(m => m.index === index);
+// 编号 0 的一支的两行；情况中不含该支时为 null
+export function micLines(view: MicView): MicLines | null {
+  const row = view.mics.find(m => m.index === 0);
   if (!row) return null;
   const { live, ...status } = statusOf(view, row);
-  const offered = status.button !== null && !status.button.disabled;
   return {
-    index, name: row.name, ...status,
-    note: offered ? 'vm.installNote' : null,
+    index: row.index, name: row.name, ...status,
+    note: status.button?.clickable ? 'vm.installNote' : null,
     notice: noticeOf(view, status.button),
     volume: live ? volumeOf(row) : null,
   };

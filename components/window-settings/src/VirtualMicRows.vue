@@ -19,8 +19,7 @@ const look = computed(() => ({ '--bad': theme.value.errorColor }));
 
 // 安装
 function onInstall(): void {
-  const button = lines.value?.button;
-  if (button && !button.disabled) install();
+  if (lines.value?.button?.clickable) install();
 }
 
 // 恢复为 0 dB、取消静音
@@ -42,9 +41,9 @@ function onGain(): void {
         </div>
         <span v-if="lines.button" class="act">
           <n-button
-            :type="lines.button.primary ? 'primary' : 'default'" :disabled="lines.button.disabled"
+            :type="lines.button.clickable ? 'primary' : 'default'" :disabled="!lines.button.clickable"
             :aria-describedby="lines.note ? `${descId} ${noteId}` : descId" @click="onInstall"
-          >{{ t(lines.button.key) }}</n-button>
+          >{{ t('vm.install') }}</n-button>
         </span>
       </div>
       <p v-if="lines.note" :id="noteId" class="note">{{ t(lines.note) }}</p>
