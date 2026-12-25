@@ -64,6 +64,7 @@
     "icon-gen": "5.0.0",
     "naive-ui": "2.45.3",
     "node-osc": "11.7.1",
+    "resedit": "1.7.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
     "vite": "8.3.5",
@@ -81,6 +82,7 @@
   "build": {
     "appId": "yanuo.foxpanel.app",
     "productName": "FoxPanel",
+    "afterPack": "./scripts/exe-manifest.ts",
     "publish": {
       "provider": "github",
       "owner": "konkon-lab",

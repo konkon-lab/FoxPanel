@@ -237,6 +237,8 @@ npm 包的许可证全文：
 
 `npm run pack` 先构建，再由 electron-builder 按 `package.json` 的 `build` 打 Windows x64 的包。需先运行 `npm run vendor:rime`、`npm run vendor:tts`、`npm run vendor:ocr` 和 `npm run vendor:vbcable`：`vendor/` 整个进安装包，没有 `vendor/rime/` 的安装包里没有输入法引擎，没有 `vendor/tts/`、`vendor/ocr/` 的安装包里本地合成服务、截图翻译的文字识别用不了，没有 `vendor/vbcable/` 的安装包里装不了虚拟麦克风的驱动。
 
+打包时 `build.afterPack` 的钩子 `scripts/exe-manifest.ts` 在 `FoxPanel.exe` 的清单中加入 `activeCodePage` 为 UTF-8 的声明(用 `resedit` 改写清单资源)：主进程、页面、组件进程的代码页均为 UTF-8，与系统的设置无关，原生库(librime 等)按代码页转换路径时，路径可含任意字符。Windows 10 1903 之前的系统忽略此项声明。从源码运行时用的是 `node_modules` 里未改动的 `electron.exe`，进程代码页随系统。清单已有此声明、或没有恰好一个 `application` 元素时钩子报错，打包失败。
+
 | 配置 | 值 | 说明 |
 |---|---|---|
 | `appId` | `yanuo.foxpanel.app` | |

@@ -144,7 +144,7 @@ feat/fix/ui：简短标题
 | `npm run check` | 以上三项 |
 | `npm run test:coverage` | 单元测试并统计覆盖率，结果写到 `coverage/lcov.info`；CI 跑它并传到 Codecov |
 | `npm run smoke [-- --boundary]` | 冒烟检查：使用临时数据文件夹实际启动程序并执行一轮操作，加 `--boundary` 多查页面的权限边界 |
-| `npm run pack` | 生成 Windows 安装包 `release/FoxPanel-Setup-<版本>.exe`，只打包不上传 |
+| `npm run pack` | 生成 Windows 安装包 `release/FoxPanel-Setup-<版本>.exe`，只打包不上传；打包时在 `FoxPanel.exe` 的清单中声明进程代码页为 UTF-8(`scripts/exe-manifest.ts`) |
 | `npm run publish:components` | 构建，把还没发布的预装组件和组合包的版本发到 npm，并确认镜像仓库里能取得；内容变了而版本号没升的、镜像里取不到的报错 |
 | `npm run pack:component [-- --npm] [文件夹…]` | 把组件文件夹打成 zip，加 `--npm` 打成 npm 包(组合包只能打成 npm 包)；不写文件夹就打包 `examples/` 下全部 |
 | `npm run build:sdk` | 生成组件 SDK 类型包 `release/sdk/` 并核对；CI 也运行它 |
