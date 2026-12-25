@@ -681,6 +681,30 @@ test('断开：SteamVR 退出时为页面补发抬起和移出，拿掉悬浮层
   rig.session.stop();
 });
 
+test('组件的进程停顿 10 秒后恢复：常显和非常显的面板的悬浮窗口均重新出现，布局保持不变，按着的扳机不重复按下，手柄仍能点到面板', t => {
+  const rig = shown(t, { settings: DIRECT, layout: pinned('a.clock', {}) });
+  const views = rig.views();
+  assert.deepEqual(views, ['a.kb true true', 'a.clock true true']);
+  const page = rig.page();
+  rig.aim('right', 'a.kb', 700, 350);
+  rig.frame();
+  rig.press('click', 'right', true);
+  rig.frame();
+  const sent = page.events.length;
+  rig.stall(10_000);
+  assert.deepEqual([rig.overlay('a.kb'), rig.overlay('a.clock')], [undefined, undefined]);
+  rig.frame(30);
+  rig.press('click', 'right', false);
+  rig.frame();
+  assert.deepEqual(page.events.slice(sent).filter(e => !e.startsWith('move ')), ['up 700,350'], '按着的扳机不补发抬起和按下');
+  assert.deepEqual([rig.panel('a.kb').visible, rig.panel('a.clock').visible], [true, true]);
+  assert.deepEqual([rig.views(), rig.pages.length, rig.session.connected], [views, 2, true]);
+  assert.deepEqual(rig.logs.filter(l => !l.startsWith('vr: ')), ['steamvr connected']);
+  rig.tap('click');
+  assert.deepEqual(page.events.slice(-3), ['down 700,350', 'move 700,350 held', 'up 700,350']);
+  rig.session.stop();
+});
+
 // ---------- 附着的面板 ----------
 
 // 手腕上的面板在手柄上方 0.1 米、和手柄同朝向

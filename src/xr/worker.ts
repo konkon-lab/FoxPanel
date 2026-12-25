@@ -1,6 +1,6 @@
 // VR 运行时工作线程的入口(打成 dist/xr-worker.js)。主线程的消息都走 workerData.port 这一个专用端口，第一条是 start。
 // 连着 SteamVR 时帧循环不回事件循环：每帧等合成器(pace)、用 receiveMessageOnPort 取完端口上的消息、跑一帧(tick)；
-// 没连着时回到事件循环，端口上的消息照常收，每秒 idle() 一次(判组件死没死、到时间就探测)。
+// 没连着时回到事件循环，端口上的消息照常收，每秒 idle() 一次(查看各组件、到时间就探测)。
 // 没接住的错误：收尾(拆悬浮窗口、放掉显卡设备、结束连接)后以非 0 退出，由主线程重起。
 
 import { MessagePort, receiveMessageOnPort, workerData } from 'node:worker_threads';

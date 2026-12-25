@@ -470,6 +470,16 @@ export class Rig {
     }
   }
 
+  // 组件的进程停顿 ms 毫秒：运行时仍逐帧运行，组件不写心跳、不读快照，它的定时器不运行
+  stall(ms: number): void {
+    const { clock, runtime } = this.bench;
+    for (let t = 0; t < ms; t += TICK) {
+      clock.now += TICK;
+      runtime.pace();
+      runtime.tick();
+    }
+  }
+
   // 等组件发出的求交的结果回来之后的回调做完
   async settle(): Promise<void> {
     for (let i = 0; i < 3; i++) await Promise.resolve();

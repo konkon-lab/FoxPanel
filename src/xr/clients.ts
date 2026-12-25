@@ -1,5 +1,5 @@
 // 取用了运行时的一个组件：它的一段共享内存和快照事件(复制进它的进程)、读它写的期望状态和指令、写快照和事件、
-// 把图像段交给它的进程、判它死没死、放掉时的清理。
+// 把图像段交给它的进程、查看它的进程是否退出和心跳是否停顿、释放时的清理。
 // 共享内存、事件、进程句柄经 Ipc 接口(原生实现在 native.ts 的 nativeIpc，测试用 test/buffer-memory.ts)。
 
 import type { Ipc, Segment } from './backend.ts';
@@ -10,7 +10,7 @@ import { BadMessage, decodeCommand, decodeDesired, encodeFrame, encodeIncoming, 
 import type { Peer } from '../shared/xr-memory.ts';
 import type { XrWants } from '../shared/xr-thread.ts';
 
-export const HEARTBEAT_MS = 5000;     // 心跳这么久没变就判组件死了
+export const HEARTBEAT_MS = 5000;     // 心跳这么久(毫秒)没变就算组件停顿
 
 // 上传的一张图像；version 每换一次就不同
 export interface Image {
@@ -32,6 +32,7 @@ export class Client {
   readonly images = new Map<string, Image>();
   desired: XrDesired = EMPTY;
   previewing = false;                     // 预览着游玩空间(还原时要收)
+  stalled = false;                        // 停顿着(心跳 HEARTBEAT_MS 没变)：没有悬浮窗口、不激活动作集、不写连着时的快照
   pushed = false;                         // 这一帧往事件队列里写了东西
   private readonly ipc: Ipc;
   private readonly peer: Peer;
@@ -197,14 +198,17 @@ export class Client {
     return this.ipc.exited(this.peer);
   }
 
-  // 心跳：值变了就算活着；now 是运行时的时钟。返回心跳停了多久没变(毫秒)
-  stale(now: number): number {
+  // 看一次心跳(now 是运行时的时钟)：值超过 HEARTBEAT_MS 没变时为停顿，变了时结束停顿。返回 stalled 是否改变
+  watch(now: number): boolean {
     const v = heartbeatOf(this.segment.mem, this.at);
     if (v !== this.beatValue) {
       this.beatValue = v;
       this.beatAt = now;
     }
-    return now - this.beatAt;
+    const stalled = now - this.beatAt > HEARTBEAT_MS;
+    if (stalled === this.stalled) return false;
+    this.stalled = stalled;
+    return true;
   }
 
   // 放掉段、事件、进程句柄；再调不做什么

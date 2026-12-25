@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { encodeDesired } from '../src/shared/xr-codec.ts';
-import { HEARTBEAT_MS } from '../src/xr/clients.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { CHECK_MS, LINGER_MS, PROBE_MS, SYNC_FAILS, SYNC_RETRY_MS, toRuntimeOf } from '../src/xr/runtime.ts';
@@ -431,32 +430,24 @@ test('一帧出错：断开，这一帧取出了的等结果的指令(执行到�
   ]);
 });
 
-test('组件死了：主线程转告的进程退出了、进程句柄有信号、心跳 5 秒没变，三路都收回它的悬浮窗口并放掉段', () => {
+test('组件的进程退出：主线程转告的、进程句柄有信号的均收回它的悬浮窗口并释放段', () => {
   const r = rig();
   const layer = { key: 'p', source: { image: 'dot' }, place: { space: 'standing' as const, mat: HEAD }, meters: 0.1, shown: true };
   const a = r.acquire('a.one', {}, 501);
   const b = r.acquire('b.two', {}, 502);
-  const c = r.acquire('c.three', {}, 503);
   const keep = r.acquire('d.four', {}, 504);
-  for (const s of [a, b, c, keep]) s.desire({ layers: [layer] });
+  for (const s of [a, b, keep]) s.desire({ layers: [layer] });
   r.frame();
   const vr = r.backend.vr;
   assert.ok(vr);
-  assert.equal(vr.overlays.filter(o => !o.destroyed).length, 4);
+  assert.equal(vr.overlays.filter(o => !o.destroyed).length, 3);
   r.runtime.receive({ t: 'left', pid: 501 });
-  assert.deepEqual(r.runtime.users, ['b.two', 'c.three', 'd.four']);
+  assert.deepEqual(r.runtime.users, ['b.two', 'd.four']);
   r.ipc.dead.add(502);
   r.frame(CHECK_MS);
-  assert.deepEqual(r.runtime.users, ['c.three', 'd.four']);
-  // c 不跳心跳，d 每 500 ms 跳一次
-  for (let t = 0; t <= HEARTBEAT_MS; t += 500) {
-    keep.beat(t + 1);
-    r.frame(500);
-  }
   assert.deepEqual(r.runtime.users, ['d.four']);
   assert.deepEqual(vr.overlays.filter(o => !o.destroyed).map(o => o.key), [`${APP_KEY}:d.four:p`]);
-  assert.ok(r.logs('warn').some(t => t.startsWith('c.three: dropped, no heartbeat')));
-  // 没连着时也判
+  // 没连着时进程退出的也释放
   r.release('d.four');
   const e = r.acquire('e.five', {}, 505);
   e.beat(1);

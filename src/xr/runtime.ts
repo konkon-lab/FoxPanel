@@ -1,7 +1,8 @@
 // VR 运行时：取用了的组件、和 SteamVR 的连接(按取用计数：有组件取用时探测和连接，全部放掉 LINGER_MS 后还没人取用时断开)、每帧循环、指令的执行、要哪些页面的帧。
 // 每帧：取事件和姿态 → 读各组件的期望状态 → 激活动作集 → 执行指令 → 复制页面的帧 → 按期望状态核对悬浮窗口 → 求交、读回眼睛图像 →
-// 写快照和事件、叫醒组件。连着时由 worker.ts 不停地 pace() + tick()；没连时每秒 idle() 一次：判组件死没死、答指令、每 PROBE_MS 探测一次。
+// 写快照和事件、叫醒组件。连着时由 worker.ts 不停地 pace() + tick()；没连时每秒 idle() 一次：查看各组件、答指令、每 PROBE_MS 探测一次。
 // 帧循环里出错(SteamVR 的调用失败、显卡设备丢失)时断开，按探测间隔重连。
+// 组件的进程退出时释放它的取用；心跳 HEARTBEAT_MS 没变的组件算停顿：到心跳再变为止没有悬浮窗口、不激活动作集、不写连着时的快照，其余保持不变。
 
 import path from 'node:path';
 import type { XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, XrPose, XrRoom, XrSpace } from '../shared/public/xr.ts';
@@ -21,7 +22,7 @@ import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, MAX_DEVICES, PRIORI
 import { forgetSpace, Spaces, type SpaceMemory } from './spaces.ts';
 
 export const PROBE_MS = 3000;         // 没连上时探测 SteamVR 的间隔(毫秒)
-export const CHECK_MS = 250;          // 判组件死没死的间隔(毫秒)
+export const CHECK_MS = 250;          // 查看各组件(进程是否退出、心跳)的间隔(毫秒)
 export const LINGER_MS = 2000;        // 最后一个组件放掉后这么久没人取用才断开(毫秒)
 const SYNC_MS = 100;                  // WaitFrameSync 最多等这么久(毫秒)
 export const SYNC_FAILS = 30;         // WaitFrameSync 连续出错或超时这么多次后改用计时器定拍
@@ -342,7 +343,7 @@ export class Runtime {
 
   // ---------- 没连着时 ----------
 
-  // 每秒一次：判组件死没死，答没连着时的指令，到时间就探测
+  // 每秒一次：查看各组件，答没连着时的指令，到时间就探测
   idle(): void {
     if (this.finished) return;
     const now = this.deps.now();
@@ -559,7 +560,7 @@ export class Runtime {
     for (const c of this.clients.values()) {
       let set = link.layers.get(c.component);
       if (!set) link.layers.set(c.component, set = new LayerSet(this.start.appKey, c.component));
-      states.set(c.component, set.apply(c.desired.layers, { vr, spaces: link.spaces, devices, feeds: this.feeds, images: c.images, log: this.log }));
+      states.set(c.component, set.apply(c.stalled ? [] : c.desired.layers, { vr, spaces: link.spaces, devices, feeds: this.feeds, images: c.images, log: this.log }));
     }
     for (const fn of later) fn();
     link.eyes.step(now, poses);
@@ -582,7 +583,8 @@ export class Runtime {
         actions: this.actionValues(link, c),
         layers: states.get(c.component) ?? {},
       };
-      c.writeFrame(frame, this.log);
+      // 停顿的组件保留停顿前的最后一份快照：其中的各层情况和动作读数仍是它运行时的
+      if (!c.stalled) c.writeFrame(frame, this.log);
       for (const e of general) c.push(e, this.log);
       c.wake(c.wants.frames);
     }
@@ -632,11 +634,11 @@ export class Runtime {
     return false;
   }
 
-  // 激活各组件期望的动作集：挡住游戏的用悬浮窗口应用能用的最高优先级
+  // 激活各组件期望的动作集(停顿的组件的不激活)：挡住游戏的用悬浮窗口应用能用的最高优先级
   private activate(link: Link): void {
     const sets = new Map<string, number>();
     for (const c of this.clients.values()) {
-      for (const s of c.desired.sets) {
+      for (const s of c.stalled ? [] : c.desired.sets) {
         if (!this.owns(c, s.name)) continue;
         sets.set(s.name, Math.max(sets.get(s.name) ?? 0, s.block ? PRIORITY_BLOCK : 0));
       }
@@ -765,13 +767,15 @@ export class Runtime {
     this.deps.post({ t: 'wanted', pages });
   }
 
-  // 判组件死没死：进程句柄有信号、心跳 HEARTBEAT_MS 没变
+  // 查看各组件：进程句柄有信号的释放取用；心跳 HEARTBEAT_MS 没变的转为停顿，心跳再变时恢复，各记一行
   private housekeep(now: number): void {
     if (now - this.lastCheck < CHECK_MS) return;
     this.lastCheck = now;
     for (const c of [...this.clients.values()]) {
       if (c.exited()) this.drop(c.component, 'its process exited');
-      else if (c.stale(now) > HEARTBEAT_MS) this.drop(c.component, `no heartbeat for ${HEARTBEAT_MS} ms`);
+      else if (!c.watch(now)) continue;
+      else if (c.stalled) this.log(c.component, `stalled, no heartbeat for ${HEARTBEAT_MS} ms`, 'warn');
+      else this.log(c.component, 'resumed, heartbeat is back');
     }
   }
 }
