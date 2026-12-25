@@ -16,6 +16,10 @@ import { until } from './wait.ts';
 // 逗号和输入中的符号由它处理(上屏全角逗号)，别的符号不处理
 class FakeIme implements ImePort {
   input = '';
+  chunk = 0;                   // 第一个候选对应输入串开头的字符数，空格上屏该段、其余仍为输入串；0 = 整个输入串
+  bareRest = false;            // 空格上屏一段之后，剩余的输入串没有候选
+  readonly keys: string[] = [];   // 收到的 key 请求的键名，按先后
+  private bare = false;        // 当前的输入串没有候选
   schema: string | null = null;
   switches: Record<string, boolean> = {};
   delayMs = 0;                 // 每个请求的响应延迟(毫秒)
@@ -39,13 +43,22 @@ class FakeIme implements ImePort {
   }
 
   private state(commit: string | null = null): ImeResult {
-    const candidates = this.input ? [`[${this.input}]`, `[${this.input}]2`, '😀'].map((text, index) => ({ index, text })) : [];
+    const candidates = this.input && !this.bare ? [`[${this.input}]`, `[${this.input}]2`, '😀'].map((text, index) => ({ index, text })) : [];
     return { commit, composition: this.input, compositionCaret: this.input.length, candidates, next: this.input && this.rest.length ? candidates.length : null };
   }
 
   private take(text: string): ImeResult {
     this.input = '';
+    this.bare = false;
     return this.state(text);
+  }
+
+  // 空格：上屏第一个候选对应的一段，其余仍为输入串
+  private space(): ImeResult {
+    const head = this.input.slice(0, this.chunk || this.input.length);
+    this.input = this.input.slice(head.length);
+    this.bare = this.bareRest && this.input !== '';
+    return this.state(head ? `[${head}]` : null);
   }
 
   // 新会话：没有输入串，尚未选择方案和开关
@@ -73,8 +86,10 @@ class FakeIme implements ImePort {
         this.input = '';
         return this.state();
       case 'key':
-        if (req.name === 'space') return this.input ? this.take(`[${this.input}]`) : this.state();
+        this.keys.push(req.name);
+        if (req.name === 'space') return this.space();
         if (req.name === 'Return') return this.take(this.input);
+        this.bare = false;
         if (req.name === 'BackSpace') this.input = this.input.slice(0, -1);
         else if (req.name.length === 1) this.input += req.name;
         return this.state();
@@ -529,6 +544,83 @@ test('发送：输入中的内容上屏后一起发；开着 PIN 时文字留在
   assert.equal(r.sent[1]?.payload.text, 'x');
   assert.equal(r.last.text, 'x');
   await r.kb.stop();
+});
+
+// 开着 PIN 在输入中发送之后的情况：结束输入时按空格的次数、发出的文字、输入框里的文字和剩余的输入串
+interface SentWhileComposing { spaces: number; sent: string | undefined; text: string; composition: string }
+
+// 用 rime 的拼音打出 letters 后发送；setup 设定假 rime 的空格一次上屏多少
+async function sendInRime(letters: string, setup: (ime: FakeIme) => void): Promise<SentWhileComposing> {
+  const r = await ready('zh');
+  setup(r.ime);
+  await r.kb.act({ kind: 'settings', patch: { pinMessage: true } });
+  await r.type(letters);
+  await r.kb.act({ kind: 'send' });
+  await r.settle();
+  const result = { spaces: r.ime.keys.filter(name => name === 'space').length, sent: r.sent[0]?.payload.text, text: r.last.text, composition: r.last.composition };
+  assert.equal(r.sent.length, 1);
+  await r.kb.stop();
+  return result;
+}
+
+test('发送：第一个候选只对应输入串的开头时，其余没有候选的部分逐段按空格上屏；其余部分仍有候选时只按一次；最多按 8 次', async () => {
+  // 其余部分没有候选：按到输入串清空为止
+  assert.deepEqual(await sendInRime('abcde', ime => { ime.chunk = 2; ime.bareRest = true; }),
+    { spaces: 3, sent: '[ab][cd][e]', text: '[ab][cd][e]', composition: '' });
+  // 其余部分仍有候选：保留为输入串
+  assert.deepEqual(await sendInRime('abcd', ime => { ime.chunk = 2; }),
+    { spaces: 1, sent: '[ab]', text: '[ab]', composition: 'cd' });
+  // 第 8 次之后仍未清空：不再按，剩余部分保留为输入串
+  assert.deepEqual(await sendInRime('abcdefghij', ime => { ime.chunk = 1; ime.bareRest = true; }),
+    { spaces: 8, sent: '[a][b][c][d][e][f][g][h]', text: '[a][b][c][d][e][f][g][h]', composition: 'ij' });
+});
+
+// 用外接输入引擎打出 letters 后发送。假的提供方：字母进输入串；空格上屏输入串开头 chunk 个字符(0 = 整个输入串)，
+// 其余仍为输入串；candidates = 输入串有候选；handles 为假时空格不处理、输入串保持不变
+async function sendInExternal(letters: string, provider: { chunk: number; candidates: boolean; handles: boolean }): Promise<SentWhileComposing> {
+  const r = await ready('zh');
+  r.packs.push(EXT);
+  r.kb.followEngine(ENGINE, null);
+  let revision = 0;
+  let composition = '';
+  let spaces = 0;
+  r.engine = (method, _input, code) => {
+    assert.ok(method === 'key' && typeof code === 'string');
+    let commit = '';
+    if (code !== 'Space') {
+      composition += code.slice(3).toLowerCase();
+    } else {
+      spaces++;
+      if (provider.handles) {
+        commit = `[${composition.slice(0, provider.chunk || composition.length)}]`;
+        composition = composition.slice(commit.length - 2);
+      }
+    }
+    const result: KeyboardEngineResult = {
+      revision: ++revision, handled: code !== 'Space' || provider.handles, composition, compositionCaret: composition.length,
+      candidates: composition && provider.candidates ? [{ index: 0, text: `[${composition}]` }] : [], next: null, commit,
+    };
+    return Promise.resolve(result);
+  };
+  await r.kb.act({ kind: 'lang', lang: EXT.id });
+  await r.kb.act({ kind: 'settings', patch: { pinMessage: true } });
+  await r.type(letters);
+  await r.kb.act({ kind: 'send' });
+  await r.settle();
+  assert.equal(r.sent.length, 1);
+  await r.kb.stop();
+  return { spaces, sent: r.sent[0]?.payload.text, text: r.last.text, composition: r.last.composition };
+}
+
+test('外接输入引擎的发送：没有候选的输入串逐段按空格上屏；空格之后有候选或提供方未处理空格时只按一次；最多按 8 次', async () => {
+  assert.deepEqual(await sendInExternal('abcde', { chunk: 2, candidates: false, handles: true }),
+    { spaces: 3, sent: '[ab][cd][e]', text: '[ab][cd][e]', composition: '' });
+  assert.deepEqual(await sendInExternal('abcd', { chunk: 2, candidates: true, handles: true }),
+    { spaces: 1, sent: '[ab]', text: '[ab]', composition: 'cd' });
+  assert.deepEqual(await sendInExternal('ab', { chunk: 0, candidates: false, handles: false }),
+    { spaces: 1, sent: '', text: '', composition: 'ab' });
+  assert.deepEqual(await sendInExternal('abcdefghij', { chunk: 1, candidates: false, handles: true }),
+    { spaces: 8, sent: '[a][b][c][d][e][f][g][h]', text: '[a][b][c][d][e][f][g][h]', composition: 'ij' });
 });
 
 test('Tab 和 text：输入中的内容上屏后插入', async () => {
