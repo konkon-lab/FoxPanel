@@ -43,12 +43,13 @@ test('dropsAfter：往下拖落在目标后面，往上拖或不在这个列表�
   assert.equal(dropsAfter(list, 'b', 'b'), false);
 });
 
-test('readTag：文字忽略首尾空白，数字要读得出并在范围内', () => {
+test('readTag：文字忽略首尾空白，数字须为整数并在范围内', () => {
   assert.equal(readTag('  词  ', 'string'), '词');
   assert.equal(readTag('   ', 'string'), null);
   assert.equal(readTag('', 'number'), null);
   assert.equal(readTag(' 12 ', 'number'), 12);
-  assert.equal(readTag('1.5', 'number', 0, 2), 1.5);
+  assert.equal(readTag('1.5', 'number', 0, 2), null);
+  assert.equal(readTag('9002.5', 'number', 1, 65535), null);
   assert.equal(readTag('0', 'number', 0, 9), 0);
   assert.equal(readTag('9', 'number', 0, 9), 9);
   assert.equal(readTag('10', 'number', 0, 9), null);

@@ -252,7 +252,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | 节点 | 控件 | meta |
 |---|---|---|
 | `boolean` | 开关 | `default` |
-| `number` | 步进器(− 数字 +)，按 `step` 加减，按 `min` / `max` 夹住 | `default`、`min`、`max`、`step` |
+| `number` | 步进器(− 数字 +)，按 `step` 加减，按 `min` / `max` 夹住；保存的值按 `step` 的小数位取整，未写 `step` 时是整数 | `default`、`min`、`max`、`step` |
 | `number` + `role: "slider"` | 滑块，要写 `min` 和 `max` | 同上 |
 | `string` | 文字框 | `default` |
 | `string` + `role: "secret"` | 密钥：系统凭据加密保存，主窗口只显示前 4 位和后 2 位(预览只在内存里)，明文只交给主进程组件 | `share`：密钥存在哪。几个清单各自声明的 secret 写了同一个名字时存的是同一份，各自读到这一份，卸载时不删；未声明的组件能否读取由 `expose` 决定(见「交出设置和共用密钥」) |
@@ -262,7 +262,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `union`(成员都是 `const`) | 下拉，只收 `list` 里的值；`const` 的 `meta.description` 是选项名，`meta.sub`(可选)是显示在选项名旁的小字，两者均可按语言分写 | `default`；`custom: true` 也能直接输入别的值；`optionsFrom: { setting, value, label, sub? }` 选项另外取自一个表格的各行：`setting` 是那个表格设置的键，`value` / `label` 是当选项值和选项名的列，`sub`(可选)是显示成选项旁小字的列(那一格留空时小字显示「自动」) |
 | `union` + `role: "radio"` | 分段按钮；选项的 `meta.sub` 和 `optionsFrom` 的 `sub` 均不能写，写了时清单不合格 | 同上 |
 | `array`，`inner` 是 `object`(字段都是带 `meta.description` 的 `string`) | 多行表格，值是 `{ 字段: 文字 }[]` | `default` 行 |
-| `array`，`inner` 是 `number` / `string` | 标签列表：输入后回车添加，点叉删除，重复的不加 | `default`；`inner.meta` 的 `min` / `max` 限制数字 |
+| `array`，`inner` 是 `number` / `string` | 标签列表：输入后回车添加，点叉删除，重复的不加；数字只收整数 | `default`；`inner.meta` 的 `min` / `max` 限制数字 |
 
 每个设置项的 `meta`：
 

@@ -1,6 +1,7 @@
 <!-- 数字步进器：左「−」、中间数字、右「+」；按 step 加减，夹在 min / max 内；直接输入时回车或离开后生效 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import { toStep } from '../../shared/util.ts';
 import { t } from '../i18n/index.ts';
 
 const props = defineProps<{ value: number | null; min?: number | undefined; max?: number | undefined; step?: number | undefined; label: string }>();
@@ -11,10 +12,7 @@ watch(() => props.value, v => { text.value = String(v ?? ''); });
 
 const clamp = (n: number): number => Math.min(props.max ?? Infinity, Math.max(props.min ?? -Infinity, n));
 // 按 step 的小数位取整，避免 0.1 + 0.2 这类误差
-const round = (n: number): number => {
-  const digits = String(props.step ?? 1).split('.')[1]?.length ?? 0;
-  return Number(n.toFixed(digits));
-};
+const round = (n: number): number => toStep(n, props.step ?? 1);
 
 function set(n: number): void {
   const v = round(clamp(n));

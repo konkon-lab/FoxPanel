@@ -396,7 +396,13 @@ test('单选插槽的部件：可全部不用，选用记录随之删除；共�
   s = applyPatch(s, { kind: 'configs', id: 't.mt', values: { rows: [{ id: 'x', extra: 1 }, 'bad'] } }, store.all);
   assert.deepEqual(rowsOf(store, s, () => false)[0]?.config, { model: 'qwen-mt-plus', rows: [{ id: 'x' }] });
   const ports: SettingDef = { key: 'p', label: 'p', type: 'tags', item: 'number', default: [], min: 1, max: 65535 };
-  assert.deepEqual(checkValue(ports, [9000, 9000, 0, '9001', 70000, 9002]), [9000, 9002]);
+  assert.deepEqual(checkValue(ports, [9000, 9000, 0, '9001', 70000, 9002.5, 9002]), [9000, 9002]);
+  const port: SettingDef = { key: 'n', label: 'n', type: 'number', default: 9001, min: 1, max: 65535 };
+  assert.equal(checkValue(port, 9001.5), 9002);
+  assert.equal(checkValue(port, 70000.4), 65535);
+  const ratio: SettingDef = { key: 'r', label: 'r', type: 'number', default: 0.5, min: 0.15, max: 1, step: 0.05 };
+  assert.equal(checkValue(ratio, 0.30000000000000004), 0.3);
+  assert.equal(checkValue(ratio, 0.123), 0.15);
   assert.equal(checkValue(ports, 'x'), undefined);
   s = applyPatch(s, { kind: 'choose', key: 'slot:candidates', id: 't.mt' }, store.all);
   assert.deepEqual(s.chosen, { 'slot:candidates': 't.mt' });

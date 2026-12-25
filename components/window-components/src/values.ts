@@ -18,11 +18,11 @@ export function dropsAfter(list: readonly string[], id: string, target: string):
   return from >= 0 && from < list.indexOf(target);
 }
 
-// 将标签输入框的文本解析为标签；为空、无法解析为数字或超出 min / max 范围时返回 null
+// 将标签输入框的文本解析为标签；为空、不是整数或超出 min / max 范围时返回 null
 export function readTag(raw: string, item: 'number' | 'string', min = -Infinity, max = Infinity): number | string | null {
   const text = raw.trim();
   if (!text) return null;
   if (item === 'string') return text;
   const n = Number(text);
-  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
 }

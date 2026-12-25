@@ -21,7 +21,7 @@ export const textSetting = (config: Config, key: string): string => setting(conf
 // 数字
 export const numberSetting = (config: Config, key: string): number => setting(config, key, (v): v is number => Number.isFinite(v), 'a number');
 
-// 整数：清单的范围不核对是否为整数
+// 整数：清单里步长是整数(未写时为 1)的数字
 export const integerSetting = (config: Config, key: string): number => setting(config, key, (v): v is number => Number.isInteger(v), 'an integer');
 
 // 选项：choices 是组件认识的值，与清单里的选项相同

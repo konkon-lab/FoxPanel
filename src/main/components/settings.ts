@@ -9,7 +9,7 @@ import type { ComponentPatch, ComponentSettings, GroupItem, MarketSettings, Pack
 import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
 import { GROUP_DEPTH, groupKey, groupsIn, idsIn, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
 import { DEFAULT_MARKET } from '../../shared/types.ts';
-import { isObject, ownValue } from '../../shared/util.ts';
+import { isObject, ownValue, toStep } from '../../shared/util.ts';
 import { isSession, type Installed } from './package.ts';
 
 const NAME_MAX = 40;                      // 分组名、显示名的最大长度(字符)
@@ -150,7 +150,7 @@ export function configOf(m: Manifest, s: ComponentSettings, pick: (service: stri
   return out;
 }
 
-// 按设置项类型检查一个值：数字夹在 min / max 内，下拉仅接受选项中的值；不合格返回 undefined
+// 按设置项类型检查一个值：数字夹在 min / max 内并按 step 的小数位取整(未写 step 时取整数)，下拉仅接受选项中的值；不合格返回 undefined
 export function checkValue(d: SettingDef, v: unknown): unknown {
   switch (d.type) {
     case 'toggle': return typeof v === 'boolean' ? v : undefined;
@@ -163,12 +163,12 @@ export function checkValue(d: SettingDef, v: unknown): unknown {
     }
     case 'number':
       if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
-      return Math.min(d.max ?? Infinity, Math.max(d.min ?? -Infinity, v));
+      return toStep(Math.min(d.max ?? Infinity, Math.max(d.min ?? -Infinity, v)), d.step ?? 1);
     case 'tags': {
-      // 仅保留类型正确的项，数字要在 min / max 内；重复项仅保留一个
+      // 仅保留类型正确的项，数字须为整数并在 min / max 内；重复项仅保留一个
       if (!Array.isArray(v)) return undefined;
       const ok = v.filter((x: unknown): x is number | string => (d.item === 'number'
-        ? typeof x === 'number' && Number.isFinite(x) && x >= (d.min ?? -Infinity) && x <= (d.max ?? Infinity)
+        ? typeof x === 'number' && Number.isInteger(x) && x >= (d.min ?? -Infinity) && x <= (d.max ?? Infinity)
         : typeof x === 'string' && x.length > 0));
       return [...new Set(ok)];
     }
