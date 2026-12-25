@@ -151,6 +151,75 @@ test('日文方案：候选里没有含 emoji 的词，空格和句号上屏的�
   }
 });
 
+test('日文方案：光标在输入串中间时，空格确认光标之前的候选、不上屏，整个输入串转换完的那次空格才交出全部；光标移到末尾后一次交出', { skip }, async t => {
+  const { ime } = await startJapanese(t);
+  await ime.request({ kind: 'schema', id: 'jaroomaji', switches: {} });
+  const key = (name: string): Promise<ImeResult> => ime.request({ kind: 'key', name });
+  // 打出 matane，光标移到 ne 之前(Left 一次移过一个音节)
+  const typed = async (): Promise<ImeResult> => {
+    await type(ime, 'matane');
+    return key('Left');
+  };
+  assert.equal((await typed()).candidates[0]?.text, 'また');
+  const first = await key('space');
+  assert.deepEqual([first.commit, first.composition, first.candidates[0]?.text], [null, 'またね', 'ね']);
+  assert.deepEqual(await key('space'), { commit: 'またね', composition: '', compositionCaret: 0, candidates: [], next: null });
+
+  await typed();
+  assert.equal((await key('End')).candidates[0]?.text, 'またね');
+  assert.equal((await key('space')).commit, 'またね');
+});
+
+test('日文方案：光标在输入串中间时，回车只上屏光标之前的部分，光标移到末尾后上屏全部；rime 不处理的符号上屏光标之前的部分，之后的部分仍是输入串', { skip }, async t => {
+  const { ime } = await startJapanese(t);
+  await ime.request({ kind: 'schema', id: 'jaroomaji', switches: {} });
+  const key = (name: string): Promise<ImeResult> => ime.request({ kind: 'key', name });
+  // 打出 matane，光标移到 ne 之前
+  const typed = async (): Promise<void> => {
+    await type(ime, 'matane');
+    await key('Left');
+  };
+  await typed();
+  assert.deepEqual(await key('Return'), { commit: 'また', composition: '', compositionCaret: 0, candidates: [], next: null });
+  await typed();
+  await key('End');
+  assert.equal((await key('Return')).commit, 'またね');
+
+  await typed();
+  const symbol = await ime.request({ kind: 'char', char: '=' });
+  assert.deepEqual([symbol.handled, symbol.commit, symbol.composition, symbol.candidates[0]?.text], [false, 'また', 'ね', 'ね']);
+  assert.equal((await key('space')).commit, 'ね');
+  // 光标在末尾或开头：全部上屏一次，没有剩余的输入串
+  const all = { commit: 'またね', composition: '', compositionCaret: 0, candidates: [], next: null, handled: false };
+  await type(ime, 'matane');
+  assert.deepEqual(await ime.request({ kind: 'char', char: '=' }), all);
+  await type(ime, 'matane');
+  await key('Home');
+  assert.deepEqual(await ime.request({ kind: 'char', char: '=' }), all);
+});
+
+test('日文方案：确认过一部分候选后，光标在未确认部分的开头时 rime 不处理的符号使整个输入串上屏，没有剩余的输入串；在未确认部分中间时之后的部分仍是输入串', { skip }, async t => {
+  const { ime } = await startJapanese(t);
+  await ime.request({ kind: 'schema', id: 'jaroomaji', switches: {} });
+  const key = (name: string): Promise<ImeResult> => ime.request({ kind: 'key', name });
+  // 打出 matanene，光标移到 mata 之后按空格：确认「また」，光标到末尾
+  const confirmed = async (): Promise<void> => {
+    await type(ime, 'matanene');
+    await key('Left');
+    await key('Left');
+    const { commit, composition, compositionCaret } = await key('space');
+    assert.deepEqual([commit, composition, compositionCaret], [null, 'またねね', 4]);
+  };
+  await confirmed();
+  assert.equal((await key('Home')).compositionCaret, 2);
+  assert.deepEqual(await ime.request({ kind: 'char', char: '=' }), { commit: 'またねね', composition: '', compositionCaret: 0, candidates: [], next: null, handled: false });
+
+  await confirmed();
+  await key('Left');
+  const symbol = await ime.request({ kind: 'char', char: '=' });
+  assert.deepEqual([symbol.handled, symbol.commit, symbol.composition], [false, 'またね', 'ね']);
+});
+
 test('日文方案：「_」键依次给出的标点里没有 emoji', { skip }, async t => {
   const { ime } = await startJapanese(t);
   await ime.request({ kind: 'schema', id: 'jaroomaji', switches: {} });

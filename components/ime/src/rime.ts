@@ -43,6 +43,7 @@ const PROTOS = {
   simulate_key_sequence: 'int __cdecl rimeSimulate(uintptr_t s, const char *seq)',
   find_module: 'void * __cdecl rimeFindModule(const char *name)',
   get_input: 'const char * __cdecl rimeGetInput(uintptr_t s)',
+  get_caret_pos: 'size_t __cdecl rimeGetCaretPos(uintptr_t s)',
   select_candidate: 'int __cdecl rimeSelect(uintptr_t s, size_t i)',
   candidate_list_next: 'int __cdecl rimeListNext(void *it)',
   candidate_list_end: 'void __cdecl rimeListEnd(void *it)',
@@ -67,6 +68,13 @@ export interface RimePaths {
 interface Session {
   readonly id: bigint | number;
   schema: string | null;
+}
+
+// RimeComposition 里用到的字段
+interface Shown {
+  preedit: string | null;
+  cursor_pos: number;
+  sel_start: number;
 }
 
 // 从用户词库里删除词的结果：count 是删除的条数，failed 是无法读写的词库
@@ -165,8 +173,25 @@ export class Rime {
     this.call('simulate_key_sequence', this.session.id, `{${name}}`);
   }
 
-  // 一个可打印的 ASCII 字符(keysym 和字符码相同)；返回 rime 是否处理了这个键
+  // 一个可打印的 ASCII 字符(keysym 和字符码相同)；返回 rime 是否处理了这个键。
+  // 使输入结束的键(直接上屏的标点、rime 不处理的符号)只上屏光标之前的部分，之后的部分被 rime 丢弃：该部分重新打入，成为新的输入串。
+  // 光标在未确认部分的开头(没有确认过候选时即输入串开头)时，rime 不处理的符号使整个输入串上屏，没有被丢弃的部分
   char(c: string): boolean {
+    const caret = this.call('get_caret_pos', this.session.id) as number;
+    const tail = this.input().slice(caret);
+    const whole = this.atUnconfirmedStart();
+    const handled = this.press(c);
+    if (tail && (handled || !whole) && !this.input()) for (const letter of tail) this.press(letter);
+    return handled;
+  }
+
+  // 光标是否在未确认部分的开头：rime 此时转换的是整个未确认部分，而不是光标之前的部分
+  private atUnconfirmedStart(): boolean {
+    const shown = this.shown();
+    return shown !== null && shown.cursor_pos === shown.sel_start;
+  }
+
+  private press(c: string): boolean {
     return !!this.call('process_key', this.session.id, c.charCodeAt(0), 0);
   }
 
@@ -188,21 +213,27 @@ export class Rime {
     }
   }
 
-  // 显示用的输入串(拼音之间带空格)和其中的光标位置(UTF-16)；不在输入中为空
-  composition(): { text: string; caret: number } {
+  // rime 给出的输入串：preedit 是显示用的文字，cursor_pos(光标)、sel_start(未确认部分里当前一段的开头)是其中的 UTF-8 字节位置；
+  // 取不到时为 null
+  private shown(): Shown | null {
     const mem = koffi.alloc(RimeContext, 1) as unknown;
     koffi.encode(mem, RimeContext, { data_size: dataSize(RimeContext) });
     try {
-      if (!this.call('get_context', this.session.id, mem)) return { text: '', caret: 0 };
-      const ctx = koffi.decode(mem, RimeContext) as { composition: { preedit: string | null; cursor_pos: number } };
+      if (!this.call('get_context', this.session.id, mem)) return null;
+      const ctx = koffi.decode(mem, RimeContext) as { composition: Shown };
       this.call('free_context', mem);
-      const text = ctx.composition.preedit ?? '';
-      // cursor_pos 是 UTF-8 字节位置
-      const caret = Buffer.from(text, 'utf8').subarray(0, Math.max(0, ctx.composition.cursor_pos)).toString('utf8').length;
-      return { text, caret };
+      return ctx.composition;
     } finally {
       koffi.free(mem);
     }
+  }
+
+  // 显示用的输入串(拼音之间带空格)和其中的光标位置(UTF-16)；不在输入中为空
+  composition(): { text: string; caret: number } {
+    const shown = this.shown();
+    const text = shown?.preedit ?? '';
+    const caret = Buffer.from(text, 'utf8').subarray(0, Math.max(0, shown?.cursor_pos ?? 0)).toString('utf8').length;
+    return { text, caret };
   }
 
   // 原始输入(按下的字母)

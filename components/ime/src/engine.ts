@@ -24,14 +24,32 @@ export interface InputEngine {
   // 一个键(Tab 除外)；m = 可打字的键打出的字符，功能键为 null
   key(code: KeyCode, shift: boolean, m: KeyMeaning | null): Promise<void> | void;
   select(index: number): Promise<void> | void;     // 选候选
-  commit(): Promise<void> | void;                  // 结束输入：没打完的上屏
+  commit(): Promise<void> | void;                  // 结束输入：未完成的内容全部上屏，返回后没有未完成的输入
   discard(): Promise<void> | void;                 // 丢弃没打完的输入
   release(): Promise<void> | void;                 // 键盘暂不使用该引擎(面板收起、更换引擎或语言)时释放其占用的资源
   more(after: number, limit: number): Promise<CandidateSlice> | CandidateSlice;   // 从 after 往后续取候选
 }
 
-// 结束输入时最多按几次空格：第一次上屏第一个候选，之后每次上屏一段没有候选的输入
+// 结束输入时最多按几次空格。rime 的语言在光标位于输入串末尾时至多两次：一次确认第一个候选(整句，到第一段无法转换的输入为止)，
+// 一次连同其余部分原样上屏；其余次数留给外接输入引擎，按满仍未结束的是空格另有含义的引擎
 export const COMMIT_SPACES = 8;
+
+// 显示着的输入串原样插入输入框，引擎里的输入由 discard 丢弃
+export async function commitShown(host: EngineHost, discard: () => Promise<void> | void): Promise<void> {
+  if (!host.composing) return;
+  const shown = host.composition;
+  await discard();
+  host.insert(shown);
+}
+
+// 以空格结束输入(rime 和外接输入引擎)：逐次按空格直到没有未完成的输入，引擎在整串转换完时才交出上屏的文字。
+// space 按一次空格，返回引擎是否处理了它；未处理或按满 COMMIT_SPACES 次时，剩余的输入照显示的样子上屏
+export async function commitBySpace(host: EngineHost, space: () => Promise<boolean>, discard: () => Promise<void> | void): Promise<void> {
+  for (let i = 0; i < COMMIT_SPACES && host.composing; i++) {
+    if (!await space()) break;
+  }
+  await commitShown(host, discard);
+}
 
 // 数字键选第几个候选(从 0 数)：1–9 是前九个，0 是第十个
 export const candidateIndex = (digit: string): number => (Number(digit) || 10) - 1;

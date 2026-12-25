@@ -12,14 +12,17 @@ import type { ImeReply, ImeRequest, ImeResult } from '../components/ime/src/prot
 import { normalizeKeyboard } from '../components/ime/src/settings.ts';
 import { until } from './wait.ts';
 
-// 假的 rime：字母进输入串；候选是 [输入串]、[输入串]2、一个 emoji；空格上屏第一个候选；
-// 逗号和输入中的符号由它处理(上屏全角逗号)，别的符号不处理
+// 假的 rime，输入状态的变化与 librime 一致：字母进输入串的光标处，Left、Home、End 移动光标；第一个候选对应光标之前的输入
+// (光标在开头时为整个输入串)，到字母 v 为止，v 无法转换、它开头的输入没有候选；候选是 [那段输入]、[那段输入]2、一个 emoji。
+// 空格和选词确认一个候选，光标到末尾，整个输入串转换完时才一次交出上屏的文字；没有候选时空格原样上屏。
+// 回车只上屏光标之前的字母。逗号和输入中的符号由它处理(光标处放入全角逗号)，别的符号不处理
 class FakeIme implements ImePort {
-  input = '';
-  chunk = 0;                   // 第一个候选对应输入串开头的字符数，空格上屏该段、其余仍为输入串；0 = 整个输入串
-  bareRest = false;            // 空格上屏一段之后，剩余的输入串没有候选
-  readonly keys: string[] = [];   // 收到的 key 请求的键名，按先后
-  private bare = false;        // 当前的输入串没有候选
+  input = '';                  // 尚未确认的字母
+  spaceWorks = true;           // 为假时空格不改变输入状态
+  readonly keys: string[] = [];   // 收到的 key 请求的键名，按先后，含报错的
+  private done = '';           // 已确认、尚未上屏的文字，显示在输入串开头
+  private doneRaw = '';        // done 对应的字母
+  private back = 0;            // 光标之后的字母数
   schema: string | null = null;
   switches: Record<string, boolean> = {};
   delayMs = 0;                 // 每个请求的响应延迟(毫秒)
@@ -42,34 +45,70 @@ class FakeIme implements ImePort {
     };
   }
 
-  private state(commit: string | null = null): ImeResult {
-    const candidates = this.input && !this.bare ? [`[${this.input}]`, `[${this.input}]2`, '😀'].map((text, index) => ({ index, text })) : [];
-    return { commit, composition: this.input, compositionCaret: this.input.length, candidates, next: this.input && this.rest.length ? candidates.length : null };
+  // 光标在 input 里的位置
+  private get caret(): number {
+    return this.input.length - this.back;
   }
 
-  private take(text: string): ImeResult {
+  // 第一个候选对应的输入；没有候选时为空串
+  private get head(): string {
+    const upTo = this.input.slice(0, this.caret || this.input.length);
+    const stray = upTo.indexOf('v');
+    return stray < 0 ? upTo : upTo.slice(0, stray);
+  }
+
+  private state(commit: string | null = null): ImeResult {
+    const { head } = this;
+    const candidates = head ? [`[${head}]`, `[${head}]2`, '😀'].map((text, index) => ({ index, text })) : [];
+    return {
+      commit, composition: this.done + this.input, compositionCaret: this.done.length + this.caret,
+      candidates, next: head && this.rest.length ? candidates.length : null,
+    };
+  }
+
+  private reset(): void {
     this.input = '';
-    this.bare = false;
+    this.done = '';
+    this.doneRaw = '';
+    this.back = 0;
+  }
+
+  // 结束输入并上屏 text
+  private take(text: string): ImeResult {
+    this.reset();
     return this.state(text);
   }
 
-  // 空格：上屏第一个候选对应的一段，其余仍为输入串
-  private space(): ImeResult {
-    const head = this.input.slice(0, this.chunk || this.input.length);
+  // 确认第一个候选对应的输入，显示为 text；整个输入串转换完时上屏
+  private confirm(text: string): ImeResult {
+    const { head } = this;
+    this.done += text;
+    this.doneRaw += head;
     this.input = this.input.slice(head.length);
-    this.bare = this.bareRest && this.input !== '';
-    return this.state(head ? `[${head}]` : null);
+    this.back = 0;
+    return this.input ? this.state() : this.take(this.done);
+  }
+
+  private space(): ImeResult {
+    if (!this.spaceWorks) return this.state();
+    return this.head ? this.confirm(`[${this.head}]`) : this.take(this.done + this.input);
+  }
+
+  // 字母放在光标处
+  private type(letter: string): void {
+    this.input = this.input.slice(0, this.caret) + letter + this.input.slice(this.caret);
   }
 
   // 新会话：没有输入串，尚未选择方案和开关
   private open(): void {
-    this.input = '';
+    this.reset();
     this.schema = null;
     this.switches = {};
   }
 
   private handle(req: ImeRequest): ImeReply {
     if (req.kind === 'init' || req.kind === 'deploy' || req.kind === 'importDict' || req.kind === 'dropEmoji') this.open();
+    if (req.kind === 'key') this.keys.push(req.name);
     if (this.failing.has(req.kind)) throw new Error(`${req.kind} failed`);
     switch (req.kind) {
       case 'init':
@@ -78,27 +117,28 @@ class FakeIme implements ImePort {
       case 'importDict': return 3;
       case 'dropEmoji': return { count: this.emojiWords, failed: this.brokenDicts };
       case 'schema':
-        if (req.id !== this.schema) this.input = '';
+        if (req.id !== this.schema) this.reset();
         this.schema = req.id;
         this.switches = req.switches;
         return this.state();
       case 'clear':
-        this.input = '';
+        this.reset();
         return this.state();
       case 'key':
-        this.keys.push(req.name);
         if (req.name === 'space') return this.space();
-        if (req.name === 'Return') return this.take(this.input);
-        this.bare = false;
-        if (req.name === 'BackSpace') this.input = this.input.slice(0, -1);
-        else if (req.name.length === 1) this.input += req.name;
+        if (req.name === 'Return') return this.take(this.doneRaw + this.input.slice(0, this.caret || this.input.length));
+        if (req.name === 'BackSpace') this.input = this.input.slice(0, Math.max(0, this.caret - 1)) + this.input.slice(this.caret);
+        else if (req.name === 'Left') this.back = Math.min(this.input.length, this.back + 1);
+        else if (req.name === 'Home') this.back = this.input.length;
+        else if (req.name === 'End') this.back = 0;
+        else if (req.name.length === 1) this.type(req.name);
         return this.state();
       case 'char': {
         const handled = this.input !== '' || req.char === ',';
-        return { ...(handled ? this.take(`${this.input ? `[${this.input}]` : ''}，`) : this.state()), handled };
+        return { ...(handled ? this.confirm(`${this.head ? `[${this.head}]` : ''}，`) : this.state()), handled };
       }
-      case 'select': return this.take(`[${this.input}]${req.index ? req.index + 1 : ''}`);
-      case 'raw': return this.take(this.input);
+      case 'select': return this.confirm(`[${this.head}]${req.index ? req.index + 1 : ''}`);
+      case 'raw': return this.take(this.doneRaw + this.input);
       case 'slice': {
         const items = this.rest.map((text, i) => ({ index: 3 + i, text })).filter(c => c.index >= req.from);
         return { items: items.slice(0, req.limit), next: items[req.limit]?.index ?? null };
@@ -549,12 +589,13 @@ test('发送：输入中的内容上屏后一起发；开着 PIN 时文字留在
 // 开着 PIN 在输入中发送之后的情况：结束输入时按空格的次数、发出的文字、输入框里的文字和剩余的输入串
 interface SentWhileComposing { spaces: number; sent: string | undefined; text: string; composition: string }
 
-// 用 rime 的拼音打出 letters 后发送；setup 设定假 rime 的空格一次上屏多少
-async function sendInRime(letters: string, setup: (ime: FakeIme) => void): Promise<SentWhileComposing> {
+// 用 rime 的拼音打出 letters、光标左移 lefts 次后发送；setup 在发送前改动假 rime
+async function sendInRime(letters: string, lefts: number, setup: (ime: FakeIme) => void = () => undefined): Promise<SentWhileComposing> {
   const r = await ready('zh');
-  setup(r.ime);
   await r.kb.act({ kind: 'settings', patch: { pinMessage: true } });
   await r.type(letters);
+  for (let i = 0; i < lefts; i++) await r.key('ArrowLeft');
+  setup(r.ime);
   await r.kb.act({ kind: 'send' });
   await r.settle();
   const result = { spaces: r.ime.keys.filter(name => name === 'space').length, sent: r.sent[0]?.payload.text, text: r.last.text, composition: r.last.composition };
@@ -563,21 +604,41 @@ async function sendInRime(letters: string, setup: (ime: FakeIme) => void): Promi
   return result;
 }
 
-test('发送：第一个候选只对应输入串的开头时，其余没有候选的部分逐段按空格上屏；其余部分仍有候选时只按一次；最多按 8 次', async () => {
-  // 其余部分没有候选：按到输入串清空为止
-  assert.deepEqual(await sendInRime('abcde', ime => { ime.chunk = 2; ime.bareRest = true; }),
-    { spaces: 3, sent: '[ab][cd][e]', text: '[ab][cd][e]', composition: '' });
-  // 其余部分仍有候选：保留为输入串
-  assert.deepEqual(await sendInRime('abcd', ime => { ime.chunk = 2; }),
-    { spaces: 1, sent: '[ab]', text: '[ab]', composition: 'cd' });
-  // 第 8 次之后仍未清空：不再按，剩余部分保留为输入串
-  assert.deepEqual(await sendInRime('abcdefghij', ime => { ime.chunk = 1; ime.bareRest = true; }),
-    { spaces: 8, sent: '[a][b][c][d][e][f][g][h]', text: '[a][b][c][d][e][f][g][h]', composition: 'ij' });
+test('发送：光标在输入串中间时移到末尾，整个输入串按第一个候选上屏；无法转换的部分随下一次空格原样上屏', async () => {
+  assert.deepEqual(await sendInRime('abcd', 2), { spaces: 1, sent: '[abcd]', text: '[abcd]', composition: '' });
+  assert.deepEqual(await sendInRime('abvcd', 0), { spaces: 2, sent: '[ab]vcd', text: '[ab]vcd', composition: '' });
+  assert.deepEqual(await sendInRime('abvcd', 4), { spaces: 2, sent: '[ab]vcd', text: '[ab]vcd', composition: '' });
 });
 
-// 用外接输入引擎打出 letters 后发送。假的提供方：字母进输入串；空格上屏输入串开头 chunk 个字符(0 = 整个输入串)，
-// 其余仍为输入串；candidates = 输入串有候选；handles 为假时空格不处理、输入串保持不变
-async function sendInExternal(letters: string, provider: { chunk: number; candidates: boolean; handles: boolean }): Promise<SentWhileComposing> {
+test('发送：空格不结束输入时按满 8 次，rime 出错时立即停下；显示着的输入串原样上屏，引擎里的输入丢弃', async () => {
+  assert.deepEqual(await sendInRime('abcd', 0, ime => { ime.spaceWorks = false; }), { spaces: 8, sent: 'abcd', text: 'abcd', composition: '' });
+  assert.deepEqual(await sendInRime('abcd', 1, ime => { ime.failing.add('key'); }), { spaces: 1, sent: 'abcd', text: 'abcd', composition: '' });
+  // 清除同样出错：显示的输入串和候选仍被清除
+  assert.deepEqual(await sendInRime('ab', 0, ime => { ime.failing.add('key').add('clear'); }), { spaces: 1, sent: 'ab', text: 'ab', composition: '' });
+});
+
+test('空格键：光标在输入串中间时确认光标之前的候选，其余部分仍有候选，留待继续选；再按一次全部上屏。无法转换的其余部分一并原样上屏', async () => {
+  const r = await ready('zh');
+  await r.type('abcd');
+  await r.key('ArrowLeft');
+  await r.key('ArrowLeft');
+  assert.deepEqual(r.last.candidates[0], { index: 0, text: '[ab]' });
+  await r.key('Space');
+  assert.deepEqual([r.last.text, r.last.composition, r.last.candidates[0]?.text], ['', '[ab]cd', '[cd]']);
+  await r.key('Space');
+  assert.deepEqual([r.last.text, r.last.composition], ['[ab][cd]', '']);
+  await r.type('abvcd');
+  await r.key('Space');
+  assert.deepEqual([r.last.text, r.last.composition], ['[ab][cd][ab]vcd', '']);
+  await r.kb.stop();
+});
+
+// 外接输入引擎的提供方对空格的处理：数字 = 上屏输入串开头的这么多个字符(0 = 整个输入串)，其余仍为输入串；
+// ignored = 不处理；kept = 处理了但输入串保持不变(空格另有含义)；turned = 处理了，显示的输入串替换为下一个候选「字母#次数」(空格用于转换)
+type ExternalSpace = number | 'ignored' | 'kept' | 'turned';
+
+// 用外接输入引擎打出 letters 后发送。假的提供方：字母进输入串，输入串有候选
+async function sendInExternal(letters: string, space: ExternalSpace): Promise<SentWhileComposing> {
   const r = await ready('zh');
   r.packs.push(EXT);
   r.kb.followEngine(ENGINE, null);
@@ -585,20 +646,26 @@ async function sendInExternal(letters: string, provider: { chunk: number; candid
   let composition = '';
   let spaces = 0;
   r.engine = (method, _input, code) => {
-    assert.ok(method === 'key' && typeof code === 'string');
     let commit = '';
-    if (code !== 'Space') {
-      composition += code.slice(3).toLowerCase();
+    if (method === 'cancel') {
+      composition = '';
     } else {
-      spaces++;
-      if (provider.handles) {
-        commit = `[${composition.slice(0, provider.chunk || composition.length)}]`;
-        composition = composition.slice(commit.length - 2);
+      assert.ok(method === 'key' && typeof code === 'string');
+      if (code !== 'Space') {
+        composition += code.slice(3).toLowerCase();
+      } else {
+        spaces++;
+        if (typeof space === 'number') {
+          commit = `[${composition.slice(0, space || composition.length)}]`;
+          composition = composition.slice(commit.length - 2);
+        } else if (space === 'turned') {
+          composition = `${letters}#${spaces}`;
+        }
       }
     }
     const result: KeyboardEngineResult = {
-      revision: ++revision, handled: code !== 'Space' || provider.handles, composition, compositionCaret: composition.length,
-      candidates: composition && provider.candidates ? [{ index: 0, text: `[${composition}]` }] : [], next: null, commit,
+      revision: ++revision, handled: code !== 'Space' || space !== 'ignored', composition, compositionCaret: composition.length,
+      candidates: composition ? [{ index: 0, text: `[${composition}]` }] : [], next: null, commit,
     };
     return Promise.resolve(result);
   };
@@ -612,15 +679,16 @@ async function sendInExternal(letters: string, provider: { chunk: number; candid
   return { spaces, sent: r.sent[0]?.payload.text, text: r.last.text, composition: r.last.composition };
 }
 
-test('外接输入引擎的发送：没有候选的输入串逐段按空格上屏；空格之后有候选或提供方未处理空格时只按一次；最多按 8 次', async () => {
-  assert.deepEqual(await sendInExternal('abcde', { chunk: 2, candidates: false, handles: true }),
-    { spaces: 3, sent: '[ab][cd][e]', text: '[ab][cd][e]', composition: '' });
-  assert.deepEqual(await sendInExternal('abcd', { chunk: 2, candidates: true, handles: true }),
-    { spaces: 1, sent: '[ab]', text: '[ab]', composition: 'cd' });
-  assert.deepEqual(await sendInExternal('ab', { chunk: 0, candidates: false, handles: false }),
-    { spaces: 1, sent: '', text: '', composition: 'ab' });
-  assert.deepEqual(await sendInExternal('abcdefghij', { chunk: 1, candidates: false, handles: true }),
-    { spaces: 8, sent: '[a][b][c][d][e][f][g][h]', text: '[a][b][c][d][e][f][g][h]', composition: 'ij' });
+test('外接输入引擎的发送：其余部分仍有候选时继续按空格，直到没有未完成的输入；提供方未处理空格时立即停下，空格不结束输入时按满 8 次，剩余的输入串原样上屏', async () => {
+  assert.deepEqual(await sendInExternal('abcde', 2), { spaces: 3, sent: '[ab][cd][e]', text: '[ab][cd][e]', composition: '' });
+  assert.deepEqual(await sendInExternal('ab', 'ignored'), { spaces: 1, sent: 'ab', text: 'ab', composition: '' });
+  assert.deepEqual(await sendInExternal('ab', 'kept'), { spaces: 8, sent: 'ab', text: 'ab', composition: '' });
+  assert.deepEqual(await sendInExternal('abcdefghij', 1),
+    { spaces: 8, sent: '[a][b][c][d][e][f][g][h]ij', text: '[a][b][c][d][e][f][g][h]ij', composition: '' });
+});
+
+test('外接输入引擎的发送：空格用于转换的提供方同样按满 8 次，上屏的是最后显示的输入串', async () => {
+  assert.deepEqual(await sendInExternal('ab', 'turned'), { spaces: 8, sent: 'ab#8', text: 'ab#8', composition: '' });
 });
 
 test('Tab 和 text：输入中的内容上屏后插入', async () => {
@@ -631,6 +699,23 @@ test('Tab 和 text：输入中的内容上屏后插入', async () => {
   await r.type('a');
   await r.kb.act({ kind: 'text', text: '♪' });
   assert.equal(r.last.text, '[ni]    [a]♪');
+  await r.kb.stop();
+});
+
+test('Tab、text、大写字母、语音输入的整句：光标在输入串中间时，整个输入串上屏后插入', async () => {
+  const r = await ready('zh');
+  const insert: (() => Promise<void> | void)[] = [
+    () => r.key('Tab'), () => r.kb.act({ kind: 'text', text: '♪' }), () => r.key('KeyA', true), () => r.kb.dictated('整句', true),
+  ];
+  for (const act of insert) {
+    await r.type('nihao');
+    await r.key('ArrowLeft');
+    await r.key('ArrowLeft');
+    await act();
+    await r.settle();
+    assert.equal(r.last.composition, '');
+  }
+  assert.equal(r.last.text, '[nihao]    [nihao]♪[nihao]A[nihao]整句');
   await r.kb.stop();
 });
 
@@ -655,15 +740,21 @@ test('假名模式：不出候选，回车和空格上屏输入串；片假名�
   assert.equal(r.last.composition, 'カナa');
   await r.key('Space');
   assert.equal(r.last.text, 'かなaかa1カナa');
+  // 取输入串之前光标移到末尾
+  assert.deepEqual(r.ime.keys.slice(-2), ['a', 'End']);
   await r.kb.stop();
 });
 
-test('日语汉字模式：输入中的回车交给 rime', async () => {
+test('日语汉字模式：输入中的回车交给 rime，光标在输入串中间时整个输入串上屏', async () => {
   const r = await ready('ja');
   await r.type('ka');
   await r.key('Enter');
   assert.equal(r.last.text, 'ka');
   assert.equal(r.ime.kinds.at(-1), 'key');
+  await r.type('kana');
+  await r.key('ArrowLeft');
+  await r.key('Enter');
+  assert.deepEqual([r.last.text, r.last.composition], ['kakana', '']);
   await r.kb.stop();
 });
 

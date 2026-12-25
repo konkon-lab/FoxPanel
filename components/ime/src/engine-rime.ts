@@ -3,7 +3,7 @@
 import type { CandidateSlice, KeyboardStatus, KeyCode } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import type { ImePort } from './client.ts';
-import { candidateIndex, COMMIT_SPACES, NO_MORE, type EngineHost, type InputEngine } from './engine.ts';
+import { candidateIndex, commitBySpace, commitShown, COMMIT_SPACES, NO_MORE, type EngineHost, type InputEngine } from './engine.ts';
 import type { KeyMeaning } from './keys.ts';
 import type { ImeReply, ImeResult, SessionRequest } from './protocol.ts';
 import type { RimePaths } from './rime.ts';
@@ -185,19 +185,23 @@ export class RimeEngine implements InputEngine {
     await this.ask({ kind: 'select', index });
   }
 
-  // 上屏第一个候选(剩下没有候选的部分也一起上屏)；不出候选的模式上屏输入串
+  // 光标移到输入串末尾：此后第一个候选对应整个输入串，显示的输入串、回车上屏的文字包含光标之后的部分
+  private async toEnd(): Promise<void> {
+    await this.ask({ kind: 'key', name: 'End' });
+  }
+
+  // 按一次空格；请求出错时返回 false
+  private async pressSpace(): Promise<boolean> {
+    return await this.ask({ kind: 'key', name: 'space' }) !== null;
+  }
+
+  // 光标移到输入串末尾后结束输入：不出候选的模式上屏输入串，其余以空格上屏
   async commit(): Promise<void> {
     const host = this.host;
     if (!host.composing) return;
-    if (this.kana) {
-      const kana = host.composition;
-      await this.ask({ kind: 'clear' });
-      return host.insert(kana);
-    }
-    for (let i = 0; i < COMMIT_SPACES && host.composing; i++) {
-      await this.ask({ kind: 'key', name: 'space' });
-      if (host.candidates.length) break;
-    }
+    await this.toEnd();
+    const discard = (): Promise<void> => this.discard();
+    return this.kana ? commitShown(host, discard) : commitBySpace(host, () => this.pressSpace(), discard);
   }
 
   // rime 无法使用、清除失败时仍清除显示的输入串和候选
@@ -237,7 +241,7 @@ export class RimeEngine implements InputEngine {
       return host.insert(m.char);
     }
     if (m.digit || (space && !host.composing)) return host.insert(m.char);
-    if (space) return this.commit();
+    if (space) return this.space();
     if (m.letter && shift) {
       // 大写字母直接插入，输入中的内容在它前面上屏
       await this.commit();
@@ -253,13 +257,28 @@ export class RimeEngine implements InputEngine {
     if (r && !r.handled) host.insert(m.char);
   }
 
+  // 输入中的空格键：上屏第一个候选，其余部分仍有候选时停下，由用户继续选，没有候选时随下一次空格原样上屏。
+  // 不出候选的模式上屏输入串
+  private async space(): Promise<void> {
+    const host = this.host;
+    if (this.kana) return this.commit();
+    for (let i = 0; i < COMMIT_SPACES && host.composing; i++) {
+      if (!await this.pressSpace() || host.candidates.length) break;
+    }
+  }
+
   // 输入中的回车和编辑键
   private async editInRime(code: KeyCode): Promise<void> {
     if (code === 'Enter') {
-      // 不出候选的模式上屏输入串；其余按语言包：交给 rime(日语上屏假名)或上屏字母
+      // 不出候选的模式上屏输入串；其余按语言包：交给 rime(日语上屏假名，rime 只上屏光标之前的部分)或上屏字母
       if (this.kana) return this.commit();
       const { pack } = this.host;
-      await this.ask(pack.engine === 'rime' && pack.enter === 'rime' ? { kind: 'key', name: 'Return' } : { kind: 'raw' });
+      if (pack.engine !== 'rime' || pack.enter !== 'rime') {
+        await this.ask({ kind: 'raw' });
+        return;
+      }
+      await this.toEnd();
+      await this.ask({ kind: 'key', name: 'Return' });
       return;
     }
     const name = RIME_EDIT[code];

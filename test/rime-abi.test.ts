@@ -114,7 +114,7 @@ test('rime.ts 的各操作依次调用的函数，和传入的会话、序号、
     ['选方案', 'clear_composition 7', 'select_schema 7 luna', 'set_option 7 simplification 1'],
     ['再选同一方案', 'set_option 7 simplification 0'],
     ['按键', 'simulate_key_sequence 7 {Return}'],
-    ['字符', 'process_key 7 97 0'],
+    ['字符', 'get_caret_pos 7', 'get_input 7', 'get_context 7 (内存)', 'free_context (内存)', 'process_key 7 97 0', 'get_input 7'],
     ['取上屏文字', 'get_commit 7 (内存)', 'free_commit (内存)'],
     ['取输入串', 'get_context 7 (内存)', 'free_context (内存)'],
     ['取原始输入', 'get_input 7'],

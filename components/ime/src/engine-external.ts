@@ -3,7 +3,7 @@
 
 import type { CandidateSlice, KeyboardEngineCalls, KeyboardEngineResult, KeyboardEngineState, KeyboardEngineUpdate, KeyCode, Remote } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
-import { candidateIndex, COMMIT_SPACES, NO_MORE, type EngineHost, type InputEngine } from './engine.ts';
+import { candidateIndex, commitBySpace, NO_MORE, type EngineHost, type InputEngine } from './engine.ts';
 import { inputOf, readEngineResult, readSlice } from './external.ts';
 import type { KeyMeaning } from './keys.ts';
 
@@ -96,12 +96,9 @@ export class ExternalEngine implements InputEngine {
     await this.ask(input => this.remote.call('select', input, index));
   }
 
-  // 上屏第一个候选(剩下没有候选的部分也一起上屏)
-  async commit(): Promise<void> {
-    for (let i = 0; i < COMMIT_SPACES && this.host.composing; i++) {
-      const result = await this.press('Space');
-      if (!result?.handled || result.candidates.length) break;
-    }
+  // 以空格结束输入；提供方的空格不结束输入时，剩余的输入照显示的样子上屏
+  commit(): Promise<void> {
+    return commitBySpace(this.host, async () => (await this.press('Space'))?.handled === true, () => this.discard());
   }
 
   async discard(): Promise<void> {

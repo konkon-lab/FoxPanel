@@ -245,13 +245,14 @@ export interface KeyboardEngineState {
 
 // 远程服务 keyboard-engine 能调的方法。input = 键盘当前语言在引擎里的 id；出错时调用失败
 export interface KeyboardEngineCalls {
-  // 一个键，不带 Shift(Shift 打出的字符输入法组件自己插入)。输入法组件结束输入(发送、Tab、插入文字之前)时发 Space，最多 8 次：
-  // 引擎的空格要把第一个候选上屏
+  // 一个键，不带 Shift(Shift 打出的字符输入法组件自己插入)。输入法组件结束输入(发送、Tab、插入文字之前)时发 Space，直到没有未完成的输入：
+  // 结果里仍有候选时继续发，handled 为假或调用失败时停下，最多 8 次。引擎的空格要把第一个候选上屏(可每次一段)；
+  // 空格用于转换、更换候选的引擎会被发满 8 次。停下时仍有未完成的输入，显示的输入串由输入法组件插入输入框，随后调 cancel
   key(input: string, code: KeyCode): KeyboardEngineResult;
   select(input: string, index: number): KeyboardEngineResult;    // 选候选；index 不在当前这批候选中时不选择，返回当前的输入状态
   // 从 after 这个位置往后续取候选，最多 limit 个；候选已更新时返回空结果，新的候选经状态中的 update 提供
   candidateSlice(input: string, after: number, limit: number): CandidateSlice;
-  cancel(input: string): KeyboardEngineResult;                   // 丢弃未完成的输入
+  cancel(input: string): KeyboardEngineResult;                   // 丢弃未完成的输入(含结束输入时空格未能上屏的部分)
   reset(): KeyboardEngineResult;                                 // 键盘不用这个引擎了(换了语言、面板收起)：结束会话，释放占用的资源
 }
 
