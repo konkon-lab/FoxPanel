@@ -2,6 +2,8 @@
 
 import { parentPort } from 'node:worker_threads';
 import { errorText } from '../../_shared/util.ts';
+import koffi from '../../_shared/worker-koffi.ts';
+import { codePages, lostPath } from './code-page.ts';
 import { hasEmoji } from './emoji.ts';
 import { Rime } from './rime.ts';
 import type { ImeMessage, ImeReply, ImeRequest, ImeResult, ToWorker } from './protocol.ts';
@@ -23,6 +25,9 @@ function state(r: Rime, commit: string | null): ImeResult {
 
 function handle(req: ImeRequest): ImeReply {
   if (req.kind === 'init') {
+    const { shared, user, prebuilt, staging } = req.paths;
+    const lost = lostPath(codePages(koffi), [shared, user, prebuilt, staging]);
+    if (lost) throw new Error(`code page ${String(lost.codePage)} cannot represent the path ${lost.path}`);
     rime = new Rime(req.paths);
     return undefined;
   }

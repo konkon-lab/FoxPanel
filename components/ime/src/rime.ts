@@ -113,7 +113,7 @@ export class Rime {
       this.keep.push(b);
       return b;
     };
-    // min_log_level 2 = 只记错误；log_dir 为空串 = 写到标准错误，不写文件(rime 写日志文件时按系统代码页解读路径，路径带中文时可能崩溃)
+    // min_log_level 2 = 只记错误；log_dir 为空串 = 写到标准错误，不写文件(rime 写日志文件时按进程代码页解读路径，路径带中文时可能崩溃)
     const traits = {
       data_size: dataSize(RimeTraits), shared_data_dir: str(paths.shared), user_data_dir: str(paths.user),
       distribution_name: str('FoxPanel'), distribution_code_name: str('foxpanel'), distribution_version: str('1'), app_name: str('rime.foxpanel'),

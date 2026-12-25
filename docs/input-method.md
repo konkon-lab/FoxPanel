@@ -40,6 +40,7 @@
 | `rime-files.ts` | 写进 rime 用户目录的内置方案补丁和日文的词典表 |
 | `emoji.ts` | 判断文字里是否含有 emoji |
 | `client.ts`、`worker.ts`、`protocol.ts`、`rime.ts`、`rime-api.ts` | rime 工作线程：调用端、线程入口、消息、librime 绑定(线程里的 koffi 由 `components/_shared/worker-koffi.ts` 加载)、librime 函数表里的函数名顺序(`scripts/gen-rime.ts` 从头文件生成) |
+| `code-page.ts` | 进程代码页能否表示 rime 用的各个路径(工作线程初始化之前核对) |
 | `hangul.ts`、`korean.ts`、`hanja.ts` | 韩文两套式拼字、韩文输入、韩文汉字词库 |
 | `sogou.ts` | 搜狗用户词库的解析 |
 | `window.ts`、`LangSection.vue`、`state.ts`、`channels.ts`、`locales.ts`、`i18n.ts` | 主窗口部分，它读取的状态和使用的总线频道，文案 |
@@ -89,7 +90,7 @@
 
 rime 自己的日志只记错误，写到组件进程的标准错误，由宿主记入运行日志。
 
-数据文件夹或程序目录的路径含有系统代码页无法表示的字符时(例如英文 Windows 上用户名为中文)，librime 初始化时会使组件进程崩溃。
+librime 按进程代码页转换路径。安装版的主程序在清单中声明进程代码页为 UTF-8(见 [打包和更新](release.md) 的「安装包」)，数据文件夹和程序目录的路径可含任意字符。进程代码页不是 UTF-8 时(从源码运行、Windows 10 1903 之前的系统)，工作线程在初始化之前核对共享数据、用户、预编译数据、编译结果四个目录的路径(`code-page.ts`)：有进程代码页无法表示的字符时(例如英文 Windows 上用户名为中文)初始化失败，运行日志记 `ime init failed: code page <代码页> cannot represent the path <路径>`，键盘状态为 `failed`。
 
 组件往 rime 用户目录写这几个文件：三个方案补丁和日文的词典表(`rime-files.ts`)在组件启动时写，`default.custom.yaml` 在每次同步语言组件时写(见「语言组件」)。内容未变化时不改写文件(rime 部署时按配置文件的修改时间决定方案要不要重新编译)：
 

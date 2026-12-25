@@ -9,7 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { workerLink } from '../components/_shared/worker-link.ts';
 import type { KoffiSetup } from '../components/_shared/worker-koffi.ts';
+import koffi from 'koffi';
 import { ImeClient } from '../components/ime/src/client.ts';
+import { codePages } from '../components/ime/src/code-page.ts';
 import { hasEmoji } from '../components/ime/src/emoji.ts';
 import type { CandidateSlice } from '@konkon-lab/foxpanel-sdk';
 import type { ImeResult } from '../components/ime/src/protocol.ts';
@@ -41,8 +43,9 @@ function writeSchema(dir: string, id: string, words: readonly string[]): void {
 }
 
 // 已初始化的工作线程和它用的文件夹；fill 写入共享数据目录和用户目录
-async function startWith(t: TestContext, fill: (shared: string, user: string) => void): Promise<{ ime: ImeClient; paths: RimePaths }> {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-rime-'));   // 名字只用 ASCII：系统代码页无法表示的字符会使 librime 崩溃
+// prefix 是临时文件夹名字的开头
+async function startWith(t: TestContext, fill: (shared: string, user: string) => void, prefix = 'foxpanel-rime-'): Promise<{ ime: ImeClient; paths: RimePaths }> {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const dir = (name: string): string => {
     const p = path.join(root, name);
     fs.mkdirSync(p);
@@ -60,12 +63,13 @@ async function startWith(t: TestContext, fill: (shared: string, user: string) =>
 }
 
 // 有 first、second、long 三个方案
-const start = async (t: TestContext): Promise<ImeClient> => (await startWith(t, (shared, user) => {
+const fillThree = (shared: string, user: string): void => {
   fs.writeFileSync(path.join(shared, 'default.yaml'), 'config_version: "1"\nschema_list:\n  - schema: first\n  - schema: second\n  - schema: long\n');
   writeSchema(user, 'first', FIRST);
   writeSchema(user, 'second', SECOND);
   writeSchema(user, 'long', LONG);
-})).ime;
+};
+const start = async (t: TestContext): Promise<ImeClient> => (await startWith(t, fillThree)).ime;
 
 // 内置的日文方案，和组件写进用户目录的文件；词典的每张表只有几个词
 const JA_TABLES: Readonly<Record<string, readonly string[]>> = {
@@ -120,6 +124,21 @@ test('rime：选择方案和开关；重新部署、导入词库之后(出错时
   await ime.request({ kind: 'key', name: 'a' });
   assert.equal((await use('second', false)).composition, 'a');
   assert.equal((await ime.request({ kind: 'select', index: 1 })).commit, SECOND[1]);
+});
+
+test('路径含中文和韩文：进程代码页可表示时部署、打字、写用户词库均正常；无法表示时初始化失败并写明原因，线程不崩溃', { skip }, async t => {
+  const NAME = 'foxpanel-用户-사용자-';
+  const pages = codePages(koffi);
+  if (!pages.representable(NAME, pages.current())) {
+    await assert.rejects(startWith(t, fillThree, NAME), /code page \d+ cannot represent the path .*foxpanel-用户-사용자-/);
+    return;
+  }
+  const { ime, paths } = await startWith(t, fillThree, NAME);
+  await ime.request({ kind: 'schema', id: 'first', switches: { ascii_mode: false } });
+  assert.deepEqual((await ime.request({ kind: 'key', name: 'a' })).candidates.map(c => c.text), FIRST);
+  assert.equal((await ime.request({ kind: 'key', name: 'space' })).commit, FIRST[0]);
+  assert.ok(fs.readdirSync(paths.staging).some(f => f.startsWith('first.')));
+  assert.deepEqual(fs.readdirSync(paths.user).filter(f => f.endsWith('.userdb')), ['first.userdb']);
 });
 
 test('rime：候选的开头 200 个随输入状态给出，其余按序号续取；续取不改变输入状态，续取到的候选可选', { skip }, async t => {
