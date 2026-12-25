@@ -80,11 +80,15 @@
 | 程序目录 `vendor/rime/data/` | 内置的方案和词库(rime 的共享数据目录)：四叶草拼音 `clover`、英文 `easy_en`、日语 `jaroomaji`、OpenCC 等 |
 | 程序目录 `vendor/rime/hanja.txt` | 韩文汉字词库 |
 | 数据文件夹 `rime/data/` | rime 用户目录：语言组件的方案文件、程序写的补丁、用户词 |
-| 数据文件夹 `rime/build/`、`rime/prebuilt/`、`rime/log/` | 部署产物、预编译数据目录、rime 的日志(只记错误) |
+| 数据文件夹 `rime/build/`、`rime/prebuilt/` | 部署产物、预编译数据目录 |
 | 数据文件夹 `rime/lang-files.json` | 各语言组件放进用户目录的文件清单 |
 | 组件自己的数据(`ctx.storage`) | `settings`：键盘设置；`sogouWords`：已导入的搜狗词条数 |
 
 `vendor/rime` 由 `npm run vendor:rime` 下载(见 [打包和更新](release.md))。没有 `rime.dll` 时往运行日志记 `missing vendor/rime, run npm run vendor:rime`，rime 不启动。
+
+rime 自己的日志只记错误，写到组件进程的标准错误，由宿主记入运行日志。
+
+数据文件夹或程序目录的路径含有系统代码页无法表示的字符时(例如英文 Windows 上用户名为中文)，librime 初始化时会使组件进程崩溃。
 
 组件往 rime 用户目录写这几个文件：三个方案补丁和日文的词典表(`rime-files.ts`)在组件启动时写，`default.custom.yaml` 在每次同步语言组件时写(见「语言组件」)。内容未变化时不改写文件(rime 部署时按配置文件的修改时间决定方案要不要重新编译)：
 

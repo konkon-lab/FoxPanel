@@ -47,9 +47,9 @@ export default {
     const rimeRoot = path.join(ctx.dataDir, 'rime');
     const rimePaths = {
       dll: path.join(vendor, 'rime.dll'), shared: `${path.join(vendor, 'data')}${path.sep}`, user: path.join(rimeRoot, 'data'),
-      prebuilt: path.join(rimeRoot, 'prebuilt'), staging: path.join(rimeRoot, 'build'), log: path.join(rimeRoot, 'log'),
+      prebuilt: path.join(rimeRoot, 'prebuilt'), staging: path.join(rimeRoot, 'build'),
     };
-    for (const p of [rimePaths.user, rimePaths.prebuilt, rimePaths.staging, rimePaths.log]) fs.mkdirSync(p, { recursive: true });
+    for (const p of [rimePaths.user, rimePaths.prebuilt, rimePaths.staging]) fs.mkdirSync(p, { recursive: true });
     for (const [file, text] of Object.entries(RIME_FILES)) writeIfChanged(path.join(rimePaths.user, file), text);
     const files = new LangFiles({ user: rimePaths.user, shared: rimePaths.shared, record: path.join(rimeRoot, 'lang-files.json') }, Object.keys(RIME_FILES));
     const hasRime = fs.existsSync(rimePaths.dll);

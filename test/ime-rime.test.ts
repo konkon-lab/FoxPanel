@@ -29,13 +29,13 @@ const JA_TABLES: Readonly<Record<string, readonly string[]>> = {
 
 // 已初始化的工作线程和它用的文件夹：内置的日文方案，和组件写进用户目录的文件；选着日文方案
 async function start(t: TestContext): Promise<{ ime: ImeClient; paths: RimePaths }> {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-输入法-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-rime-'));   // 名字只用 ASCII：系统代码页无法表示的字符会使 librime 崩溃
   const dir = (name: string): string => {
     const p = path.join(root, name);
     fs.mkdirSync(p);
     return p;
   };
-  const paths = { dll: DLL, shared: dir('shared'), user: dir('user'), prebuilt: dir('prebuilt'), staging: dir('build'), log: dir('log') };
+  const paths = { dll: DLL, shared: dir('shared'), user: dir('user'), prebuilt: dir('prebuilt'), staging: dir('build') };
   for (const f of ['default.yaml', 'key_bindings.yaml', 'punctuation.yaml', 'jaroomaji.schema.yaml', 'jaroomaji.dict.yaml']) fs.copyFileSync(path.join(DATA, f), path.join(paths.shared, f));
   for (const [name, words] of Object.entries(JA_TABLES)) {
     fs.writeFileSync(path.join(paths.shared, `jaroomaji.${name}.dict.yaml`), ['---', `name: jaroomaji.${name}`, 'version: "1"', 'sort: by_weight', '...', '', ...words, ''].join('\n'));

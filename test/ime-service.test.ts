@@ -162,7 +162,7 @@ class Rig {
       log: text => { this.logs.push(text); },
       ime: this.ime,
       engine: (pack, request) => this.engine(pack, request),
-      rimePaths: { dll: '', shared: '', user: '', prebuilt: '', staging: tmp, log: '' },
+      rimePaths: { dll: '', shared: '', user: '', prebuilt: '', staging: tmp },
       hanjaFile,
       packs: () => this.packs,
       uiLang: () => 'zh-Hans',
