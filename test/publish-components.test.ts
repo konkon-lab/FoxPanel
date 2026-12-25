@@ -1,10 +1,10 @@
-// 发布预装组件的脚本(scripts/publish-components.ts)：读构建产物、和仓库比出还没发布的和内容变了没升版本号的、让镜像同步。
+// 发布预装组件的脚本(scripts/publish-components.ts)：读构建产物、和仓库比出还没发布的和内容变了没升版本号的、确认镜像里有各个版本。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bundled, contentHash, review, syncMirror, type Published } from '../scripts/publish-components.ts';
+import { bundled, contentHash, review, syncMirror, type Bundled, type Mirror, type Published } from '../scripts/publish-components.ts';
 import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { writePack } from './pack-helpers.ts';
 
@@ -126,14 +126,82 @@ test('和仓库比：内容一样、但要求的宿主版本范围不含当前�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('让镜像同步：每个包发一个请求；状态码不是 2xx、请求出错的报出来', async () => {
-  const asked: string[] = [];
-  const failed = await syncMirror(['@test/a', '@test/b', '@test/c'], url => {
-    asked.push(url);
-    return url.includes('/b/') ? Promise.resolve(500) : url.includes('/c/') ? Promise.reject(new Error('offline')) : Promise.resolve(201);
+// 假的镜像仓库：wait 之后为下一轮；at 给出各个包的 2.0.0 从第几轮起能取得(此前只有 1.0.0)，down 是查询和同步请求均出错的轮次
+class FakeMirror implements Mirror {
+  round = 1;
+  readonly checked: string[] = [];
+  readonly synced: string[] = [];
+  private readonly at: Readonly<Record<string, number>>;
+  private readonly down: readonly number[];
+
+  constructor(at: Readonly<Record<string, number>>, down: readonly number[] = []) {
+    this.at = at;
+    this.down = down;
+  }
+
+  private async note(list: string[], name: string): Promise<void> {
+    list.push(`${this.round} ${name}`);
+    if (this.down.includes(this.round)) await Promise.reject(new Error('offline'));
+  }
+
+  async versions(name: string): Promise<Published> {
+    await this.note(this.checked, name);
+    return this.round >= (this.at[name] ?? Infinity) ? { '1.0.0': 'old', '2.0.0': 'new' } : { '1.0.0': 'old' };
+  }
+
+  sync(name: string): Promise<void> {
+    return this.note(this.synced, name);
+  }
+
+  wait(): Promise<void> {
+    this.round += 1;
+    return Promise.resolve();
+  }
+}
+
+const release = (name: string): Bundled => ({ ids: [name], pack: false, dir: '', name, version: '2.0.0' });
+
+test('确认镜像里有各个版本：已有的不请求同步，缺少的每一轮重新请求，直到能取得', async () => {
+  const mirror = new FakeMirror({ a: 1, b: 2, c: 3 });
+  const logs: string[] = [];
+  assert.deepEqual(await syncMirror(['a', 'b', 'c'].map(release), mirror, text => logs.push(text)), []);
+  assert.deepEqual(mirror.checked, ['1 a', '1 b', '1 c', '2 b', '2 c', '3 c']);
+  assert.deepEqual(mirror.synced, ['1 b', '1 c', '2 c']);
+  assert.deepEqual(logs, ['镜像仓库里还没有，请求同步：b@2.0.0 c@2.0.0', '镜像仓库里还没有，请求同步：c@2.0.0']);
+});
+
+test('确认镜像里有各个版本：查询、请求出错的写进日志，下一轮再试；到时仍取不到的列出来', async () => {
+  const mirror = new FakeMirror({ a: 1 }, [1]);
+  const logs: string[] = [];
+  const left = await syncMirror(['a', 'b'].map(release), mirror, text => logs.push(text));
+  assert.deepEqual(left.map(b => b.name), ['b']);
+  assert.deepEqual(logs.slice(0, 5), ['a：offline', 'b：offline', '镜像仓库里还没有，请求同步：a@2.0.0 b@2.0.0', 'a：offline', 'b：offline']);
+  assert.deepEqual([mirror.checked.filter(c => c.endsWith(' b')).length, mirror.synced.filter(c => c.endsWith(' b')).length], [20, 19]);
+});
+
+test('确认镜像里有各个版本：各个包同时查询、同时请求同步', async () => {
+  let waiting: (() => void)[] = [];
+  let round = 1;
+  // 三个包的调用均到了才一起完成；逐个调用时第一个就等不到
+  const together = (): Promise<void> => new Promise(resolve => {
+    waiting.push(resolve);
+    if (waiting.length < 3) return;
+    for (const done of waiting) done();
+    waiting = [];
   });
-  assert.deepEqual(asked.map(u => u.split('/-/package/')[1]), ['@test/a/syncs', '@test/b/syncs', '@test/c/syncs']);
-  assert.deepEqual(failed, ['@test/b', '@test/c']);
+  const mirror: Mirror = {
+    versions: async () => {
+      await together();
+      return round === 2 ? { '2.0.0': 'new' } : {};
+    },
+    sync: together,
+    wait: () => {
+      round += 1;
+      return Promise.resolve();
+    },
+  };
+  assert.deepEqual(await syncMirror(['a', 'b', 'c'].map(release), mirror, () => {}), []);
+  assert.equal(round, 2);
 });
 
 test('package.json 的命令：打安装包不跑要联网的检查，发布预装组件的命令先构建', () => {

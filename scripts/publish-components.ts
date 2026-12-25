@@ -1,17 +1,18 @@
 // 把预装组件发到 npm：dist/components/ 下每个预装组件、dist/packs/ 下每个预装的组合包各是一个 npm 包的内容，仓库里还没有这个版本的打成 .tgz 后 npm publish。
 // 安装包中包含的每个版本均须预先发布：程序在组件项目中按精确版本引用它们，yarn 无法从仓库获取时，市场无法安装或切换版本。
 // 仓库里已经有这个版本的，将其文件与构建产物比对：不一致即表示内容已变更而版本号未提升，报错(同一版本号无法重复发布)。
-// 发布之后让镜像仓库(程序默认用的组件来源)同步这些包，镜像里才取得到新版本。
-// 用法：node scripts/publish-components.ts            发布还没发布的版本并让镜像同步(要先 npm run build，npm 要已登录或在发版流程里)
+// 发布之后确认镜像仓库(程序默认用的组件来源)里有全部预装组件的版本：缺少的请求同步并等待，到时仍缺少的报错。
+// 用法：node scripts/publish-components.ts            发布还没发布的版本并确认镜像里都有(要先 npm run build，npm 要已登录或在发版流程里)
 //       node scripts/publish-components.ts --dry-run  只列出哪些要发布、哪些内容变了没升版本号
 //       node scripts/publish-components.ts --check    只检查：有没发布的版本、有内容变了没升版本号的就报错
-//       node scripts/publish-components.ts --sync     只让镜像同步全部预装组件的包
+//       node scripts/publish-components.ts --sync     只确认镜像里有全部预装组件的版本，缺少的请求同步
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { readPackage } from '../src/main/components/preinstalled.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { packageIds, packDirs, TAR } from '../src/main/components/package.ts';
@@ -25,7 +26,9 @@ const DIR = path.join(root, 'dist', 'components');        // 构建好的预装�
 const PACKS = path.join(root, 'dist', 'packs');           // 构建好的预装组合包
 const OUT = path.join(root, 'release', 'components');     // 打出的 .tgz
 const REGISTRY = 'https://registry.npmjs.org';
-const MIRROR_SYNC = 'https://registry-direct.npmmirror.com';   // 镜像仓库接收同步请求的地址
+const MIRROR = 'https://registry-direct.npmmirror.com';    // 镜像仓库的源站：接收同步请求，读取时不经过 CDN 的缓存
+const MIRROR_CHECKS = 20;                                  // 最多查镜像这么多次
+const MIRROR_WAIT_MS = 30_000;                             // 两次查询之间的等待(毫秒)
 const FETCH_TIMEOUT_MS = 20_000;                           // 一次网络请求最多等这么久(毫秒)
 const FLAGS = ['--dry-run', '--check', '--sync'];
 const PACKAGE_JSON = 'package.json';
@@ -46,6 +49,13 @@ export type Published = Record<string, string>;
 export interface Registry {
   versions(name: string): Promise<Published>;    // 一个包已有的版本；没有这个包时为空
   unpack(url: string): Promise<string>;          // 下载一个包文件并解开，返回包内容所在的文件夹
+}
+
+// 对镜像仓库的操作和两次查询之间的等待，测试中以模拟实现替代
+export interface Mirror {
+  versions(name: string): Promise<Published>;    // 镜像里一个包已有的版本；没有这个包时为空
+  sync(name: string): Promise<void>;             // 请求镜像同步一个包
+  wait(): Promise<void>;
 }
 
 // 构建产物里预装的包(按预装列表的顺序，组合包排在它第一个组件的位置)：dir 下每个预装组件一个文件夹，packs 下每个组合包一个文件夹；
@@ -118,38 +128,58 @@ export async function review(list: readonly Bundled[], registry: Registry): Prom
   return { missing, changed };
 }
 
-// 让镜像仓库同步这些包；request 发一个 PUT，返回状态码。返回没请求成功的包名
-export async function syncMirror(names: readonly string[], request: (url: string) => Promise<number> = putStatus): Promise<string[]> {
-  const failed: string[] = [];
-  for (const name of names) {
-    const ok = await request(`${MIRROR_SYNC}/-/package/${name}/syncs`).then(status => status >= 200 && status < 300, () => false);
-    if (!ok) failed.push(name);
+// 使镜像仓库里有 list 的各个版本：缺少的请求同步，等待后再查，最多查 MIRROR_CHECKS 次；返回仍缺少的。
+// npm 上刚发布的版本要过几分钟才能取得，在此之前的同步请求取不到它，因此每次查到缺少都重新请求。
+// 各个包同时查询、同时请求，镜像没有响应时一次的耗时也不随包数增加；出错的写进日志，留到下一次
+export async function syncMirror(list: readonly Bundled[], mirror: Mirror, log: (text: string) => void): Promise<Bundled[]> {
+  const failed = (b: Bundled, e: unknown): void => log(`${b.name}：${errorText(e)}`);
+  let left = [...list];
+  for (let n = 1; ; n++) {
+    const found = await Promise.all(left.map(b => mirror.versions(b.name).catch((e: unknown): Published => {
+      failed(b, e);
+      return {};
+    })));
+    left = left.filter((b, i) => found[i]?.[b.version] === undefined);
+    if (!left.length || n === MIRROR_CHECKS) return left;
+    log(`镜像仓库里还没有，请求同步：${titles(left)}`);
+    await Promise.all(left.map(b => mirror.sync(b.name).catch((e: unknown) => failed(b, e))));
+    await mirror.wait();
   }
-  return failed;
 }
 
-// 发一个 PUT 请求，返回状态码
-async function putStatus(url: string): Promise<number> {
-  return (await fetch(url, { method: 'PUT', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })).status;
+// 各个包的包名和版本，列给人看
+const titles = (list: readonly Bundled[]): string => list.map(b => `${b.name}@${b.version}`).join(' ');
+
+// 一个仓库里一个包已有的版本：包信息里每个版本的 dist.tarball 是包文件的地址；没有这个包时为空
+async function publishedVersions(registry: string, name: string): Promise<Published> {
+  const res = await fetch(`${registry}/${name.replace('/', '%2f')}`, { headers: { accept: 'application/vnd.npm.install-v1+json' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (res.status === 404) return {};
+  if (!res.ok) throw new Error(`无法读取 ${name}：http ${res.status}`);
+  const raw: unknown = await res.json();
+  const versions = isObject(raw) ? raw['versions'] : undefined;
+  const out: Published = {};
+  for (const [version, info] of Object.entries(isObject(versions) ? versions : {})) {
+    const dist = isObject(info) ? info['dist'] : undefined;
+    if (isObject(dist) && typeof dist['tarball'] === 'string') out[version] = dist['tarball'];
+  }
+  return out;
 }
 
-// npm 仓库：包信息里每个版本的 dist.tarball 是包文件的地址；包文件解在 tmp 下，包内容在解出的 package/ 里
+// npmmirror 的镜像仓库
+const npmMirror: Mirror = {
+  versions: name => publishedVersions(MIRROR, name),
+  async sync(name) {
+    const res = await fetch(`${MIRROR}/-/package/${name}/syncs`, { method: 'PUT', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`无法请求同步：http ${res.status}`);
+  },
+  wait: () => sleep(MIRROR_WAIT_MS),
+};
+
+// npm 仓库；包文件解在 tmp 下，包内容在解出的 package/ 里
 function npmRegistry(tmp: string): Registry {
   let n = 0;
   return {
-    async versions(name) {
-      const res = await fetch(`${REGISTRY}/${name.replace('/', '%2f')}`, { headers: { accept: 'application/vnd.npm.install-v1+json' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      if (res.status === 404) return {};
-      if (!res.ok) throw new Error(`无法读取 ${name}：http ${res.status}`);
-      const raw: unknown = await res.json();
-      const versions = isObject(raw) ? raw['versions'] : undefined;
-      const out: Published = {};
-      for (const [version, info] of Object.entries(isObject(versions) ? versions : {})) {
-        const dist = isObject(info) ? info['dist'] : undefined;
-        if (isObject(dist) && typeof dist['tarball'] === 'string') out[version] = dist['tarball'];
-      }
-      return out;
-    },
+    versions: name => publishedVersions(REGISTRY, name),
     async unpack(url) {
       const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       if (!res.ok) throw new Error(`无法下载 ${url}：http ${res.status}`);
@@ -163,10 +193,12 @@ function npmRegistry(tmp: string): Registry {
   };
 }
 
-// 让镜像同步并报出没请求成功的；镜像同步失败不视为发布失败
-async function sync(list: readonly Bundled[]): Promise<void> {
-  const failed = await syncMirror(list.map(b => b.name));
-  console.log(`镜像仓库同步：请求了 ${list.length - failed.length} 个包${failed.length ? `，${failed.length} 个没请求成功：${failed.join(' ')}` : ''}`);
+// 使镜像仓库里有 list 的各个版本，返回是否都有；仍缺少的报出来
+async function mirrored(list: readonly Bundled[]): Promise<boolean> {
+  const left = await syncMirror(list, npmMirror, text => console.log(text));
+  if (left.length) console.error(`镜像仓库里仍没有 ${titles(left)}，稍后运行 node scripts/publish-components.ts --sync 再次确认`);
+  else console.log(`镜像仓库里有这 ${list.length} 个包的版本`);
+  return !left.length;
 }
 
 // 发布 list 里的各个版本，返回发布成功的
@@ -190,10 +222,7 @@ async function main(args: readonly string[]): Promise<number> {
     return 1;
   }
   const all = bundled(DIR, PACKS);
-  if (args.includes('--sync')) {
-    await sync(all);
-    return 0;
-  }
+  if (args.includes('--sync')) return await mirrored(all) ? 0 : 1;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-publish-'));
   try {
     const { missing, changed } = await review(all, npmRegistry(tmp));
@@ -203,8 +232,8 @@ async function main(args: readonly string[]): Promise<number> {
     if (args.includes('--dry-run')) return 0;
     if (args.includes('--check')) return missing.length || changed.length ? 1 : 0;
     const done = publish(missing);
-    if (done.length) await sync(done);
-    return done.length === missing.length && !changed.length ? 0 : 1;
+    const synced = await mirrored(all.filter(b => !missing.includes(b) || done.includes(b)));
+    return done.length === missing.length && !changed.length && synced ? 0 : 1;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -400,10 +400,10 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 - 读 `dist/components/` 下每个预装组件、`dist/packs/` 下每个组合包的包名和版本，到 `https://registry.npmjs.org` 查这个版本有没有。一个组合包是一项，排在它第一个组件在预装列表里的位置。
 - 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它是按程序版本生成的)。不一致即表示内容已变化而版本号没升，予以报告(组合包要升 `pack.json` 和包里各 `component.json` 的 `version`)，以退出码 1 结束。内容一样、但 npm 上这个版本要求的宿主版本范围不含当前程序版本的同样报告：程序升次版本号后，全部预装组件都要升版本号重新发布，否则用户卸载后从市场装不回来。
 - 还没有的打成 `release/components/<包名>-<版本>.tgz`，`npm publish --access public`。
-- 发布完向镜像仓库(`registry.npmmirror.com`，程序默认的组件来源)请求同步刚发布的包，镜像里才取得到新版本；请求失败时仅输出提示，不算发布失败。
-- `--dry-run` 只列出还没发布的和内容变了没升版本号的；`--check` 只检查，有其中任何一种就以退出码 1 结束；`--sync` 只向镜像请求同步全部预装组件的包。
+- 发布完确认镜像仓库(`registry.npmmirror.com`，程序默认的组件来源)里有全部预装组件的版本：缺少的请求同步，等 30 秒再查，最多查 20 次(约 10 分钟；各个包同时查询、同时请求，单次请求最长 20 秒，镜像没有响应时最多约 25 分钟)。npm 上刚发布的版本要过几分钟才能取得，在此之前的同步请求取不到它，所以每次查到缺少都重新请求。到时仍缺少的列出来，以退出码 1 结束；重新运行时，npm 上已有的版本不再发布，镜像里的仍全部确认一遍。查询和请求走镜像的源站 `registry-direct.npmmirror.com`，不经过 CDN(包信息在 CDN 上缓存 5 分钟)。
+- `--dry-run` 只列出还没发布的和内容变了没升版本号的；`--check` 只检查，有其中任何一种就以退出码 1 结束；`--sync` 不发布，只确认镜像里有全部预装组件的版本。
 
-仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时，发版工作流在打包之前跑 `npm run publish:components`：有发布失败的、内容变了而版本号没升的就停下，不打包。用 npm 的可信发布(OIDC)，不用令牌，做法和 SDK 类型包一样：
+仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时，发版工作流在打包之前跑 `npm run publish:components`：有发布失败的、内容变了而版本号没升的、镜像里取不到的就停下，不打包。用 npm 的可信发布(OIDC)，不用令牌，做法和 SDK 类型包一样：
 
 - 可信发布要在包已经存在后才能登记，所以每个包的第一个版本要手动发：本地 `npm login` 后 `npm run publish:components`。
 - 然后在每个包的 Settings → Trusted publishing 里登记 GitHub Actions：组织 `konkon-lab`、仓库 `FoxPanel`、工作流文件 `release.yml`，环境留空，允许 npm publish。新加一个预装组件或组合包时也要这样做一遍。
