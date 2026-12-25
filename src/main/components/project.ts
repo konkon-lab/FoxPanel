@@ -10,6 +10,7 @@ import { installedPackages } from './package.ts';
 
 export const NODE_MODULES = 'node_modules';   // 组件项目里放包的文件夹
 export const PACKAGE_JSON = 'package.json';
+const LINKS = '.yarn-state.yml';              // NODE_MODULES 里 yarn 的安装记录：各文件夹装着哪个包的哪个版本
 const NAME = 'foxpanel-components';           // package.json 的 name
 const SOURCE = 'market';                      // 运行日志里的来源
 
@@ -44,6 +45,11 @@ export class ComponentProject {
     const sorted = Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)));
     // type: module：组件文件夹里的入口文件是 ES 模块
     this.put(PACKAGE_JSON, JSON.stringify({ name: NAME, private: true, type: 'module', dependencies: sorted }, null, 2) + '\n');
+  }
+
+  // 删除 yarn 的安装记录，不经 yarn 更换包的文件夹时调用：yarn 不写入记录中已有的版本，没有记录时下次运行重写全部包的文件夹
+  forgetLinks(): void {
+    fs.rmSync(path.join(this.modules, LINKS), { force: true });
   }
 
   // 移除一个包：删除它的文件夹，再从依赖清单中移除；文件夹无法删除时抛出异常，依赖清单不变

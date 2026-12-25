@@ -140,6 +140,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
         ]);
         staging.clear();
         fs.cpSync(unit.src, staging.fresh, { recursive: true });
+        project.forgetLinks();
         staging.swapIn(dest);
         for (const name of others) {
           delete wanted[name];

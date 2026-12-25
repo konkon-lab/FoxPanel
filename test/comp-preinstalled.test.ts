@@ -108,6 +108,14 @@ test('预装组件：程序带的版本比上次装的新时更新；用户已�
   assert.equal(r.installed('yanuo.a'), '1.1.0');
   assert.deepEqual([r.deps(), r.record()], [{ '@test/foxpanel-component-a': '1.1.0' }, { '@test/foxpanel-component-a': '1.1.0' }]);
   assert.equal(r.logs.at(-1), 'info yanuo.a updated to 1.1.0');
+  // yarn 的安装记录只在更换了文件夹时删除：其中写的是更换之前的版本
+  const links = path.join(r.dir, 'node_modules', '.yarn-state.yml');
+  fs.writeFileSync(links, '');
+  r.install(['yanuo.a']);
+  assert.equal(fs.existsSync(links), true);
+  bundle(r.pre, 'yanuo.a', '1.2.0');
+  r.install(['yanuo.a']);
+  assert.deepEqual([r.installed('yanuo.a'), fs.existsSync(links)], ['1.2.0', false]);
   // 用户换成了更新的版本：程序带的版本再升、但不比它新，保持不变；记录的版本同步更新
   npmBundle(r.dir, 'yanuo.a', '3.0.0');
   bundle(r.pre, 'yanuo.a', '2.0.0');
