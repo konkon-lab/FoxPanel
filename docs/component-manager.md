@@ -14,13 +14,13 @@
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描各来源并写明每个组件的来源，按 id 查询，列出组合包和不能使用的包 |
 | `src/main/components/zip.ts` | 以 zip 安装的组件 `ZipComponents`：解压检查、安装、卸载和删除组件目录里的文件夹 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
-| `src/main/components/staging.ts` | 暂存文件夹 `Staging`：备好的内容以改名的方式整个换到目标位置，替换中断后放回旧文件夹；以 zip 安装、预装组件的安装和 yarn 换版本共用 |
+| `src/main/components/staging.ts` | 暂存文件夹 `Staging`：备好的内容以改名的方式整个换到目标位置，替换中断后放回旧文件夹；以 zip 安装和预装组件的安装共用 |
 | `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组树的收窄(`readGroups`)、装着的组件列入分组树(`withIds`)、分组树里组合包的位置(`packedGroups`)、按组件顺序排(`sortByTree`) |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
 | `src/main/components/protocol.ts` | `fox://` 协议 |
-| `src/main/components/project.ts`、`yarn.ts`、`market.ts` | 组件项目、在其中运行 yarn、npm 仓库，见 [组件市场](market.md) |
+| `src/main/components/project.ts`、`yarn.ts`、`snapshot.ts`、`market.ts` | 组件项目、在其中运行 yarn、运行之前的另存和失败时的恢复、npm 仓库，见 [组件市场](market.md) |
 | `src/main/settings.ts` | 配置文件 `config.json` 的读写；`Config` 持有当前的设置，`update` 保存成功后生效并通知主窗口 |
 | `src/main/datadir.ts` | 数据文件夹的目录浏览 |
 | `src/shared/public/manifest.ts` | 清单、面板声明和设置项的类型 |

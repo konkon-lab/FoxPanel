@@ -1,5 +1,5 @@
 // 暂存文件夹：备好一个组件或包的内容后整个换到目标位置，目标位置始终是完整的旧文件夹、完整的新文件夹，或不存在。
-// new/ 放备好的内容，old/ 放换下来的或另存的旧文件夹，target 记录 old/ 原来的位置；须和目标位置在同一个盘上(靠改名替换)。
+// new/ 放备好的内容，old/ 放换下来的旧文件夹，target 记录 old/ 原来的位置；须和目标位置在同一个盘上(靠改名替换)。
 // 替换期间程序退出、目标位置不存在时，下次使用或清除暂存文件夹之前把 old/ 放回该位置。
 
 import fs from 'node:fs';
@@ -45,7 +45,8 @@ export class Staging {
   clear(): void {
     const dest = this.kept();
     if (dest !== null && !fs.existsSync(dest)) {
-      this.putBack();
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.renameSync(this.old, dest);
       this.log(`restored ${dest} after an interrupted replacement`, 'warn');
     }
     // 记录最先删除：old/ 仅删除一部分时中断的，不再放回
@@ -66,19 +67,6 @@ export class Staging {
   swapIn(dest: string, from = this.fresh): void {
     if (fs.existsSync(dest)) this.mark(dest);
     replace(dest, from, this.old);
-  }
-
-  // 把 dest 另存一份到 old/，保留修改时间；dest 随后由其他程序改动，需要时以 putBack 换回
-  keep(dest: string): void {
-    fs.cpSync(dest, this.old, { recursive: true, preserveTimestamps: true });
-    this.mark(dest);
-  }
-
-  // 用 old/ 换回它原来位置上的文件夹，返回该位置；没有旧文件夹时为 null。失败时抛出异常
-  putBack(): string | null {
-    const dest = this.kept();
-    if (dest !== null) replace(dest, this.old, this.fresh);
-    return dest;
   }
 
   // 记录 old/ 应放回的位置

@@ -112,12 +112,6 @@ export function readPackage(dir: string): { name: string; version: string } | nu
   return isPackageName(name) && typeof version === 'string' ? { name, version } : null;
 }
 
-// 一个包文件夹的 package.json 写有它用到的 npm 包(dependencies)
-export function hasDependencies(dir: string): boolean {
-  const pkg = readJson(path.join(dir, 'package.json'));
-  return isObject(pkg) && isObject(pkg['dependencies']) && Object.keys(pkg['dependencies']).length > 0;
-}
-
 // 一个 node_modules 文件夹里装着的组件包和组合包：包名 → 版本；包名和所在文件夹不一致的不算
 export function installedPackages(modules: string): Record<string, string> {
   const inside = (dir: string): string[] => {

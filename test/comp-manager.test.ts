@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, system, writeComponent } from './comp-helpers.ts';
+import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, system, writeComponent, writeNpmPackage } from './comp-helpers.ts';
 import { POLICY } from '../src/main/ipc.ts';
 import { ManualClock } from './manual-clock.ts';
 import { ComponentManager, RELOAD_MS } from '../src/main/components/manager.ts';
@@ -40,8 +40,9 @@ function fakeYarn(id: string, manifest: Record<string, unknown>): typeof electro
     const pkg = JSON.parse(fs.readFileSync(file, 'utf8')) as { dependencies: Record<string, string> };
     assert.equal(cmd, 'add');
     const at = arg.lastIndexOf('@');
-    pkg.dependencies[arg.slice(0, at)] = arg.slice(at + 1);
-    writeComponent(path.join(cwd, 'node_modules'), id, manifest, arg.slice(0, at));
+    const [name, version] = [arg.slice(0, at), arg.slice(at + 1)];
+    pkg.dependencies[name] = version;
+    writeNpmPackage(cwd, name, version, id, manifest);
     fs.writeFileSync(file, JSON.stringify(pkg));
     setImmediate(() => p.emit('exit', 0));
     return p;
@@ -642,24 +643,47 @@ test('npm 安装完成后发现包内组件 id 与 package.json 不一致：卸�
   assert.deepEqual([r.manager.store.all.length, r.manager.project.dependencies(), r.settings().groups], [0, {}, []]);
 });
 
-test('npm 安装未通过校验而包文件夹无法删除：错误写明原因和残留的位置，该包不在依赖清单里，也不加载', async t => {
+test('npm 安装完成后文件夹里不是所选的版本：报错，依赖清单不写该版本', async t => {
+  const r = rig(t);
+  r.manager.start();
+  // yarn 以退出码 0 结束，文件夹里是另一个版本
+  electron.fork = (_file, _args, opts) => {
+    const p = new FakeProcess();
+    const cwd = opts.cwd ?? '';
+    writeNpmPackage(cwd, PACKAGE, '0.9.0', 'test.npm');
+    fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '1.0.0' } }));
+    setImmediate(() => p.emit('exit', 0));
+    return p;
+  };
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
+  assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }), { ok: false, error: `${PACKAGE} 安装后的版本是 0.9.0，不是所选的 1.0.0` });
+  assert.deepEqual([r.manager.store.all.length, r.manager.project.dependencies()], [0, {}]);
+});
+
+test('npm 安装未通过校验而包文件夹无法删除：错误写明原因和位置，该包不在依赖清单里，也不加载；可以删除之后的安装先清除残留的文件夹', async t => {
   const r = rig(t);
   r.manager.start();
   electron.fork = fakeYarn('test.other', {});
   t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
-  const left = path.join(r.dir, 'node_modules', PACKAGE);
+  const modules = path.join(r.dir, 'node_modules');
+  const left = path.join(modules, PACKAGE);
   const rm = fs.rmSync.bind(fs);
+  // 包文件夹被占用：删除它或包含它的文件夹均失败
   const busy = t.mock.method(fs, 'rmSync', (target: string, options: fs.RmOptions) => {
-    if (target === left) throw new Error('EBUSY: resource busy or locked');
+    if (!path.relative(target, left).startsWith('..')) throw new Error('EBUSY: resource busy or locked');
     rm(target, options);
   });
   const result = await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }) as { ok: boolean; error?: string };
   busy.mock.restore();
-  assert.match(result.error ?? '', /不一致；残留的文件夹 .+ 无法删除：EBUSY/);
-  assert.ok(result.error?.includes(left));
+  assert.match(result.error ?? '', /不一致；组件项目有内容无法恢复/);
+  assert.ok(result.error?.includes(`${modules}：EBUSY: resource busy or locked`));
   assert.equal(fs.existsSync(path.join(left, 'component.json')), true);
   const list = await r.list();
   assert.deepEqual([list.rows, list.unusable, r.manager.project.dependencies(), r.settings().groups], [[], [], {}, []]);
+  electron.fork = fakeYarn('test.npm', {});
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
+  assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }), { ok: true });
+  assert.deepEqual([(await r.list()).rows.map(row => row.id), r.manager.project.dependencies()], [['test.npm'], { [PACKAGE]: '1.0.0' }]);
 });
 
 test('移除不能使用的组件：清除其设置、secret、数据并经总线通知；同 id 的组件另有来源时保留', async t => {

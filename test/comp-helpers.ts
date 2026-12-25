@@ -122,3 +122,10 @@ export function writeComponent(root: string, id: string, extra: Record<string, u
   }
   return dir;
 }
+
+// 往组件项目 project 的 node_modules 里写一个单组件包：组件(同 writeComponent)和 package.json，version 是包的版本
+export function writeNpmPackage(project: string, name: string, version: string, id: string, extra: Record<string, unknown> = {}): string {
+  const dir = writeComponent(path.join(project, 'node_modules'), id, extra, name);
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version }));
+  return dir;
+}

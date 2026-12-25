@@ -117,22 +117,6 @@ test('暂存文件夹：旧文件夹仅删除一部分时中断，目标位置�
   assert.equal(fs.existsSync(dest), false);
 });
 
-test('暂存文件夹：另存的一份换回它原来的位置，该位置现有的内容不残留；没有另存时不做任何事', t => {
-  const { root, dest, staging } = rig(t);
-  assert.equal(staging.putBack(), null);
-  folder(dest, { a: '1' });
-  const past = new Date('2026-01-01T00:00:00Z');
-  fs.utimesSync(path.join(dest, 'a'), past, past);
-  staging.keep(dest);
-  assert.deepEqual(read(dest), { a: '1' });
-  fs.rmSync(dest, { recursive: true });
-  folder(dest, { a: '2', b: '2' });
-  assert.equal(new Staging(root, text => assert.fail(text)).putBack(), dest);
-  assert.deepEqual([read(dest), fs.statSync(path.join(dest, 'a')).mtimeMs], [{ a: '1' }, past.getTime()]);
-  staging.dispose();
-  assert.deepEqual(fs.readdirSync(root), ['@scope']);
-});
-
 test('暂存文件夹：无法删除时 dispose 只记警告，clear 抛出异常', t => {
   const { root, staging, logs } = rig(t);
   const busy = t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY'); });

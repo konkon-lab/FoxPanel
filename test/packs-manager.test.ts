@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ComponentManager } from '../src/main/components/manager.ts';
-import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeComponent } from './comp-helpers.ts';
+import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeComponent, writeNpmPackage } from './comp-helpers.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentList, ComponentSettings, GroupItem, InstallResult } from '../src/shared/public/components.ts';
@@ -146,7 +146,7 @@ test('安装组合包：包内有不合格的组件、与 package.json 不一致
     }],
     ['不是组合包', { members: IDS }, cwd => {
       fs.rmSync(path.join(cwd, 'node_modules', PACK), { recursive: true });
-      writeComponent(path.join(cwd, 'node_modules'), 'test.main', {}, PACK);
+      writeNpmPackage(cwd, PACK, '1.0.0', 'test.main');
     }, { ok: false, error: `${PACK} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json` }],
   ];
   for (const [name, fixture, after, result] of cases) {
@@ -226,7 +226,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
     const p = new FakeProcess();
     const cwd = opts.cwd ?? '';
     assert.deepEqual(args.slice(1), ['add', `${one}@1.0.0`]);
-    writeComponent(path.join(cwd, 'node_modules'), 'test.tts', { provides: { tts: {} } }, one);
+    writeNpmPackage(cwd, one, '1.0.0', 'test.tts', { provides: { tts: {} } });
     fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ dependencies: { [one]: '1.0.0', [PACK]: '1.0.0' } }));
     setImmediate(() => p.emit('exit', 0));
     return p;

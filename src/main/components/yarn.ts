@@ -1,16 +1,17 @@
 // 在组件项目(见 project.ts)里运行自带的 yarn.cjs，用 Node 子进程(程序里是 Electron 的 utilityProcess)；同一时间仅执行一个任务，
-// 安装失败时项目文件和该包的文件夹恢复为执行前的内容。
+// 安装是一次完整的事务：运行 yarn 之前把它会改动的内容整份另存(见 snapshot.ts)，失败时恢复为另存时的内容，不联网。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Log } from '../logs.ts';
 import { errorText } from '../../shared/util.ts';
-import { hasDependencies, readPackage } from './package.ts';
-import { PACKAGE_JSON, type ComponentProject } from './project.ts';
-import { Staging } from './staging.ts';
+import { NODE_MODULES, PACKAGE_JSON, type ComponentProject } from './project.ts';
+import { Snapshot } from './snapshot.ts';
+import { STAGING } from './staging.ts';
 
 const TIMEOUT_MS = 10 * 60_000;   // 单个 yarn 任务的最长运行时间(毫秒)
 const TAIL = 20;                  // 出错时报出最后这么多行输出
+const FAULTS = 3;                 // 错误文字里最多列出这么多处无法恢复的位置，全部各处在运行日志里
 const SOURCE = 'market';          // 运行日志里的来源
 // 输出里说明失败原因的行：yarn 的 YN0001(异常)、YN0035(网络请求失败)、YN0082(没有符合的版本)、YN0016(远端没有这个包)，和带 Error 的行
 const ERROR_LINE = /YN0001|YN0035|YN0082|YN0016|Error/;
@@ -36,8 +37,9 @@ export interface YarnProcess {
 }
 
 const LOCK = 'yarn.lock';
-const STATE = '.yarn-state.yml';   // node_modules 里 yarn 的安装记录：各文件夹装着哪个包的哪个版本
-const YARN_DIR = '.yarn';          // yarn 的缓存和全局文件夹所在的文件夹；换版本期间，换版本之前的一份暂存在里面
+const YARN_DIR = '.yarn';   // yarn 的缓存、全局文件夹和安装状态所在的文件夹；安装任务期间，另存的一份在其中的 STAGING 里
+// yarn 的安装状态：其中记录各包的安装脚本是否已运行，记录为已运行的 yarn 不运行其安装脚本
+const INSTALL_STATE = path.join(YARN_DIR, 'install-state.gz');
 
 // 仓库是 http 地址时 yarn 须将其主机列入白名单后才会连接
 function httpHost(registry: string): string[] {
@@ -57,32 +59,46 @@ function preapproved(names: readonly string[]): string[] {
 export class Yarn {
   private readonly deps: YarnDeps;
   private readonly log: Log;
-  private readonly staging: Staging;   // 换版本期间放换版本之前的一份
+  // 安装任务期间 yarn 会改动的内容的另存：全部包的文件夹和安装记录、依赖清单、yarn.lock、yarn 的安装状态；预装组件的暂存文件夹不在其中
+  private readonly snapshot: Snapshot;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(deps: YarnDeps) {
     this.deps = deps;
     this.log = (text, level) => deps.log(text, level, SOURCE);
-    this.staging = new Staging(path.join(deps.project.dir, YARN_DIR), this.log);
+    const { dir } = deps.project;
+    this.snapshot = new Snapshot(dir, path.join(dir, YARN_DIR, STAGING), [NODE_MODULES, PACKAGE_JSON, LOCK, INSTALL_STATE], [path.join(NODE_MODULES, STAGING)], this.log);
   }
 
-  // 上次换版本未完成(yarn 运行或复核期间程序退出)时换回此前的版本，依赖清单写该版本；启动时、读取装着的包之前调用。
-  // 无法换回时记错误日志，此前的一份保留在暂存文件夹里
+  // 上次的安装任务没有结束(yarn 运行或复核期间程序退出)时，把组件项目恢复为该任务之前的内容并记一行警告；
+  // 另存不完整的(复制期间退出，yarn 尚未运行)直接清除。启动时、读取装着的包之前调用
   recover(): void {
-    const { project } = this.deps;
-    try {
-      const dir = this.staging.putBack();
-      const pkg = dir === null ? null : readPackage(dir);
-      if (pkg) {
-        project.write({ ...project.dependencies(), [pkg.name]: pkg.version });
-        fs.rmSync(path.join(project.modules, STATE), { force: true });   // 安装记录可能是未完成的版本，下次运行 yarn 时核对全部文件夹
-        this.log(`restored ${pkg.name} ${pkg.version} after an interrupted install`, 'warn');
-      }
-    } catch (e) {
-      this.log(`cannot restore the package of an interrupted install: ${errorText(e)}`, 'error');
-      return;
+    if (!this.snapshot.complete) this.snapshot.drop();
+    else if (this.revert() === null) this.log('restored the component project after an interrupted install', 'warn');
+  }
+
+  // 把组件项目恢复为另存时的内容，随后作废另存的一份，返回 null。
+  // 有无法恢复的位置时逐处记错误日志，另存的一份保留(下一个任务之前或下次启动时再恢复)，返回说明
+  private revert(): string | null {
+    const faults = this.snapshot.restore();
+    if (faults.length) {
+      for (const fault of faults) this.log(`cannot restore ${fault}`, 'error');
+      const more = faults.length > FAULTS ? ` 等 ${faults.length} 处` : '';
+      return `组件项目有内容无法恢复，下次安装、卸载之前或下次启动时继续恢复：${faults.slice(0, FAULTS).join('；')}${more}`;
     }
-    this.staging.dispose();
+    try {
+      this.snapshot.drop();
+    } catch (e) {
+      this.log(`cannot remove the saved copy of the component project: ${errorText(e)}`, 'warn');
+    }
+    return null;
+  }
+
+  // 此前的任务留有未能恢复的内容时再恢复一次；仍无法恢复时抛出异常，任务不执行
+  private settle(): void {
+    if (!this.snapshot.complete) return;
+    const left = this.revert();
+    if (left !== null) throw new Error(left);
   }
 
   // 补齐项目文件：package.json(保留 dependencies)、.yarnrc.yml(仓库、安装脚本开关、缓存放在项目里)、空的 yarn.lock
@@ -122,64 +138,37 @@ export class Yarn {
   // 卸载一个包(见 ComponentProject.drop)，不运行 yarn，不联网；yarn.lock 中的对应条目在下次运行 yarn 时清除
   drop(name: string): Promise<void> {
     return this.enqueue(() => {
+      this.settle();
       this.deps.project.drop(name);
       this.log(`removed ${name}`);
     });
   }
 
   // 安装一个包的指定版本(已装着时换成该版本)，随后由 check 复核，返回它的结果；复核完成之前不执行别的任务。
-  // yarn 失败或 check 抛出异常时恢复执行前的状态(已装着的包保留此前的版本，未装的移除)，异常仍抛出；
-  // 包的文件夹无法恢复时，异常的文字里写明其位置
+  // 运行 yarn 之前把组件项目另存一份，无法另存时不运行 yarn。yarn 失败(含超时)或 check 抛出异常时，
+  // 组件项目恢复为另存时的内容：各包的文件夹、安装记录、依赖清单、yarn.lock 均与任务之前一致，没有改动的文件修改时间不变；
+  // 异常仍抛出，有内容无法恢复时异常的文字里写明位置和原因
   add<T>(name: string, version: string, check: () => T): Promise<T> {
     return this.enqueue(async () => {
+      this.settle();
       this.prepare();
-      const { project } = this.deps;
-      const files = [PACKAGE_JSON, LOCK].map((f): [name: string, text: string] => [f, fs.readFileSync(path.join(project.dir, f), 'utf8')]);
-      const dir = project.folderOf(name);
-      const had = Object.hasOwn(project.dependencies(), name) && fs.existsSync(dir);
-      this.staging.clear();
-      if (had) this.staging.keep(dir);   // 修改时间也保留：换回后入口文件的修改时间不变，组件不重载
-      let linked = false;   // yarn 运行成功，安装记录里是新版本
+      try {
+        await this.snapshot.take();
+      } catch (e) {
+        this.snapshot.drop();
+        throw new Error(`安装之前无法另存组件项目，未运行 yarn：${errorText(e)}`);
+      }
       try {
         await this.spawn(['add', `${name}@${version}`]);
-        linked = true;
-        return check();
+        const result = check();
+        this.snapshot.drop();
+        return result;
       } catch (e) {
-        for (const [f, text] of files) project.put(f, text);
-        const left = this.putBack(name, had);
-        if (linked) await this.relink(name);
+        const left = this.revert();
         if (left !== null && e instanceof Error) e.message += `；${left}`;
         throw e;
-      } finally {
-        this.staging.dispose();
       }
     });
-  }
-
-  // 把包 name 的文件夹换回暂存的一份，没有暂存时(had 为假)删除；成功时返回 null，文件夹被占用时记错误日志并返回说明。
-  // 没有暂存的包不在依赖清单里，残留的文件夹不会被加载，下次运行 yarn 时清除
-  private putBack(name: string, had: boolean): string | null {
-    const dir = this.deps.project.folderOf(name);
-    try {
-      if (had) this.staging.putBack();
-      else fs.rmSync(dir, { recursive: true, force: true });
-      return null;
-    } catch (e) {
-      this.log(`cannot restore ${name}: ${errorText(e)}`, 'error');
-      return had ? `文件夹 ${dir} 无法换回此前的版本：${errorText(e)}` : `残留的文件夹 ${dir} 无法删除：${errorText(e)}`;
-    }
-  }
-
-  // 换回包 name 的文件夹之后，使 yarn 的安装记录与实际内容一致：记录中已有的版本 yarn 不会再次写入，
-  // 所以删除记录，下次运行时核对全部文件夹；包用到的 npm 包已随新版本更换或移除，按恢复的项目文件重新安装
-  private async relink(name: string): Promise<void> {
-    const { project } = this.deps;
-    try {
-      fs.rmSync(path.join(project.modules, STATE), { force: true });
-      if (hasDependencies(project.folderOf(name))) await this.spawn(['install']);
-    } catch (e) {
-      this.log(`cannot restore the dependencies of ${name}: ${errorText(e)}`, 'error');
-    }
   }
 
   // 运行一条 yarn 命令；失败时抛出带最后几行输出的错误

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Active, kept, mismatchLog, singleOf, withoutEvery } from './active.ts';
-import { isSession, loadPackage, unusableOf } from './package.ts';
+import { isSession, loadPackage, readPackage, unusableOf } from './package.ts';
 import * as plans from './plans.ts';
 import { componentRows, unusableRow } from './rows.ts';
 import { ComponentStore } from './store.ts';
@@ -173,7 +173,7 @@ export class ComponentManager {
   // 首次启动时(分组树为空)取预装列表的分组树，此后新装上的预装组件未列入分组树的排在顶层最后
   start(): void {
     const ids = this.store.preinstalledIds();
-    // 上次换版本或替换文件夹时中断的，换回此前的一份后再查看装着什么
+    // 上次安装 npm 包或替换文件夹时中断的，恢复为此前的内容后再查看装着什么
     this.yarn.recover();
     this.zip.discard();
     // 这次新装上的预装组件，包括卸载过的；从源码运行时不装
@@ -451,10 +451,13 @@ export class ComponentManager {
     this.settle(before, manifests, id => fresh.has(id), had.filter(id => !this.store.has(id)));
   }
 
-  // 复核刚装上的 npm 包，返回包里各组件的清单：能使用，内容和包信息写的一致(组合包由包名区分，组件 id 为 wants)，
+  // 复核刚装上的 npm 包，返回包里各组件的清单：文件夹里是所选的版本，能使用，内容和包信息写的一致(组合包由包名区分，组件 id 为 wants)，
   // 与其他来源的组件不重复；不合格时抛出异常。读包文件夹本身：正在用的同 id 组件可能来自构建产物或开发文件夹
   private installed(name: string, version: string, wants: readonly string[]): Manifest[] {
-    const loaded = loadPackage(this.project.folderOf(name), this.deps.version);
+    const dir = this.project.folderOf(name);
+    const placed = readPackage(dir)?.version;
+    if (placed !== version) throw new Error(`${name} 安装后的版本是 ${placed ?? '未知'}，不是所选的 ${version}`);
+    const loaded = loadPackage(dir, this.deps.version);
     if (!loaded.ok) throw new UnusableError(unusableOf(loaded, name));
     if ((loaded.pack !== null) !== isPackName(name)) throw new Error(`${name} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json`);
     const manifests = loaded.items.map(c => c.manifest);

@@ -401,7 +401,7 @@ src/
 │   └─ components/       组件目录(store)、包文件夹的读取和校验(package)、适用的程序版本(sdk-range)、在用和生效的判定(active)、
 │                        各运行环境的计划(plans)、组件管理(manager)、组件管理的列表(rows)、组件设置(settings)、密钥(secrets)、
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts，各项能力接入它的接口 part)、
-│                        组件项目(project)和其中 npm 组件的安装(yarn、market)、zip 组件(zip)、替换文件夹用的暂存(staging)
+│                        组件项目(project)和其中 npm 组件的安装(yarn、snapshot、market)、zip 组件(zip)、替换文件夹用的暂存(staging)
 ├─ component-host/     组件进程(入口 main.ts；link.ts 是和核心之间的连接；app.ts、state.ts、logs.ts、relay.ts、pages.ts、virtual-mic.ts、diagnostics.ts、xr.ts 是 ctx.app、ctx.status 和 ctx.state、ctx.logs、ctx.relay、ctx.panels 和 ctx.canvas、ctx.virtualMic、ctx.diagnostics、ctx.xr；owned.ts 记录组件占用的资源；served.ts 记录组件登记的远程服务和它被用着没有)
 ├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、OpenVR 的函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
 ├─ native/             COM 调用、koffi 的公共部分和生成的 COM 方法名表 vtables.ts(VR 运行时、主进程和组件共用)；handles.ts 打开别的进程、复制和关闭句柄(组件进程也用)
