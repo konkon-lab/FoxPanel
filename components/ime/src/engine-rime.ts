@@ -53,9 +53,21 @@ export class RimeEngine implements InputEngine {
     return this.kana && this.host.mode.output === 'katakana';
   }
 
-  // 初始化 rime 并部署词库(首次较慢)，按当前语言选方案
-  init(paths: RimePaths): Promise<ImeResult> {
-    return this.ime.request({ kind: 'init', paths, schema: this.schema, switches: this.switches });
+  // 初始化 rime 并部署词库(首次较慢)，按当前语言选方案，清理用户词库
+  async init(paths: RimePaths): Promise<void> {
+    await this.ime.request({ kind: 'init', paths, schema: this.schema, switches: this.switches });
+    await this.dropEmoji();
+  }
+
+  // 从用户词库里删除含 emoji 的词：rime 把用过的词排在前面，空格上屏的会是候选列表没有列出的词。出错时 rime 仍可使用
+  private async dropEmoji(): Promise<void> {
+    try {
+      const { count, failed } = await this.ime.dropEmoji();
+      if (count) this.host.log(`ime removed ${count} user words with emoji`);
+      if (failed.length) this.host.log(`ime user words: cannot open ${failed.join(', ')}`, 'warn');
+    } catch (e) {
+      this.host.log(`ime user words: ${errorText(e)}`, 'warn');
+    }
   }
 
   // 重新部署(装上 / 卸载语言包后)

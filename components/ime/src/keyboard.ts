@@ -8,6 +8,7 @@ import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import type { SogouImport } from './channels.ts';
 import type { ImePort } from './client.ts';
+import { hasEmoji } from './emoji.ts';
 import type { EngineHost, InputEngine } from './engine.ts';
 import { ExternalEngine, type EngineCall } from './engine-external.ts';
 import { HangulEngine } from './engine-hangul.ts';
@@ -21,8 +22,6 @@ import { TextBuffer } from './text.ts';
 
 export type { EngineState } from './engine-rime.ts';
 
-// VRChat 聊天框显示不了 emoji，不放进候选
-const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 // Tab 键插入的文字
 const TAB = '    ';
 
@@ -206,7 +205,7 @@ export class KeyboardService {
       show: (composition, caret, candidates, next = null) => {
         this.composition = composition;
         this.compositionCaret = caret;
-        this.candidates = candidates.filter(c => !EMOJI.test(c.text));
+        this.candidates = candidates.filter(c => !hasEmoji(c.text));
         this.candidatesNext = next;
       },
       insert: (text, emit) => this.insert(text, emit),
@@ -255,7 +254,7 @@ export class KeyboardService {
   candidateSlice(after: number, limit: number): Promise<CandidateSlice> {
     return this.enqueue(async () => {
       const slice = await this.active.more(after, limit);
-      return { items: slice.items.filter(c => !EMOJI.test(c.text)), next: slice.next };
+      return { items: slice.items.filter(c => !hasEmoji(c.text)), next: slice.next };
     });
   }
 

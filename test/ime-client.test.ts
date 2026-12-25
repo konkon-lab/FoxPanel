@@ -7,7 +7,7 @@ import { ImeClient, type Link } from '../components/ime/src/client.ts';
 import type { ImeMessage, ImeResult, ToWorker } from '../components/ime/src/protocol.ts';
 import { workerLink } from '../components/_shared/worker-link.ts';
 
-// 假的工作线程：key 返回 commit = 键名(名称为 slow 的延迟 30 毫秒)；raw 返回错误；importDict 返回 7 条；clear 抛出未捕获的异常；
+// 假的工作线程：key 返回 commit = 键名(名称为 slow 的延迟 30 毫秒)；raw 返回错误；importDict 返回 7 条，dropEmoji 返回 2 条；clear 抛出未捕获的异常；
 // 收到 close 后断开连接，线程随后自行退出
 const WORKER = `
 import { parentPort } from 'node:worker_threads';
@@ -17,6 +17,7 @@ parentPort.on('message', m => {
   if (req.kind === 'clear') throw new Error('boom');
   if (req.kind === 'raw') return parentPort.postMessage({ id, error: 'bad request' });
   if (req.kind === 'importDict') return parentPort.postMessage({ id, ok: { count: 7 } });
+  if (req.kind === 'dropEmoji') return parentPort.postMessage({ id, ok: { count: 2, failed: [] } });
   setTimeout(() => parentPort.postMessage({ id, ok: { commit: req.name, composition: '', compositionCaret: 0, candidates: [] } }), req.name === 'slow' ? 30 : 0);
 });
 `;
@@ -73,6 +74,7 @@ test('调用端：请求依次执行，结果按顺序返回；线程返回的�
   await Promise.all([slow, fast]);
   assert.deepEqual(done, ['slow', 'fast']);
   assert.equal(await ime.importDict('clover', 'x.txt'), 7);
+  assert.deepEqual(await ime.dropEmoji(), { count: 2, failed: [] });
   await ime.stop();
   await assert.rejects(ime.request({ kind: 'key', name: 'a' }), /输入法线程已退出/);
   assert.deepEqual(logs, []);

@@ -19,22 +19,13 @@ import { readEngineState } from './external.ts';
 import { layoutOf, PINYIN_SCHEMA, requiredOf, type Lang, type LayoutOffer } from './imepack.ts';
 import { KeyboardService } from './keyboard.ts';
 import { LangFiles, writeIfChanged } from './langs.ts';
+import { RIME_FILES } from './rime-files.ts';
 import { keyboardCalls } from './served.ts';
 import { normalizeKeyboard } from './settings.ts';
 
 // 本组件数据里的键
 const SETTINGS = 'settings';        // 键盘设置
 const SOGOU_WORDS = 'sogouWords';   // 已导入的搜狗词条数
-
-// rime 用户目录里内置方案的补丁(schema_list 按已装的语言生成)：
-// 四叶草关闭 emoji 联想和符号(VRChat 聊天框无法显示 emoji)；jaroomaji 默认用日文模式；easy_en 仅保留 uniquifier 过滤器(它的 Lua 过滤器需要另装脚本)。
-// 候选由候选栏翻页，方案不带翻页键：四叶草不带按键绑定，jaroomaji 仅保留两条回车绑定(Enter 上屏假名)
-const RIME_PATCHES: Readonly<Record<string, string>> = {
-  'clover.custom.yaml': 'patch:\n  "switches/@1/reset": 0\n  "switches/@2/reset": 0\n  key_binder: {}\n',
-  'jaroomaji.custom.yaml': 'patch:\n  "switches/@0/reset": 0\n  key_binder:\n    bindings:\n'
-    + '      - { when: has_menu, accept: Return, send: Shift+Return }\n      - { when: has_menu, accept: Shift+Return, send: Return }\n',
-  'easy_en.custom.yaml': 'patch:\n  engine/filters:\n    - uniquifier\n',
-};
 
 // 一个发送目标发布的状态收窄：不是对象的(还没发布、发布的不合约定)为 null，三项仅在值为 true 时视为支持
 function readOutputState(raw: unknown): OutputState | null {
@@ -59,8 +50,8 @@ export default {
       prebuilt: path.join(rimeRoot, 'prebuilt'), staging: path.join(rimeRoot, 'build'), log: path.join(rimeRoot, 'log'),
     };
     for (const p of [rimePaths.user, rimePaths.prebuilt, rimePaths.staging, rimePaths.log]) fs.mkdirSync(p, { recursive: true });
-    for (const [file, text] of Object.entries(RIME_PATCHES)) writeIfChanged(path.join(rimePaths.user, file), text);
-    const files = new LangFiles({ user: rimePaths.user, shared: rimePaths.shared, record: path.join(rimeRoot, 'lang-files.json') }, Object.keys(RIME_PATCHES));
+    for (const [file, text] of Object.entries(RIME_FILES)) writeIfChanged(path.join(rimePaths.user, file), text);
+    const files = new LangFiles({ user: rimePaths.user, shared: rimePaths.shared, record: path.join(rimeRoot, 'lang-files.json') }, Object.keys(RIME_FILES));
     const hasRime = fs.existsSync(rimePaths.dll);
     if (!hasRime) log('missing vendor/rime, run npm run vendor:rime', 'error');
 

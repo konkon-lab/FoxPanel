@@ -304,12 +304,12 @@ function langs(h: Host): Record<'zh' | 'en' | 'ja' | 'ko' | 'own', Lang> {
   };
 }
 
-test('输入法组件：没有 rime.dll 时记录一条错误，内置方案的补丁仍写入用户目录；未安装语言时发布未就绪状态', async t => {
+test('输入法组件：没有 rime.dll 时记录一条错误，内置方案的补丁和日文词典表仍写入用户目录；未安装语言时发布未就绪状态', async t => {
   const h = new Host(t);
   await h.start();
   await settle();
   assert.ok(h.logs.includes('missing vendor/rime, run npm run vendor:rime'));
-  assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml']);
+  assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml', 'jaroomaji.dict.yaml']);
   assert.equal(h.schemaList, schemaList());
   assert.deepEqual(h.servedNames, ['keyboard']);
   assert.deepEqual([h.states.length, h.last.ready, h.last.packs, h.last.uiLang], [1, false, [], 'zh-Hans']);
@@ -357,7 +357,7 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
   assert.equal(h.last.canDictate, true);
   assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'a.out', on: true }]);
   assert.equal(h.schemaList, schemaList('clover', 'easy_en', 'jaroomaji', 'own'));
-  assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml', 'own.dict.yaml', 'own.schema.yaml']);
+  assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml', 'jaroomaji.dict.yaml', 'own.dict.yaml', 'own.schema.yaml']);
   assert.deepEqual(h.langsSent.slice(told0), [{
     langs: [
       { id: 'test.zh', pinyin: true, modes: [{ id: 'simplified', label: '简体' }, { id: 'traditional', label: '繁体' }] },
@@ -399,7 +399,7 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
   await h.info([l.zh, l.en, l.ko]);
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh', 'test.en', 'test.ko']);
   assert.equal(h.schemaList, schemaList('clover', 'easy_en'));
-  assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml']);
+  assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml', 'jaroomaji.dict.yaml']);
   assert.equal(h.langsSent.length, retold + 1);
   assert.deepEqual(h.langsSent.at(-1)?.langs.map(x => x.id), ['test.zh', 'test.en', 'test.ko']);
 });

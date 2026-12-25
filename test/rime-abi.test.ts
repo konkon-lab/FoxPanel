@@ -37,7 +37,7 @@ test('rime-api.ts 与生成脚本从头文件生成的内容一致', () => {
 
 test('rime.ts 用到的函数在函数表里的序号', () => {
   assert.deepEqual(Object.fromEntries([...protos.keys()].map(name => [name, RIME_API_METHODS.indexOf(name as never)])), USED);
-  assert.equal(RIME_LEVERS_API_METHODS.indexOf('import_user_dict'), 30);
+  assert.deepEqual([RIME_LEVERS_API_METHODS.indexOf('export_user_dict'), RIME_LEVERS_API_METHODS.indexOf('import_user_dict')], [29, 30]);
   assert.equal(RIME_MODULE_FIELDS.indexOf('get_api'), 4);
 });
 

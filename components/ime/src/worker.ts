@@ -2,8 +2,9 @@
 
 import { parentPort } from 'node:worker_threads';
 import { errorText } from '../../_shared/util.ts';
+import { hasEmoji } from './emoji.ts';
 import { Rime } from './rime.ts';
-import type { ImeMessage, ImeRequest, ImeResult, ToWorker } from './protocol.ts';
+import type { ImeMessage, ImeReply, ImeRequest, ImeResult, ToWorker } from './protocol.ts';
 
 const port = parentPort;
 if (!port) throw new Error('worker.ts 只能在工作线程里运行');
@@ -24,13 +25,13 @@ function setSwitches(r: Rime): void {
   for (const [name, on] of Object.entries(switches)) r.setOption(name, on);
 }
 
-// 新会话(初始化、重新部署、导入词库之后)：选回当前方案和开关
+// 新会话(初始化、重新部署、导入词库、从用户词库删除词之后)：选回当前方案和开关
 function useSchema(r: Rime): void {
   if (schema !== null) r.selectSchema(schema);
   setSwitches(r);
 }
 
-function handle(req: ImeRequest): ImeResult | { count: number } {
+function handle(req: ImeRequest): ImeReply {
   if (req.kind === 'init') {
     rime = new Rime(req.paths);
     schema = req.schema;
@@ -78,6 +79,12 @@ function handle(req: ImeRequest): ImeResult | { count: number } {
       useSchema(r);
       return { count };
     }
+    case 'dropEmoji':
+      try {
+        return r.dropUserWords(hasEmoji);
+      } finally {
+        useSchema(r);
+      }
   }
 }
 

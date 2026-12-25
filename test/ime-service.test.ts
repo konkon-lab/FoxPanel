@@ -8,7 +8,8 @@ import type { ImePort } from '../components/ime/src/client.ts';
 import { parseIme } from '../components/ime/src/imepack.ts';
 import type { EngineCall } from '../components/ime/src/engine-external.ts';
 import { KeyboardService } from '../components/ime/src/keyboard.ts';
-import type { ImeRequest, ImeResult } from '../components/ime/src/protocol.ts';
+import type { ImeResult, StateRequest } from '../components/ime/src/protocol.ts';
+import type { DroppedWords } from '../components/ime/src/rime.ts';
 import { normalizeKeyboard } from '../components/ime/src/settings.ts';
 
 // 假的 rime：字母进输入串；候选是 [输入串]、[输入串]2、一个 emoji；空格上屏第一个候选；
@@ -19,6 +20,7 @@ class FakeIme implements ImePort {
   switches: Record<string, boolean> = {};
   delayMs = 0;                 // 每个请求的响应延迟(毫秒)
   failing = new Set<string>(); // 这些 kind 的请求报错
+  dropped: DroppedWords = { count: 0, failed: [] };   // 从用户词库删除词的结果
   readonly kinds: string[] = [];
   stopped = false;
   private readonly held = new Map<string, Promise<void>>();
@@ -43,7 +45,7 @@ class FakeIme implements ImePort {
     return this.state(text);
   }
 
-  private handle(req: Exclude<ImeRequest, { kind: 'importDict' }>): ImeResult {
+  private handle(req: StateRequest): ImeResult {
     if (this.failing.has(req.kind)) throw new Error(`${req.kind} failed`);
     switch (req.kind) {
       case 'init':
@@ -74,7 +76,7 @@ class FakeIme implements ImePort {
     }
   }
 
-  async request(req: Exclude<ImeRequest, { kind: 'importDict' }>): Promise<ImeResult> {
+  async request(req: StateRequest): Promise<ImeResult> {
     this.kinds.push(req.kind);
     if (this.delayMs) await new Promise(resolve => setTimeout(resolve, this.delayMs));
     await this.held.get(req.kind);
@@ -83,6 +85,11 @@ class FakeIme implements ImePort {
 
   importDict(): Promise<number> {
     return Promise.resolve(-1);
+  }
+
+  dropEmoji(): Promise<DroppedWords> {
+    this.kinds.push('dropEmoji');
+    return this.failing.has('dropEmoji') ? Promise.reject(new Error('dropEmoji failed')) : Promise.resolve(this.dropped);
   }
 
   stop(): Promise<void> {
@@ -353,7 +360,7 @@ async function until(cond: () => boolean): Promise<void> {
 
 test('启动：按设置选方案和开关，就绪后推状态', async () => {
   const r = await ready('zh', { zh: 'trad' });
-  assert.deepEqual(r.ime.kinds, ['init', 'schema']);
+  assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji', 'schema']);
   assert.equal(r.ime.schema, 'clover');
   assert.deepEqual(r.ime.switches, { s2t: true });
   assert.equal(r.kb.engineState, 'ready');
@@ -369,10 +376,26 @@ test('启动：按设置选方案和开关，就绪后推状态', async () => {
 
 test('启动：当前语言不用 rime 时不选方案', async () => {
   const r = await ready('ko');
-  assert.deepEqual(r.ime.kinds, ['init']);
+  assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji']);
   assert.equal(r.ime.schema, null);
   assert.equal(r.last.ready, true);
   await r.kb.stop();
+});
+
+test('启动：从用户词库删除了含 emoji 的词时记一行日志；词库无法读写或出错时记下原因，rime 仍可使用', async () => {
+  const dropped = new Rig('zh');
+  dropped.ime.dropped = { count: 2, failed: ['clover', 'easy_en'] };
+  await dropped.kb.start();
+  assert.deepEqual(dropped.logs, ['ime removed 2 user words with emoji', 'ime user words: cannot open clover, easy_en', 'ime ready']);
+  await dropped.kb.stop();
+
+  const broken = new Rig('zh');
+  broken.ime.failing.add('dropEmoji');
+  await broken.kb.start();
+  assert.deepEqual([broken.logs, broken.last.ready], [['ime user words: dropEmoji failed', 'ime ready'], true]);
+  await broken.type('ni');
+  assert.equal(broken.last.composition, 'ni');
+  await broken.kb.stop();
 });
 
 test('拼音：字母进输入串，候选里没有 emoji；空格上屏第一个候选，数字选候选', async () => {
@@ -662,7 +685,7 @@ test('启动：部署期间推一次没就绪的状态，语言包和设置已�
   release();
   await started;
   assert.deepEqual([r.last.ready, r.last.lang, r.last.mode.id], [true, 'ja', 'hiragana']);
-  assert.deepEqual(r.ime.kinds, ['init', 'schema']);
+  assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji', 'schema']);
   await r.kb.stop();
 });
 
@@ -672,7 +695,7 @@ test('启动时就要求重新部署：排在初始化后面', async () => {
   const started = r.kb.start();
   const redeployed = r.kb.redeploy();
   await Promise.all([started, redeployed]);
-  assert.deepEqual(r.ime.kinds, ['init', 'schema', 'deploy', 'schema']);
+  assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji', 'schema', 'deploy', 'schema']);
   assert.equal(r.last.ready, true);
   await r.kb.stop();
 });

@@ -1,6 +1,8 @@
 // librime 1.17 的 C 接口绑定(koffi)：初始化并部署词库、一个会话；模拟按键，取上屏文字 / 输入串 / 原始输入 / 候选，选候选；
-// 经 levers 模块导入用户词库。只在输入法工作线程里用(部署会阻塞数秒)。
+// 经 levers 模块导入用户词库、从中删除词。只在输入法工作线程里用(部署会阻塞数秒)。
 
+import fs from 'node:fs';
+import path from 'node:path';
 import type { CandidateItem } from '@konkon-lab/foxpanel-sdk';
 import koffi from '../../_shared/worker-koffi.ts';
 import { RIME_API_METHODS, RIME_LEVERS_API_METHODS, RIME_MODULE_FIELDS } from './rime-api.ts';
@@ -50,8 +52,8 @@ const PROTOS = {
 const PTR_SIZE = 8;   // 指针的字节数(仅 64 位)
 // 函数表里第 index 个函数的偏移：表头的 data_size 按指针对齐，占一个指针的位置
 const tableOffset = (index: number): number => PTR_SIZE + PTR_SIZE * index;
-const LEVERS_IMPORT = tableOffset(RIME_LEVERS_API_METHODS.indexOf('import_user_dict'));   // RimeLeversApi 里 import_user_dict 的偏移
-const MODULE_GET_API = PTR_SIZE * RIME_MODULE_FIELDS.indexOf('get_api');                  // RimeModule 里 get_api 的偏移
+const MODULE_GET_API = PTR_SIZE * RIME_MODULE_FIELDS.indexOf('get_api');   // RimeModule 里 get_api 的偏移
+const USER_DB = '.userdb';   // 用户目录里一个用户词库是一个文件夹：<词库名>.userdb
 
 export interface RimePaths {
   dll: string;
@@ -62,18 +64,34 @@ export interface RimePaths {
   log: string;
 }
 
+// 从用户词库里删除词的结果：count 是删除的条数，failed 是无法读写的词库
+export interface DroppedWords {
+  count: number;
+  failed: string[];
+}
+
+// 导出的用户词库里 drop 为真的词，写成删除它们的导入文本(次数为负即删除)。导出的每行为 词\t编码\t次数，# 开头的是说明
+function deletions(exported: string, drop: (word: string) => boolean): string[] {
+  return exported.split(/\r?\n/).filter(l => !l.startsWith('#')).flatMap(l => {
+    const [word, code] = l.split('\t');
+    return word && code && drop(word) ? [`${word}\t${code}\t-1\n`] : [];
+  });
+}
+
 // 结构体 data_size = sizeof - sizeof(int)
 const dataSize = (t: ReturnType<typeof koffi.struct>): number => koffi.sizeof(t) - 4;
 
 export class Rime {
   readonly lib: ReturnType<typeof koffi.load>;   // 句柄被回收时 koffi 会卸载 DLL，函数表随之失效，需一直持有
   private readonly api: unknown;
+  private readonly paths: RimePaths;
   private readonly keep: unknown[] = [];          // 传给 librime 的路径字符串会被一直引用
   private readonly protos = new Map<string, ReturnType<typeof koffi.proto>>();
   private session: bigint | number;
 
   // 不注册通知回调：部署线程回调 JS 时 JS 线程正在等部署结束，会死锁
   constructor(paths: RimePaths) {
+    this.paths = paths;
     this.lib = koffi.load(paths.dll);
     this.api = this.lib.func('void * __cdecl rime_get_api()')() as unknown;
     const str = (s: string): Buffer => {
@@ -97,14 +115,9 @@ export class Rime {
     if (this.call('start_maintenance', 1)) this.call('join_maintenance_thread');
   }
 
-  // 重新部署：关闭会话，检查全部方案，创建新会话(调用方需重新选方案和开关)
+  // 重新部署：关闭会话，检查全部方案；之后是新会话
   redeploy(): void {
-    this.call('cleanup_all_sessions');
-    try {
-      this.maintain();
-    } finally {
-      this.session = this.createSession();
-    }
+    this.withoutSessions(() => { this.maintain(); });
   }
 
   // 关闭全部会话和用户词库，结束 rime；之后不可再调用
@@ -210,17 +223,54 @@ export class Rime {
     return this.call('select_candidate', this.session, index) !== 0;
   }
 
-  // 导入用户词库(词\t编码\t次数)，返回条数，失败为 -1。
-  // 会话打开着词库时无法写入：导入前关闭全部会话，导入后重建(调用方需重新选方案和选项)
+  // 导入用户词库(词\t编码\t次数)，返回条数，失败为 -1；之后是新会话
   importUserDict(dict: string, file: string): number {
+    return this.withoutSessions(() => this.userDict('import_user_dict', dict, file));
+  }
+
+  // 从全部用户词库里删除 drop 为真的词，返回删除的条数和无法读写的词库；之后是新会话
+  dropUserWords(drop: (word: string) => boolean): DroppedWords {
+    const dicts = fs.readdirSync(this.paths.user).filter(f => f.endsWith(USER_DB)).map(f => f.slice(0, -USER_DB.length));
+    const file = path.join(this.paths.staging, 'user_words.txt');   // 导出、导入用的临时文件，使用后删除
+    return this.withoutSessions(() => {
+      const result: DroppedWords = { count: 0, failed: [] };
+      try {
+        for (const dict of dicts) {
+          const count = this.dropFrom(dict, file, drop);
+          if (count < 0) result.failed.push(dict);
+          else result.count += count;
+        }
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
+      return result;
+    });
+  }
+
+  // 从一个用户词库里删除 drop 为真的词，返回条数，词库无法读写时为 -1
+  private dropFrom(dict: string, file: string, drop: (word: string) => boolean): number {
+    if (this.userDict('export_user_dict', dict, file) < 0) return -1;
+    const lines = deletions(fs.readFileSync(file, 'utf8'), drop);
+    if (!lines.length) return 0;
+    fs.writeFileSync(file, lines.join(''));
+    return this.userDict('import_user_dict', dict, file) < 0 ? -1 : lines.length;
+  }
+
+  // 调 levers 模块里导出、导入一个用户词库的函数，返回条数，失败为 -1；会话打开着词库时无法读写
+  private userDict(name: 'export_user_dict' | 'import_user_dict', dict: string, file: string): number {
+    const mod = this.call('find_module', 'levers') as unknown;
+    if (!mod) throw new Error('rime.dll 中没有 levers 模块');
+    const getApi = koffi.decode(mod, MODULE_GET_API, 'void *') as unknown;
+    const levers = koffi.call(getApi, this.proto('void * __cdecl leversGetApi()')) as unknown;
+    const fn = koffi.decode(levers, tableOffset(RIME_LEVERS_API_METHODS.indexOf(name)), 'void *') as unknown;
+    return koffi.call(fn, this.proto('int __cdecl leversUserDict(const char *dict, const char *file)'), dict, file) as number;
+  }
+
+  // 关闭全部会话(连同它们打开的用户词库)后执行 op，之后(出错时同样)创建新会话(调用方需重新选方案和开关)
+  private withoutSessions<T>(op: () => T): T {
     this.call('cleanup_all_sessions');
     try {
-      const mod = this.call('find_module', 'levers') as unknown;
-      if (!mod) throw new Error('rime.dll 中没有 levers 模块');
-      const getApi = koffi.decode(mod, MODULE_GET_API, 'void *') as unknown;
-      const levers = koffi.call(getApi, this.proto('void * __cdecl leversGetApi()')) as unknown;
-      const fn = koffi.decode(levers, LEVERS_IMPORT, 'void *') as unknown;
-      return koffi.call(fn, this.proto('int __cdecl leversImport(const char *dict, const char *file)'), dict, file) as number;
+      return op();
     } finally {
       this.session = this.createSession();
     }

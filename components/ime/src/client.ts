@@ -2,7 +2,8 @@
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { type WorkerLink, type WorkerStop, workerStop } from '../../_shared/worker-link.ts';
-import type { ImeMessage, ImeReply, ImeRequest, ImeResult, ToWorker } from './protocol.ts';
+import type { ImeMessage, ImeReply, ImeRequest, ImeResult, StateRequest, ToWorker } from './protocol.ts';
+import type { DroppedWords } from './rime.ts';
 
 // 停止时等待线程自行退出的最长时间(毫秒)：线程执行完当前的请求后才处理关闭请求，取值长于首次部署词库的时间
 export const CLOSE_MS = 60_000;
@@ -15,8 +16,9 @@ export type Link = WorkerLink<ToWorker, ImeMessage>;
 
 // 键盘服务使用的接口(测试中以模拟实现代替)
 export interface ImePort {
-  request(req: Exclude<ImeRequest, { kind: 'importDict' }>): Promise<ImeResult>;
+  request(req: StateRequest): Promise<ImeResult>;
   importDict(dict: string, file: string): Promise<number>;   // 返回导入的条数，失败为 -1
+  dropEmoji(): Promise<DroppedWords>;   // 从全部用户词库里删除含 emoji 的词
   stop(): Promise<void>;   // 令线程结束 rime 并退出(等待正在执行的请求完成)；线程退出后返回
 }
 
@@ -72,12 +74,16 @@ export class ImeClient implements ImePort {
     return p;
   }
 
-  request(req: Exclude<ImeRequest, { kind: 'importDict' }>): Promise<ImeResult> {
+  request(req: StateRequest): Promise<ImeResult> {
     return this.queue(req);
   }
 
   importDict(dict: string, file: string): Promise<number> {
     return this.queue({ kind: 'importDict', dict, file }).then(r => r.count);
+  }
+
+  dropEmoji(): Promise<DroppedWords> {
+    return this.queue({ kind: 'dropEmoji' });
   }
 
   // 正在执行的请求仍取得结果；排队中和之后的请求以失败结束，不发给线程
