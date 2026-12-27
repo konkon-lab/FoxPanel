@@ -21,6 +21,7 @@ export interface SurfaceSpec {
   meters: number;                // 宽度(米)：页面是清单里的宽度时的
   fullWidth: number;             // 清单里的页面宽度对应的纹理宽度(像素)
   everyFrame: boolean;           // 纹理每个显示帧都交给 SteamVR；为假时只在画面变了、刚显示出来时交
+  backside?: boolean;            // 是否显示 SteamVR 原生背板
   bounds?: readonly [number, number, number, number];   // 只显示纹理里的一块(0–1，顶部为 0)
   sort?: number;                 // 上下次序，大的画在上面
 }
@@ -42,6 +43,7 @@ export class Surface {
     this.fullWidth = spec.fullWidth;
     layers.put({
       key: spec.key, name: spec.name, source: spec.source, place: null, meters: spec.meters, fullWidth: spec.fullWidth, shown: false, everyFrame: spec.everyFrame,
+      backside: spec.backside === true,
       ...(spec.bounds ? { bounds: spec.bounds } : {}), ...(spec.sort !== undefined ? { sort: spec.sort } : {}),
     });
   }

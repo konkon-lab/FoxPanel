@@ -95,6 +95,7 @@ export interface XrLayer {
   shown: boolean;
   standby?: boolean;             // 不显示时也照常复制画面，显示时即是最新的
   everyFrame?: boolean;          // 纹理每个显示帧都交给 SteamVR；默认只在画面变了、刚显示时交
+  backside?: boolean;            // 从背面可见 SteamVR 原生背板，默认关闭
 }
 
 // 激活的动作集：name 是完整路径；block = 挡住游戏(用悬浮窗口应用能用的最高优先级)

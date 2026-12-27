@@ -11,7 +11,8 @@ import { NativeVr } from '../src/xr/native.ts';
 import type { Quad } from '../src/xr/backend.ts';
 import { EyeSource, MirrorError } from '../src/xr/native/eye.ts';
 import {
-  APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, CONFIG_LIVE, EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES,
+  APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, CONFIG_LIVE, EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EYE_LEFT, EYE_RIGHT, FLAG_NO_BACKSIDE, HMD_DEVICE, MAX_DEVICES,
+  INIT_INTERFACE_NOT_FOUND, OPENVR_VERSION,
   ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK, PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT,
   TEXTURE_DIRECTX, TRACKING_OK, matrixOf, type RawPose,
 } from '../src/xr/native/structs.ts';
@@ -189,6 +190,9 @@ const entries = new Map<string, RawSignature>();
 for (const m of code.matchAll(/^S_API\s+(.+?)\s*\b(VR_\w+)\(\s*(.*?)\s*\);/gm)) {
   if (m[1] && m[2]) entries.set(m[2], { ret: m[1], params: m[3] ?? '' });
 }
+// openvr_capi.h 未列出的入口按 openvr.h 声明。VR_InitInternal2 返回 32 位无符号的初始化令牌。
+entries.set('VR_InitInternal2', { ret: 'uint32_t', params: 'EVRInitError *peError, EVRApplicationType eApplicationType, const char *pStartupInfo' });
+entries.set('VR_IsInterfaceVersionValid', { ret: 'bool', params: 'const char *pchInterfaceVersion' });
 
 // ---------- koffi 声明 ----------
 
@@ -281,11 +285,6 @@ const TABLES = {
 const TABLE_CONVENTION = /#if defined\( _WIN32 \)\s*#define OPENVR_FNTABLE_CALLTYPE (\w+)/.exec(code)?.[1] ?? '';
 // 入口函数的声明未写调用约定，即采用 C 的默认约定
 const ENTRY_CONVENTION = '__cdecl';
-// 头文件没有声明 VR_InitInternal2：它是 VR_InitInternal 在最后多一个启动信息字符串(const char *)
-const INIT2: RawSignature | null = (() => {
-  const init = entries.get('VR_InitInternal');
-  return init ? { ret: init.ret, params: `${init.params}, const char *pStartupInfo` } : null;
-})();
 
 test('头文件：#pragma pack 只在 Linux 和 macOS 的条件里出现', () => {
   const lines = code.split('\n').map(l => l.trim()).filter(Boolean);
@@ -301,6 +300,11 @@ test('函数表：fntables.ts 的接口版本和方法顺序和头文件一样',
   }
 });
 
+test('常量：OpenVR SDK 版本和禁用背板的旗标与头文件一致', () => {
+  assert.deepEqual(OPENVR_VERSION, ['Major', 'Minor', 'Build'].map(part => Number(new RegExp(`k_nSteamVRVersion${part} = (\\d+);`).exec(code)?.[1])));
+  assert.equal(FLAG_NO_BACKSIDE, enumValues.get('VROverlayFlags_NoBackside'));
+});
+
 test('常量：设备数上限、头显的设备序号、左右手、退出事件、应用类型、站立空间和原始空间、设备属性号、纹理类型、键已占用的错误码和头文件一样', () => {
   assert.equal(Number(/k_unMaxTrackedDeviceCount = (\d+);/.exec(code)?.[1]), MAX_DEVICES);
   assert.equal(Number(/k_unTrackedDeviceIndex_Hmd = (\d+);/.exec(code)?.[1]), HMD_DEVICE);
@@ -309,6 +313,7 @@ test('常量：设备数上限、头显的设备序号、左右手、退出事�
   assert.equal(enumValues.get('EVREventType_VREvent_Quit'), EVENT_QUIT);
   assert.equal(enumValues.get('EVRApplicationType_VRApplication_Overlay'), APP_OVERLAY);
   assert.equal(enumValues.get('EVRApplicationType_VRApplication_Background'), APP_BACKGROUND);
+  assert.equal(enumValues.get('EVRInitError_VRInitError_Init_InterfaceNotFound'), INIT_INTERFACE_NOT_FOUND);
   assert.equal(enumValues.get('ETrackingUniverseOrigin_TrackingUniverseStanding'), ORIGIN_STANDING);
   assert.equal(enumValues.get('ETrackingUniverseOrigin_TrackingUniverseRawAndUncalibrated'), ORIGIN_RAW);
   assert.equal(enumValues.get('ETrackedDeviceProperty_Prop_CurrentUniverseId_Uint64'), PROP_UNIVERSE_ID);
@@ -337,20 +342,40 @@ test('函数表：能取的接口各自的版本、方法顺序、原型与 fnta
   }
 });
 
-test('入口：探测时以后台应用的类型初始化，连接时以悬浮窗口应用的类型初始化并按接口版本取函数表；初始化成功后才结束，取函数表失败时结束已经做完的初始化', t => {
+test('入口：后台探测不取表，连接时校验系统接口并声明 SDK 版本，失败时报告原因并释放已建立的连接', t => {
   const calls: unknown[][] = [];
-  const env = { installed: true, initError: 0, table: 'table' as unknown };
+  const system = Buffer.alloc(IVRSystem_METHODS.length * POINTER_BYTES);
+  const env = { installed: true, initError: 0, valid: true, sdkError: 0, table: system as Buffer | null, tableError: 0 };
+  const version = koffi.register((major: number, minor: number, build: number) => {
+    calls.push(['sdk', major, minor, build]);
+    return env.sdkError;
+  }, koffi.pointer(proto(PROTOS.IVRSystem.SetSDKVersion)));
+  t.after(() => koffi.unregister(version));
+  system.writeBigUInt64LE(version, IVRSystem_METHODS.indexOf('SetSDKVersion') * POINTER_BYTES);
   const natives: Readonly<Record<string, (...args: never[]) => unknown>> = {
     [ENTRY_PROTOS.VR_IsRuntimeInstalled]: () => env.installed,
     [ENTRY_PROTOS.VR_InitInternal2]: (err: number[], type: number, info: unknown) => {
       calls.push(['init', type, info]);
       err[0] = env.initError;
+      return env.initError ? 0 : 1;
     },
     [ENTRY_PROTOS.VR_ShutdownInternal]: () => { calls.push(['shutdown']); },
+    [ENTRY_PROTOS.VR_IsInterfaceVersionValid]: (name: string) => {
+      calls.push(['valid', name]);
+      return env.valid;
+    },
     [ENTRY_PROTOS.VR_GetGenericInterface]: (name: string, err: number[]) => {
       calls.push(['get', name]);
-      err[0] = env.table ? 0 : 105;
+      err[0] = env.tableError;
       return env.table;
+    },
+    [ENTRY_PROTOS.VR_GetVRInitErrorAsSymbol]: (code: number) => {
+      calls.push(['symbol', code]);
+      return code === 105 ? 'VRInitError_Init_InterfaceNotFound' : code === 121 ? 'VRInitError_Init_NoServerForBackgroundApp' : null;
+    },
+    [ENTRY_PROTOS.VR_GetVRInitErrorAsEnglishDescription]: (code: number) => {
+      calls.push(['description', code]);
+      return code === 110 ? 'Installation path could not be located' : null;
     },
   };
   const load = t.mock.method(koffi, 'load', () => ({ func: (decl: string) => natives[decl] ?? assert.fail(`未预期的入口函数 ${decl}`) }));
@@ -368,15 +393,30 @@ test('入口：探测时以后台应用的类型初始化，连接时以悬浮�
   env.installed = false;
   assert.deepEqual(during(runtimeRunning), [false, []]);
 
-  assert.throws(() => openTables(['system']), /SteamVR 初始化失败 121/);
-  assert.deepEqual(calls.splice(0), [overlay]);
+  assert.throws(() => openTables(['system']), /SteamVR 初始化失败 121 \(VRInitError_Init_NoServerForBackgroundApp\)/);
+  assert.deepEqual(calls.splice(0), [overlay, ['symbol', 121]]);
   env.initError = 0;
+  env.valid = false;
+  const check = [overlay, ['valid', IVRSystem_VERSION]];
+  assert.throws(() => openTables(['system']), new RegExp(`不支持接口 ${IVRSystem_VERSION}，错误 105 \\(VRInitError_Init_InterfaceNotFound\\)`));
+  assert.deepEqual(calls.splice(0), [...check, ['symbol', 105], ['shutdown']]);
+  env.valid = true;
+  const getSystem = [...check, ['get', `FnTable:${IVRSystem_VERSION}`]];
+  const systemCalls = [...getSystem, ['sdk', ...OPENVR_VERSION]];
   const [tables, steps] = during(() => Object.keys(openTables(['system', 'chaperone'])));
-  assert.deepEqual([tables, steps], [['system', 'chaperone'], [overlay, ['get', `FnTable:${IVRSystem_VERSION}`], ['get', `FnTable:${IVRChaperoneSetup_VERSION}`]]]);
-  env.table = null;
-  assert.throws(() => openTables(['system']), new RegExp(`无法获取 ${IVRSystem_VERSION}\\(105\\)`));
-  assert.deepEqual(calls.splice(0), [overlay, ['get', `FnTable:${IVRSystem_VERSION}`], ['shutdown']]);
+  assert.deepEqual([tables, steps], [['system', 'chaperone'], [...systemCalls, ['get', `FnTable:${IVRChaperoneSetup_VERSION}`]]]);
   assert.deepEqual(during(closeOpenVr), [undefined, [['shutdown']]]);
+  env.sdkError = 110;
+  assert.throws(() => openTables(['system', 'overlay']), /OpenVR SDK 版本失败 110 \(Installation path could not be located\)/);
+  assert.deepEqual(calls.splice(0), [...systemCalls, ['symbol', 110], ['description', 110], ['shutdown']]);
+  env.sdkError = 0;
+  env.tableError = 109;
+  assert.throws(() => openTables(['system']), new RegExp(`无法获取 ${IVRSystem_VERSION}，错误 109$`));
+  assert.deepEqual(calls.splice(0), [...getSystem, ['symbol', 109], ['description', 109], ['shutdown']]);
+  env.tableError = 0;
+  env.table = null;
+  assert.throws(() => openTables(['system']), new RegExp(`无法获取 ${IVRSystem_VERSION}，错误 105 \\(VRInitError_Init_InterfaceNotFound\\)`));
+  assert.deepEqual(calls.splice(0), [...getSystem, ['symbol', 105], ['shutdown']]);
   assert.deepEqual(load.mock.calls.map(c => c.arguments), [['openvr_api.dll']]);
 });
 
@@ -440,7 +480,7 @@ for (const [iface, group] of Object.entries(PROTOS)) {
 for (const [name, decl] of Object.entries<string>(ENTRY_PROTOS)) {
   test(`入口函数 ${name}：名字、参数和返回值和头文件一样`, () => {
     assert.equal(/(\w+)\s*\(/.exec(decl)?.[1], name);   // 声明中的名称与 DLL 的导出名一致
-    const want = name === 'VR_InitInternal2' ? INIT2 : entries.get(name);
+    const want = entries.get(name);
     assert.ok(want, `头文件里没有 ${name}`);
     assert.deepEqual(protoProblems(decl, signature(want), ENTRY_CONVENTION), []);
   });
@@ -614,6 +654,18 @@ test('包装：按给的空间一次取满全部设备的姿态，追踪不正�
   assert.deepEqual(taken().map(c => [c[0], c[1]]), [
     ['IVROverlay.CreateOverlay', 'app:mark'], ['IVROverlay.CreateOverlay', 'app:mark'], ['IVROverlay.FindOverlay', 'app:mark'], ['IVROverlay.HideOverlay', 12],
     ['IVROverlay.CreateOverlay', 'app:mark'],
+  ]);
+});
+
+test('原生背板：启用时清除 NoBackside，关闭时设置该旗标并返回错误码', () => {
+  const { tables, answers, taken } = recorded();
+  const vr = new NativeVr(tables, () => {});
+  assert.equal(vr.setBackside(9, true), 0);
+  answers.set('IVROverlay.SetOverlayFlag', 10);
+  assert.equal(vr.setBackside(9, false), 10);
+  assert.deepEqual(taken(), [
+    ['IVROverlay.SetOverlayFlag', 9, FLAG_NO_BACKSIDE, false],
+    ['IVROverlay.SetOverlayFlag', 9, FLAG_NO_BACKSIDE, true],
   ]);
 });
 

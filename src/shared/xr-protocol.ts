@@ -1,5 +1,5 @@
 // 由 scripts/gen-xr-protocol.ts 从 src/shared/xr-protocol.fbs 生成(flatc 25.9.23)，请勿手动修改。
-// schema sha256: 5c32e28a520dff644001ce6c8358a06d5ad82200ec8108246d723bddf2eafb12
+// schema sha256: 8513fd30600f7117bf377d0b063a1967cbd0fc4b57ee4e5db4feec3f0460eb5f
 /* eslint-disable */
 
 import * as flatbuffers from 'flatbuffers';
@@ -1252,8 +1252,13 @@ everyFrame():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
+backside():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 34);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startLayer(builder:flatbuffers.Builder) {
-  builder.startObject(15);
+  builder.startObject(16);
 }
 
 static addKey(builder:flatbuffers.Builder, keyOffset:flatbuffers.Offset) {
@@ -1314,6 +1319,10 @@ static addStandby(builder:flatbuffers.Builder, standby:boolean) {
 
 static addEveryFrame(builder:flatbuffers.Builder, everyFrame:boolean) {
   builder.addFieldInt8(14, +everyFrame, +false);
+}
+
+static addBackside(builder:flatbuffers.Builder, backside:boolean) {
+  builder.addFieldInt8(15, +backside, +false);
 }
 
 static endLayer(builder:flatbuffers.Builder):flatbuffers.Offset {

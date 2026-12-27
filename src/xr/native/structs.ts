@@ -39,8 +39,10 @@ export const SIZE = {
 };
 
 // openvr_capi.h 里的常量
+export const OPENVR_VERSION = [2, 15, 6] as const;   // OpenVR SDK 的主版本、次版本、构建号
 export const APP_OVERLAY = 2;                // EVRApplicationType：悬浮窗口应用
 export const APP_BACKGROUND = 3;             // EVRApplicationType：后台应用，不会启动 SteamVR，未运行时初始化失败
+export const INIT_INTERFACE_NOT_FOUND = 105; // EVRInitError：所需版本的接口不存在
 export const ORIGIN_STANDING = 1;            // ETrackingUniverseOrigin：站立空间
 export const ORIGIN_RAW = 2;                 // ETrackingUniverseOrigin：驱动的原始空间，不随游玩空间的移动而变化
 export const MAX_DEVICES = 64;               // k_unMaxTrackedDeviceCount：设备序号的上限
@@ -59,6 +61,7 @@ export const PROP_UNIVERSE_ID = 2004;        // ETrackedDeviceProperty：头显�
 export const TEXTURE_DIRECTX = 0;            // ETextureType：D3D11 纹理
 export const OVERLAY_KEY_IN_USE = 17;        // EVROverlayError：悬浮窗口的键已经有了
 export const FLAG_PREMULTIPLIED = 1 << 21;   // VROverlayFlags：悬浮窗口的纹理是预乘透明度的
+export const FLAG_NO_BACKSIDE = 1 << 29;     // VROverlayFlags：不绘制原生背板
 export const EYE_LEFT = 0;                   // EVREye：左眼
 export const EYE_RIGHT = 1;                  // EVREye：右眼
 export const COMPOSITOR_OK = 0;              // EVRCompositorError：没有出错

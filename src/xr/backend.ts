@@ -115,6 +115,7 @@ export interface Vr {
   setSortOrder(h: Handle, order: number): void;
   setTextureBounds(h: Handle, left: number, top: number, right: number, bottom: number): void;   // 只显示纹理的一块(0–1，顶部为 0)
   setPremultiplied(h: Handle, on: boolean): void;   // 纹理按预乘透明度画
+  setBackside(h: Handle, on: boolean): number;      // 原生背板，返回 SteamVR 错误码
   setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number;   // 贴 RGBA 像素；返回错误码
   setTexture(h: Handle, texture: unknown): number;   // 贴显卡设备的纹理；返回错误码
   place(h: Handle, origin: Origin, mat: Mat34): void;   // 绝对位置

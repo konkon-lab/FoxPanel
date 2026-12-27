@@ -292,6 +292,7 @@ test('显示：连接后打开页面(停止绘制)，建各块的悬浮层(隐�
     ['panel.a.pad.3', { panel: 'a.pad' }, 0.12, 800, [0.3125, 0, 0.6875, 0.75], 20, false],
   ]);
   const made = pieces(rig);
+  assert.ok(made.every(o => o?.backside === false), '手柄输入面板的各块均无背板');
   near(made.flatMap(o => o?.bounds ?? []), [0.25, 0.8, 0.75, 1, 0, 0, 0.25, 0.75, 0.75, 0, 1, 0.75, 0.3125, 0, 0.6875, 0.75], EPS);
   assert.deepEqual(made.map(o => o?.visible), [false, false, false, false]);
   rig.session.stop();

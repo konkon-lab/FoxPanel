@@ -58,6 +58,45 @@ test('期望状态到悬浮窗口：建(键、名字)、宽度、上下次序、
   assert.equal(o.destroyed, true);
 });
 
+test('原生背板按层启用，切换时复用悬浮窗口，重连时恢复各层设置', () => {
+  const r = rig();
+  const a = r.acquire('a.one');
+  const canvas = panel({ key: 'note', source: { canvas: 'note.js' } });
+  a.desire({ layers: [panel({ backside: true }), canvas] });
+  r.frame();
+  const vr = r.backend.vr;
+  const main = vr?.find(`${APP_KEY}:a.one:main`);
+  const note = vr?.find(`${APP_KEY}:a.one:note`);
+  assert.ok(vr && main && note);
+  assert.deepEqual([main.backside, note.backside], [true, false]);
+  a.desire({ layers: [panel({ backside: false }), canvas] });
+  r.frame();
+  assert.equal(main.backside, false);
+  a.desire({ layers: [panel({ backside: true }), canvas] });
+  r.frame();
+  r.frame();
+  const flags = vr.args('setBackside');
+  assert.deepEqual(flags, [[main.handle, true], [note.handle, false], [main.handle, false], [main.handle, true]]);
+  vr.emit(EVENT_QUIT);
+  r.frame();
+  r.clock.t += PROBE_MS;
+  r.runtime.idle();
+  r.frame();
+  assert.notEqual(r.backend.vr, vr);
+  assert.deepEqual(r.backend.vr?.args('setBackside').slice(flags.length).map(c => c[1]), [true, false]);
+});
+
+test('设置原生背板失败时保留面板显示且不逐帧重复警告', t => {
+  const r = rig();
+  r.backend.setup = vr => { t.mock.method(vr, 'setBackside', () => 10); };
+  const a = r.acquire('a.one');
+  a.desire({ layers: [panel({ backside: true })] });
+  r.frame();
+  r.frame();
+  assert.equal(a.frame()?.layers['main']?.shown, true);
+  assert.deepEqual(r.logs('warn'), ['a.one: layer main backside failed: 10']);
+});
+
 test('期望状态到悬浮窗口：相对设备的交给 SteamVR 贴在设备上；设备不在时隐藏；没给位置的不显示', () => {
   const r = rig();
   r.backend.setup = vr => {
@@ -272,6 +311,7 @@ test('键被占用(上一个运行时线程没收尾)：按键找回来接着用
   const found = vr.find(`${APP_KEY}:a.one:main`);
   assert.equal(found, left.overlay);
   assert.equal(found?.visible, false, '找回来先隐藏');
+  assert.equal(found?.backside, false, '未指定背板时清除旧悬浮窗口的背板');
   assert.deepEqual([found?.sort, found?.meters, found?.bounds, found?.premultiplied], [0, 0.5, [0, 0, 1, 1], true]);
   assert.equal(r.logs('warn').length, 0);
 });

@@ -13,7 +13,7 @@ import { loadLib } from '../native/ffi.ts';
 import { IDENTITY, invert, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import type { Tables } from './native/protos.ts';
 import {
-  CONFIG_LIVE, DEFAULT_HZ, EVENTS_MAX, FLAG_PREMULTIPLIED, HMD_DEVICE, HmdQuad, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE,
+  CONFIG_LIVE, DEFAULT_HZ, EVENTS_MAX, FLAG_NO_BACKSIDE, FLAG_PREMULTIPLIED, HMD_DEVICE, HmdQuad, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE,
   PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, RGBA_BYTES, SIZE, TEXTURE_DIRECTX, TRACKING_OK, TrackedDevicePose, type RawPose,
 } from './native/structs.ts';
 
@@ -262,6 +262,7 @@ export class NativeVr implements Vr {
   setSortOrder(h: Handle, order: number): void { this.f.sortOrder(h, order); }
   setTextureBounds(h: Handle, left: number, top: number, right: number, bottom: number): void { this.f.bounds(h, { uMin: left, vMin: top, uMax: right, vMax: bottom }); }
   setPremultiplied(h: Handle, on: boolean): void { this.f.flag(h, FLAG_PREMULTIPLIED, on); }
+  setBackside(h: Handle, on: boolean): number { return this.f.flag(h, FLAG_NO_BACKSIDE, !on); }
   setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number { return this.f.raw(h, rgba, width, height, RGBA_BYTES); }
   setTexture(h: Handle, texture: unknown): number { return this.f.texture(h, { handle: texture, eType: TEXTURE_DIRECTX, eColorSpace: 0 }); }
   place(h: Handle, origin: Origin, mat: Mat34): void { this.f.transform(h, originOf(origin), { m: mat }); }

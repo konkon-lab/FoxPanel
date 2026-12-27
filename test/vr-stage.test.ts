@@ -34,6 +34,7 @@ test('从没显示过的面板不建悬浮层；清单声明 keep 的已打开�
   assert.deepEqual(rig.opened, ['a.kb', 'a.clock']);
   rig.frame(3);
   assert.deepEqual([rig.panel('a.kb').visible, rig.panel('a.clock').visible, rig.page('a.kb').painting, rig.page('a.clock').painting], [true, true, true, true]);
+  assert.deepEqual([rig.panel('a.kb').backside, rig.panel('a.clock').backside, rig.dot('left').backside, rig.dot('right').backside], [true, true, false, false]);
   assert.deepEqual(rig.handle.desired.layers.map(l => `${l.key} ${l.name ?? ''} ${JSON.stringify(l.source)} ${l.meters} ${l.fullWidth ?? 0} ${l.everyFrame === true}`), [
     'pointer.left FoxPanel pointer left {"image":"pointer"} 0.006 0 false', 'pointer.right FoxPanel pointer right {"image":"pointer"} 0.006 0 false',
     'panel.a.kb FoxPanel a.kb {"panel":"a.kb"} 0.8 1400 true', 'panel.a.clock FoxPanel a.clock {"panel":"a.clock"} 0.3 400 true',

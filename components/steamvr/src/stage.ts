@@ -235,7 +235,7 @@ export class Stage {
           slot.sized = metersOf(board.layout, info);
           slot.surface = new Surface(vr.layers, {
             key: panelKey(info.id), name: `FoxPanel ${info.id}`, source: { panel: info.id }, meters: slot.sized, fullWidth: fullWidthOf(info),
-            everyFrame: this.deps.everyFrame,
+            everyFrame: this.deps.everyFrame, backside: true,
           }, slot.feed);
         }
         const shape = anchor === 'world' ? this.show(slot, slot.surface, info, list, shown) : this.showOn(slot, slot.surface, info, anchor, riding);

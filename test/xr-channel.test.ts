@@ -132,7 +132,7 @@ test('事件和结果编码后解码不变', () => {
 
 test('期望状态编码后解码不变；不合格的整份拒绝', () => {
   const layers: XrLayer[] = [
-    { key: 'keyboard', name: '键盘', source: { panel: 'yanuo.shell-classic' }, place: { space: 'anchored', mat: [1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, -1] }, meters: 0.5, fullWidth: 1024, sort: 0, shown: true, standby: false, everyFrame: true },
+    { key: 'keyboard', name: '键盘', source: { panel: 'yanuo.shell-classic' }, place: { space: 'anchored', mat: [1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, -1] }, meters: 0.5, fullWidth: 1024, sort: 0, shown: true, standby: false, everyFrame: true, backside: true },
     { key: 'dot.left', source: { image: 'pointer' }, place: { device: 'left', mat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }, meters: 0.0078125, sort: 10, shown: false, standby: false, everyFrame: false, bounds: [0, 0.5, 0.5, 1] },
     { key: 'page', source: { canvas: 'src/canvas.ts' }, place: null, meters: 1, sort: 0, shown: false, standby: true, everyFrame: false },
   ];

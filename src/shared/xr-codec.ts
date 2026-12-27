@@ -367,6 +367,7 @@ export function encodeDesired(d: XrDesired): Uint8Array {
     fb.Layer.addShown(b, l.shown);
     fb.Layer.addStandby(b, l.standby ?? false);
     fb.Layer.addEveryFrame(b, l.everyFrame ?? false);
+    fb.Layer.addBackside(b, l.backside === true);
     return fb.Layer.endLayer(b);
   });
   const sets = d.sets.map(s => fb.ActionSet.createActionSet(b, b.createString(s.name), s.block));
@@ -398,6 +399,7 @@ function readDesired(bytes: Uint8Array): XrDesired {
     const meters = l.meters();
     if (!finite(meters) || meters <= 0 || meters > 100) throw new BadMessage('悬浮层的宽度不合格');
     const layer: XrLayer = { key, source, place, meters, shown: l.shown(), standby: l.standby(), everyFrame: l.everyFrame(), sort: l.sort() };
+    if (l.backside()) layer.backside = true;
     const nm = l.name();
     if (nm !== null) layer.name = nm.slice(0, NAME_MAX);
     if (l.fullWidth() > 0) layer.fullWidth = l.fullWidth();

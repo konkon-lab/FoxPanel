@@ -20,6 +20,7 @@ export const PROTOS = {
     GetUint64TrackedDeviceProperty: 'uint64 __stdcall vrUint64Prop(uint32 dev, int prop, _Out_ int *err)',
     GetOutputDevice: 'void __stdcall vrOutputDevice(_Out_ uint64 *dev, int type, void *vk)',
     PollNextEvent: 'bool __stdcall vrPollEvent(_Out_ VREvent_t *ev, uint32 size)',
+    SetSDKVersion: 'int __stdcall vrSetSDKVersion(uint32 major, uint32 minor, uint32 build)',
   },
   IVROverlay: {
     FindOverlay: 'int __stdcall vrFindOverlay(const char *key, _Out_ uint64 *h)',
@@ -78,9 +79,12 @@ export const PROTOS = {
 // openvr_api.dll 入口函数的声明，键是导出名
 export const ENTRY_PROTOS = {
   VR_IsRuntimeInstalled: 'bool __cdecl VR_IsRuntimeInstalled()',
-  VR_InitInternal2: 'intptr __cdecl VR_InitInternal2(_Out_ int *err, int type, const char *info)',
+  VR_InitInternal2: 'uint32 __cdecl VR_InitInternal2(_Out_ int *err, int type, const char *info)',
   VR_ShutdownInternal: 'void __cdecl VR_ShutdownInternal()',
+  VR_IsInterfaceVersionValid: 'bool __cdecl VR_IsInterfaceVersionValid(const char *name)',
   VR_GetGenericInterface: 'void * __cdecl VR_GetGenericInterface(const char *name, _Out_ int *err)',
+  VR_GetVRInitErrorAsSymbol: 'const char * __cdecl VR_GetVRInitErrorAsSymbol(int error)',
+  VR_GetVRInitErrorAsEnglishDescription: 'const char * __cdecl VR_GetVRInitErrorAsEnglishDescription(int error)',
 } as const;
 
 // 一个接口：版本(取函数表用的名字)、头文件里的方法顺序、写了原型的方法；写了原型的方法都要在方法顺序里

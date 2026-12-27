@@ -199,8 +199,7 @@ export interface LayerFrame {
   log: Log;
 }
 
-// 一个悬浮窗口在 SteamVR 里的样子(告诉过 SteamVR 的)。刚建或找回时宽度、上下次序、显示范围、透明度旗标都没告诉过
-// (宽度、上下次序为 NaN，显示范围、旗标为 null)，第一次核对时都设一遍
+// 悬浮窗口已提交给 SteamVR 的状态。新建或找回时宽度、上下次序为 NaN，显示范围和旗标为 null，首次核对时逐项设置。
 interface Overlay {
   handle: Handle;
   shown: boolean;
@@ -208,6 +207,7 @@ interface Overlay {
   sort: number;
   bounds: string | null;
   premultiplied: boolean | null;
+  backside: boolean | null;
   placed: string;                          // 上次放它用的位置(比较用)
   content: unknown;                        // 上次贴的纹理或图像的版本
   failed: string;                          // 记过的贴图失败
@@ -260,7 +260,7 @@ export class LayerSet {
     if (this.broken.has(layer.key)) return null;
     try {
       const handle = f.vr.overlay(overlayKey(this.appKey, this.component, layer.key), (layer.name ?? layer.key).slice(0, NAME_CHARS));
-      const o: Overlay = { handle, shown: false, width: Number.NaN, sort: Number.NaN, bounds: null, premultiplied: null, placed: '', content: null, failed: '' };
+      const o: Overlay = { handle, shown: false, width: Number.NaN, sort: Number.NaN, bounds: null, premultiplied: null, backside: null, placed: '', content: null, failed: '' };
       this.overlays.set(layer.key, o);
       return o;
     } catch (e) {
@@ -297,6 +297,12 @@ export class LayerSet {
     if (premultiplied !== o.premultiplied) {
       vr.setPremultiplied(o.handle, premultiplied);
       o.premultiplied = premultiplied;
+    }
+    const backside = layer.backside === true;
+    if (backside !== o.backside) {
+      const code = vr.setBackside(o.handle, backside);
+      if (code !== 0) f.log(this.component, `layer ${layer.key} backside failed: ${code}`, 'warn');
+      o.backside = backside;
     }
     const placed = this.place(o, layer, f);
     const want = layer.shown && placed;

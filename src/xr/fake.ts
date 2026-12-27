@@ -93,6 +93,7 @@ export interface FakeOverlay {
   sort: number;
   bounds: [number, number, number, number] | null;
   premultiplied: boolean;
+  backside: boolean;
   image: { width: number; height: number; rgba: Uint8Array } | null;
   texture: unknown;
   pose: Mat34;
@@ -315,7 +316,7 @@ export class FakeVr extends Recorder implements Vr {
     }
     for (const o of this.alive.values()) if (o.key === key) throw new Error(`创建悬浮窗口 ${key} 失败 ${KEY_IN_USE}`);
     const o: FakeOverlay = {
-      handle: this.next++, key, name, visible: false, meters: 1, sort: 0, bounds: null, premultiplied: false, image: null, texture: null,
+      handle: this.next++, key, name, visible: false, meters: 1, sort: 0, bounds: null, premultiplied: false, backside: true, image: null, texture: null,
       pose: IDENTITY, origin: null, device: null, destroyed: false,
     };
     this.alive.set(o.handle, o);
@@ -326,7 +327,7 @@ export class FakeVr extends Recorder implements Vr {
   // 之前的线程留下的悬浮窗口(键已被占用)
   leave(key: string): FakeOverlay {
     const o: FakeOverlay = {
-      handle: this.next++, key, name: key, visible: true, meters: 1, sort: 0, bounds: null, premultiplied: false, image: null, texture: null,
+      handle: this.next++, key, name: key, visible: true, meters: 1, sort: 0, bounds: null, premultiplied: false, backside: true, image: null, texture: null,
       pose: IDENTITY, origin: null, device: null, destroyed: false,
     };
     this.leftover.set(key, o);
@@ -365,6 +366,11 @@ export class FakeVr extends Recorder implements Vr {
     this.change(h, { bounds: [left, top, right, bottom] });
   }
   setPremultiplied(h: Handle, on: boolean): void { this.note('setPremultiplied', h, on); this.change(h, { premultiplied: on }); }
+  setBackside(h: Handle, on: boolean): number {
+    this.note('setBackside', h, on);
+    this.change(h, { backside: on });
+    return 0;
+  }
   setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number {
     this.note('setPixels', h, width, height);
     this.change(h, { image: { width, height, rgba: rgba.slice() }, texture: null });

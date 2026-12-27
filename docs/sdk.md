@@ -801,7 +801,7 @@ VR 运行时在核心里(主进程的一个工作线程)：连 SteamVR、跑每�
 | `session` | `off` 没连 SteamVR / `tracking` 连着(取自最近的一帧；还没有、收到 `disconnected` 之后到下一帧之前、运行时停着、取用结束了时是 `off`) |
 | `frame` | 最近的一帧(`XrFrame`)，还没有时为 `null` |
 | `onFrame(fn)`、`onEvent(fn)` | 每帧、每个事件回调，返回取消函数。帧里有帧序号、时间(运行时取姿态时的墙上时间，毫秒，`performance.timeOrigin + performance.now()`，各进程之间可比)、刷新率、头显型号、系统菜单开着没有、各空间里头显和两只手的姿态、两只手柄的设备序号和指尖变换、本组件动作在两只手上的读数、本组件各悬浮层(`XrLayerState`)的纹理大小 `width` / `height`(页面的帧复制进纹理之后才有，之前为 0)、实际宽度 `span`(米)、显示着没有 `shown`、纹理里的画面属于哪次重画请求(`repaint`，见 [画布页面](#画布页面ctxcanvas)；没有请求过时为 0)。事件：`connected`、`disconnected`、`universe`(头显的追踪空间编号换成了另一个；连上后第一次报出编号时不发)、`standingReset`(重新居中)、`roomSetup`(房间设置写进了配置)、`overflow`(事件丢了一些，组件按需重新同步) |
-| `setLayers(layers)` | 本组件的全部悬浮层(整份覆盖)。每层：`key`(本组件里的键，不重复)、`name`(给人看的名字，可不写)、`source`(`{ panel }` 面板页面、`{ canvas }` 本组件的画布页面、`{ image }` 本组件上传的图像)、`bounds`(只显示纹理里的一块，0–1)、`place`(所选空间里的绝对位置，或相对 `head` / `left` / `right` 由运行时每帧贴在设备上；`null` = 还没放)、`meters`(宽度，0–100 米)、`fullWidth`、`sort`、`shown`、`standby`、`everyFrame`。最多 64 层 |
+| `setLayers(layers)` | 本组件的全部悬浮层(整份覆盖)。每层：`key`(本组件里的键，不重复)、`name`(给人看的名字，可不写)、`source`(`{ panel }` 面板页面、`{ canvas }` 本组件的画布页面、`{ image }` 本组件上传的图像)、`bounds`(只显示纹理里的一块，0–1)、`place`(所选空间里的绝对位置，或相对 `head` / `left` / `right` 由运行时每帧贴在设备上；`null` = 还没放)、`meters`(宽度，0–100 米)、`fullWidth`、`sort`、`shown`、`standby`、`everyFrame`、`backside`(是否显示 SteamVR 原生背板，默认关闭)。最多 64 层 |
 | `setActionSets(sets)` | 激活的动作集(整份覆盖)：`name` 是完整路径，`block` = 挡住游戏。最多 16 个 |
 | `image(name, width, height, rgba)` | 上传或更换一张图像(宽高 1–256，不预乘透明度)，悬浮层用 `{ image: name }` 引用。按名字覆盖，一个组件最多 64 个名字，超了抛出 `TypeError` |
 | `pulse(hand, action, seconds, strength)` | 用振动动作让一只手的手柄振动(时长最多 10 秒，强度 0–1) |
