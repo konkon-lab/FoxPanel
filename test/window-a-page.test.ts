@@ -178,6 +178,47 @@ test('组件详情：有未保存的设置时跳转，询问是否离开：留�
   assert.deepEqual([dialog(), nav.at, patches.length], [undefined, 'x.other', 1]);
 });
 
+test('组件详情：启用前确认草稿，取消或保存失败时保留改动，保存成功后才启用', async () => {
+  const id = 'x.demo';
+  const root = await open([row(id, { on: false, active: false, settings: [toggle('sound')], config: { sound: false } })], id);
+  const enable = async (answer: string): Promise<void> => {
+    fire(button(root, 'cp.enable'), 'onClick');
+    await flush();
+    const dialog = byTag(root, 'n-modal')[0] ?? assert.fail('没有询问');
+    fire(byTag(dialog, 'n-button').find(n => textOf(n) === answer) ?? assert.fail(answer), 'onClick');
+    await flush();
+  };
+  fire(field(root, 'sound'), 'onUpdate', true);
+  await enable('cp.stay');
+  assert.deepEqual([patches, shown(root)], [[], { sound: true }]);
+
+  const save = { kind: 'configs', id, values: { sound: true } };
+  reply.next = { ok: false, error: '保存失败' };
+  undo.push(() => { reply.next = { ok: true }; });
+  await enable('cp.saveAndLeave');
+  assert.deepEqual([patches, shown(root)], [[save], { sound: true }]);
+  reply.next = { ok: true };
+  await enable('cp.saveAndLeave');
+  assert.deepEqual(patches, [save, save, { kind: 'on', id, on: true }]);
+});
+
+test('组件详情：停用组合包子组件前确认主组件草稿，放弃修改时恢复已保存的值', async () => {
+  const root = await open([
+    row('x.main', { pack: 'pack', settings: [toggle('sound')], config: { sound: false } }),
+    row('x.child', { pack: 'pack' }),
+  ], 'x.main');
+  store.comps.packs = [{ name: 'pack', title: 'pack', version: '1.0.0', main: 'x.main', ids: ['x.main', 'x.child'], lead: 'x.main' }];
+  fire(field(root, 'sound'), 'onUpdate', true);
+  await flush();
+  fire(byTag(root, 'n-switch')[0]!, 'onUpdate:value', false);
+  await flush();
+  assert.deepEqual(patches, []);
+  const dialog = byTag(root, 'n-modal')[0] ?? assert.fail('没有询问');
+  fire(byTag(dialog, 'n-button')[1]!, 'onClick');
+  await flush();
+  assert.deepEqual([patches, shown(root)], [[{ kind: 'on', id: 'x.child', on: false }], { sound: false }]);
+});
+
 test('共用的对话框：标题同时是对话框的名称，宽度默认 440px，按钮排在正文之后；其余的属性和关闭完成的通知均交给弹窗', async () => {
   const seen: unknown[] = [];
   const DialogBox = await load('../components/_shared/window/DialogBox.vue');

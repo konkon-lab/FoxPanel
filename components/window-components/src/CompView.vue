@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, reactive, ref, shallowRef } from 'vue';
 import { NButton } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
 import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
-import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentPatch, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, serviceNotices, slotNotices, type SlotNotice } from './chosen.ts';
 import { nameOf, packRows } from './comp-tree.ts';
@@ -79,28 +79,30 @@ function save(): Promise<boolean> {
   return saving.value ??= saveDraft().finally(() => { saving.value = null; });
 }
 
-// 暂存第一次跳转；取消保留草稿，保存成功或放弃才继续。
-const pendingLeave = shallowRef<(() => void) | null>(null);
-function finishLeave(leave: boolean): void {
-  const proceed = pendingLeave.value;
-  pendingLeave.value = null;
-  if (leave) proceed?.();
+// 跳转会卸载详情，启停或选用组件可能重载主窗口。仅保留首次操作，保存成功或放弃修改后继续。
+const pending = shallowRef<(() => void) | null>(null);
+function finish(confirmed: boolean): void {
+  const proceed = pending.value;
+  pending.value = null;
+  if (confirmed) proceed?.();
 }
-async function saveAndLeave(): Promise<void> {
-  finishLeave(await save());
+async function saveAndContinue(): Promise<void> {
+  finish(await save());
 }
-onBeforeUnmount(beforeNavigate((_next, proceed) => {
-  if (pendingLeave.value) return;
+function confirmDraft(proceed: () => void): void {
+  if (pending.value) return;
   if (!unsaved.value && !saving.value) return proceed();
-  pendingLeave.value = proceed;
-  if (saving.value) void saveAndLeave();
-}));
+  pending.value = proceed;
+  if (saving.value) void saveAndContinue();
+}
+onBeforeUnmount(beforeNavigate((_next, proceed) => confirmDraft(proceed)));
+const applySwitch = (p: ComponentPatch): void => confirmDraft(() => void patch(p));
 
 // 启用 / 停用：单选类别未在用时为「选用」，在用时「停用」表示该类别不启用任何组件；保护名单中的组件不可停用或卸载
 const locked = computed(() => isProtected(props.row.id));
 const power = computed<HeadAction>(() => {
   const on = isOn(props.row);
-  const flip = (): void => void patch(switchPatch(props.row, !on));
+  const flip = (): void => applySwitch(switchPatch(props.row, !on));
   if (on) return { title: t('cp.disable'), icon: Square, disabled: locked.value, run: flip };
   return { title: t(props.row.single === undefined ? 'cp.enable' : 'cp.select'), icon: Play, run: flip };
 });
@@ -234,7 +236,7 @@ const hasNotices = computed(() => {
       </notice>
       <notice v-for="m in mismatches" :key="`mismatch:${m.service}`" tone="error">
         <span>{{ m.text }}</span>
-        <button v-if="m.use" type="button" class="link" @click="patch(m.use.choose)">{{ m.use.title }}</button>
+        <button v-if="m.use" type="button" class="link" @click="applySwitch(m.use.choose)">{{ m.use.title }}</button>
       </notice>
       <template v-for="s in required" :key="s.name">
         <notice :tone="s.on ? 'ok' : 'warn'">
@@ -257,13 +259,13 @@ const hasNotices = computed(() => {
       <template v-for="s in services" :key="s.name">
         <notice v-if="s.choose" :tone="s.tone">
           <span>{{ t(s.text, { name: s.name }) }}</span>
-          <button type="button" class="link" @click="patch(s.choose)">{{ t('cp.select') }}</button>
+          <button type="button" class="link" @click="applySwitch(s.choose)">{{ t('cp.select') }}</button>
         </notice>
         <notice v-else :tone="s.tone">{{ t(s.text, { name: s.name }) }}</notice>
       </template>
       <notice v-for="s in slots" :key="`slots:${s.panel ?? ''}`" :tone="s.panel === null ? 'warn' : 'info'">
         <span>{{ slotText(s) }}</span>
-        <button type="button" class="link" @click="moveSlots(s)">{{ t('cp.slotMove') }}</button>
+        <button type="button" class="link" @click="confirmDraft(() => void moveSlots(s))">{{ t('cp.slotMove') }}</button>
       </notice>
       <notice v-if="feature" tone="ok">{{ feature }}</notice>
       <notice v-for="p in ownPages" :key="p.id" tone="ok">
@@ -301,21 +303,21 @@ const hasNotices = computed(() => {
         <pack-facts :pack="pack" />
         <h3 class="sub">{{ t('cp.pack.children') }} <span class="meta">{{ packChildren.length }}</span></h3>
         <div class="list">
-          <member-row v-for="r in packChildren" :key="r.id" :row="r" />
+          <member-row v-for="r in packChildren" :key="r.id" :row="r" :apply-switch="applySwitch" />
         </div>
       </template>
     </detail-section>
 
     <template #dialogs>
       <dialog-box
-        :show="pendingLeave !== null" :title="t('cp.leaveTitle')" :close-on-esc="!saving" :mask-closable="!saving"
-        aria-describedby="component-leave-description" @update:show="(v: boolean) => !v && finishLeave(false)"
+        :show="pending !== null" :title="t('cp.leaveTitle')" :close-on-esc="!saving" :mask-closable="!saving"
+        aria-describedby="component-leave-description" @update:show="(v: boolean) => !v && finish(false)"
       >
         <p id="component-leave-description" class="leave">{{ t('cp.leaveBody', { name: nameOf(row) }) }}</p>
         <template #actions>
-          <n-button quaternary :disabled="!!saving" @click="finishLeave(false)">{{ t('cp.stay') }}</n-button>
-          <n-button type="error" secondary :disabled="!!saving" @click="finishLeave(true)">{{ t('cp.discard') }}</n-button>
-          <n-button type="primary" :loading="!!saving" :disabled="!!saving" @click="saveAndLeave">{{ t('cp.saveAndLeave') }}</n-button>
+          <n-button quaternary :disabled="!!saving" @click="finish(false)">{{ t('cp.stay') }}</n-button>
+          <n-button type="error" secondary :disabled="!!saving" @click="resetDraft(); finish(true)">{{ t('cp.discard') }}</n-button>
+          <n-button type="primary" :loading="!!saving" :disabled="!!saving" @click="saveAndContinue">{{ t('cp.saveAndLeave') }}</n-button>
         </template>
       </dialog-box>
       <ask-dialog v-model:show="renaming" :title="t('cp.rename')" :body="t('cp.renameDesc')" :input="store.settings.components.names[row.id] ?? ''" :ok="t('cp.apply')" @ok="rename" />
@@ -373,7 +375,7 @@ const hasNotices = computed(() => {
   border-radius: var(--radius);
   background: var(--surface);
 }
-/* 离开确认框的说明 */
+/* 草稿确认框的说明 */
 .leave {
   margin: 0;
   color: var(--text-secondary);

@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NSwitch } from 'naive-ui';
-import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentPatch, ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { nameOf } from './comp-tree.ts';
 import { isOn, patch, switchPatch } from './ops.ts';
 import { openComponent } from './selection.ts';
@@ -11,7 +11,10 @@ import { formName } from '../../_shared/window/i18n.ts';
 import { isProtected } from '../../_shared/window/protect.ts';
 import TagLabel from '../../_shared/window/TagLabel.vue';
 
-const props = defineProps<{ row?: ComponentRow | undefined; title?: string; sub?: string; tag?: string; child?: boolean }>();
+const props = defineProps<{
+  row?: ComponentRow | undefined; title?: string; sub?: string; tag?: string; child?: boolean;
+  applySwitch?: (p: ComponentPatch) => void;   // 组件详情需在启停前确认草稿
+}>();
 const emit = defineEmits<{ open: [] }>();
 
 // 开关不可点击：保护名单里的组件；同类仅启用一个的组件在用时(换用同类的另一个，或在它的详情页停用)
@@ -32,7 +35,7 @@ function open(): void {
     <tag-label v-if="tag">{{ tag }}</tag-label>
     <template v-if="row">
       <span class="legend">{{ formName(row) }}</span>
-      <n-switch :value="isOn(row)" :disabled="fixed" :aria-label="nameOf(row)" @update:value="(v: boolean) => patch(switchPatch(row!, v))" />
+      <n-switch :value="isOn(row)" :disabled="fixed" :aria-label="nameOf(row)" @update:value="(v: boolean) => (applySwitch ?? patch)(switchPatch(row!, v))" />
     </template>
   </div>
 </template>
