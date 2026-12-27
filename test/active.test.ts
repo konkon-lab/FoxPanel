@@ -82,6 +82,37 @@ test('必需的服务没有在用的提供者：逐层依赖它的组件均不�
   assert.deepEqual([a.get('a.cloud')?.manifest.id, a.get('a.none')], ['a.cloud', undefined]);
 });
 
+test('连带启用依赖：同名提供者均已启用且未选用时，不按读取顺序启用其中一方的依赖', () => {
+  const user = installed('a.user', service(['editor'], { requires: { cloud: {} } }));
+  const a = installed('a.cloud', service(['cloud'], { requires: { 'net-a': {} } }));
+  const b = installed('b.cloud', service(['cloud'], { requires: { 'net-b': {} } }));
+  const nets = [installed('a.net', service(['net-a'])), installed('b.net', service(['net-b']))];
+  const s = { ...EMPTY, off: ['a.net', 'b.net'] };
+  for (const providers of [[a, b], [b, a]]) {
+    const loaded = [user, ...providers, ...nets];
+    assert.equal(openDependencies(s, 'a.user', loaded), s);
+    assert.deepEqual(openDependencies({ ...s, chosen: { cloud: 'b.cloud' } }, 'a.user', loaded).off, ['a.net']);
+    assert.deepEqual(openDependencies({ ...s, off: [...s.off, 'a.cloud'] }, 'a.user', loaded).off, ['a.net', 'a.cloud']);
+  }
+});
+
+test('连带启用依赖：仅本次运行加载的提供者优先，every 服务遍历所有已启用的提供者', () => {
+  const user = installed('a.user', service(['editor'], { requires: { cloud: {} } }));
+  const loaded = [
+    user, installed('a.cloud', service(['cloud'], { requires: { 'net-a': {} } })),
+    extraOf('dev.cloud', service(['cloud'], { requires: { 'net-b': {} } })),
+    installed('a.net', service(['net-a'])), installed('b.net', service(['net-b'])),
+  ];
+  const s = { ...EMPTY, off: ['a.net', 'b.net'] };
+  assert.deepEqual(openDependencies({ ...s, chosen: { cloud: 'a.cloud' } }, 'a.user', loaded).off, ['a.net']);
+  const every = installed('b.user', service(['viewer'], { requires: { cloud: { every: true } } }));
+  assert.deepEqual(openDependencies(s, 'a.user', [...loaded, every]).off, []);
+  const off = { ...EMPTY, off: ['a.cloud', 'b.cloud'] };
+  const a = installed('a.cloud', service(['cloud']));
+  assert.deepEqual(openDependencies(off, 'b.user', [every, a]).off, ['b.cloud']);
+  assert.equal(openDependencies(off, 'b.user', [every, a, installed('b.cloud', service(['cloud']))]), off);
+});
+
 test('远程服务的提供者：开着的组件里清单 provides 有这个名字的，按组件顺序；关着的、要的服务没开的不算', () => {
   const loaded = [
     installed('a.vr', service(['panels'])), installed('b.desk', service(['panels', 'desk'])),

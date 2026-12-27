@@ -186,15 +186,15 @@ export function isPick(c: Installed, service: string, owner: string): boolean {
   return !isSession(c) && c.manifest.id !== owner && isProviderOf(c.manifest, service);
 }
 
-// 组件 id 开着时，把它依赖的组件里关着的打开，返回新设置；它关着、没装或没有要打开的时原样返回。
-// 依赖 = 清单 requires 里每个名字的提供者(选用的提供者；无选用记录时，已有启用的提供者则不作改动，均未启用且仅安装一个时取该提供者)，
-// 加上每个 provider 设置项的服务选用的组件，逐层往下。all 里仅本次运行加载的组件始终视为已启用，它的开关不动
+// 逐层启用组件 id 必需的服务提供者和 provider 设置项选用的组件。组件未启用、未安装或无需改动时返回原设置。
+// 仅本次运行加载的组件始终视为已启用，其开关保持不变
 export function openDependencies(s: ComponentSettings, id: string, all: readonly Installed[]): ComponentSettings {
   const closed = new Set(s.off);
   const before = closed.size;
   const isOpen = (c: Installed): boolean => isSession(c) || !closed.has(c.manifest.id);
   const owner = all.find(c => c.manifest.id === id);
   if (!owner || !isOpen(owner)) return s;
+  const every = everyServices(all.map(c => c.manifest));
   const seen = new Set<string>();
   const visit = (c: Installed): void => {
     if (seen.has(c.manifest.id)) return;
@@ -202,8 +202,14 @@ export function openDependencies(s: ComponentSettings, id: string, all: readonly
     if (!isSession(c)) closed.delete(c.manifest.id);
     for (const name of needsOf(c.manifest)) {
       const providers = all.filter(x => isProviderOf(x.manifest, name));
-      const chosen = providers.find(x => x.manifest.id === ownValue(s.chosen, name));
-      const p = chosen ?? (providers.some(isOpen) ? providers.find(isOpen) : providers.length === 1 ? providers[0] : undefined);
+      // 未指定提供者时，仅安装一个则连带启用，否则只考虑已启用者。普通服务的候选须唯一
+      const candidates = providers.length === 1 ? providers : providers.filter(isOpen);
+      if (every.has(name)) {
+        for (const p of candidates) visit(p);
+        continue;
+      }
+      const chosen = providers.find(isSession) ?? providers.find(x => x.manifest.id === ownValue(s.chosen, name));
+      const p = chosen ?? (candidates.length === 1 ? candidates[0] : undefined);
       if (p) visit(p);
     }
     for (const d of c.manifest.settings) {
