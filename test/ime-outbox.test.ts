@@ -262,6 +262,28 @@ test('发送：发给全部开着的输出，带译文；翻译失败用原文�
   assert.deepEqual(r.logs, ['translate failed: no key', 'translate failed: no key']);
 });
 
+test('连续手动发送时并行翻译，译文提前返回或翻译失败均按发送顺序输出', async t => {
+  const r = rig(t);
+  const asked: string[] = [];
+  let finish = (_text: string): void => undefined;
+  r.env.translate = text => {
+    asked.push(text);
+    if (text === 'a') return new Promise(resolve => { finish = resolve; });
+    if (text === 'b') return Promise.resolve('B');
+    return Promise.reject(new Error('timeout'));
+  };
+  r.box.send('a');
+  r.box.send('b');
+  r.box.send('c');
+  r.box.send('');
+  await flush();
+  assert.deepEqual(asked, ['a', 'b', 'c']);
+  assert.equal(r.sent.length, 0);
+  finish('A');
+  await flush();
+  assert.deepEqual(r.sent.map(s => s.payload.spoken), ['A', 'B', 'c', '']);
+});
+
 test('PIN 和自动送出：同一段文字翻译失败后只试一次；文字变化或手动发送之后重新翻译', async t => {
   const r = rig(t, { pinMessage: true, autoSend: true });
   const asked: string[] = [];

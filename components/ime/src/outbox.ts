@@ -28,6 +28,7 @@ export class Outbox {
   private typingTimer: NodeJS.Timeout | undefined;
   private autoTimer: NodeJS.Timeout | undefined;
   private pinTimer: NodeJS.Timeout | undefined;
+  private sending = Promise.resolve();       // 上一次手动发送完成后才交付下一句
   private untranslated: string | null = null; // 实时内容中翻译失败的文字：重发时使用原文；输入框的文字变化或手动发送后为 null
   private lastAutoSent: string | null = null; // 上次自动送出的文字：内容相同时不重复送出；输入框清空后为 null
   private readonly publishing = new Map<string, { auto: boolean }>();   // 等待翻译的实时内容：文字 → 其中是否含自动送出
@@ -84,11 +85,13 @@ export class Outbox {
     if (patch.pinMessage !== undefined) this.updatePin();
   }
 
-  // 发给各发送目标(空文字 = 清空聊天框这类显示)；每次均请求翻译，失败时使用原文
+  // 手动发送：各句并行翻译，按发送顺序交给各目标。失败时使用原文，空文字用于清空显示
   send(raw: string): void {
     this.untranslated = null;
     const text = raw.trim();
-    void this.translated(text).then(spoken => this.deps.output({ text, spoken: spoken ?? text, notify: true }, false));
+    this.sending = Promise.all([this.sending, this.translated(text)]).then(([, spoken]) => {
+      this.deps.output({ text, spoken: spoken ?? text, notify: true }, false);
+    }).catch((e: unknown) => this.deps.log(`send failed: ${errorText(e)}`, 'warn'));
   }
 
   // 已启用自动送出且存在接收实时内容的发送目标
