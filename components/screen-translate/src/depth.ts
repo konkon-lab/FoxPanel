@@ -97,5 +97,5 @@ function placed(plane: Plane, centre: Vec3, { view, box }: EyeShot, lines: reado
   const rays = lines.map(({ quad }) => cornersOf(quad).map(([x, y]) => applyDir(view.pose, sightOf(view, box.left + x, box.top + y))));
   const rect = rectOn(rays, frame.right, position(view.pose), n, meters);
   if (!rect) throw new Error('the text does not face the eye');
-  return { rect, meters, tilt: Math.acos(Math.min(1, cosine(n, facing))) * DEGREES };
+  return { rect, meters, tilt: reliable ? Math.acos(Math.min(1, cosine(n, facing))) * DEGREES : 0 };
 }

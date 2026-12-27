@@ -71,7 +71,7 @@ export function shoot(view: EyeView, box: EyeShot['box'], boards: readonly Board
   const f = view.frustum;
   const planes = boards.map(b => ({ b, normal: cross(b.right, b.up) }));
   const look = (px: number, py: number): number => {
-    const ray = applyDir(view.pose, [f.left + px / view.width * (f.right - f.left), -(f.top + py / view.height * (f.bottom - f.top)), -1]);
+    const ray = applyDir(view.pose, [f.left + px / view.width * (f.right - f.left), f.bottom - py / view.height * (f.bottom - f.top), -1]);
     let near = Infinity;
     let value = 0.3;
     for (const { b, normal } of planes) {

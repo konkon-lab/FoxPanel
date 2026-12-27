@@ -12,7 +12,7 @@ import { HEAD, LEFT, RIGHT } from './screen-translate-helpers.ts';
 type EyeFrustum = XrEyeImage['frustum'];
 
 // 头显在原点朝 -Z 看时的一只眼：视锥左右不对称，图像 2000 × 1000
-const VIEW: EyeView = { head: IDENTITY, pose: IDENTITY, frustum: { left: -1.2, right: 0.8, top: -1.1, bottom: 0.9 }, width: 2000, height: 1000 };
+const VIEW: EyeView = { head: IDENTITY, pose: IDENTITY, frustum: { left: -1.2, right: 0.8, top: -0.9, bottom: 1.1 }, width: 2000, height: 1000 };
 // 正对着眼睛、中心在正前方 0.5 米的矩形：宽 0.4 米、高 0.2 米
 const FACING: Rect = { center: [0, 0, -0.5], right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1], width: 0.4, height: 0.2 };
 // 绕 Y 转 θ、放在 p 的姿态
@@ -109,16 +109,16 @@ test('取景矩形：缺少姿态、边长过短、距头显过近或过远、�
 test('点到像素：正前方落在视锥不对称量定出的主点上，视锥四条边上的点落在图像的四条边上', () => {
   assert.deepEqual(toPixel(VIEW, [0, 0, -2]), { x: 1200, y: 550 });
   near([toPixel(VIEW, [-1.2, 0, -1])?.x ?? NaN, toPixel(VIEW, [0.8, 0, -1])?.x ?? NaN], [0, 2000]);
-  // 往上看到的是图像的第 0 行：眼睛坐标系里往上 1.1 是视锥的 top 那条边
+  // 往上看到的是图像的第 0 行：眼睛坐标系里往上 1.1 是视锥的 bottom 那条边
   near([toPixel(VIEW, [0, 1.1, -1])?.y ?? NaN, toPixel(VIEW, [0, -0.9, -1])?.y ?? NaN], [0, 1000]);
   near(Object.values(toPixel(VIEW, [1.6, 2.2, -2]) ?? {}), [2000, 0]);
 });
 
-test('上下的约定：下方视场更大的视锥上，正前方落在图像偏上的地方；图像第 0 行是朝上的正切 −top', () => {
+test('上下的约定：下方视场更大的视锥上，正前方落在图像偏上的地方；图像第 0 行是朝上的正切 bottom', () => {
   // 朝上看得到正切 0.9、朝下看得到 1.4
-  const frustum: EyeFrustum = { left: -1, right: 1, top: -0.9, bottom: 1.4 };
+  const frustum: EyeFrustum = { left: -1, right: 1, top: -1.4, bottom: 0.9 };
   const view: EyeView = { head: IDENTITY, pose: IDENTITY, frustum, width: 1000, height: 1000 };
-  // 正前方：0.9 / 2.3 × 1000；第 0 行在朝上的正切 bottom 处的约定给出的是 1.4 / 2.3 × 1000
+  // 正前方：0.9 / 2.3 × 1000；第 0 行在朝上的正切 −top 处的约定给出的是 1.4 / 2.3 × 1000
   near([toPixel(view, [0, 0, -1])?.y ?? NaN], [900 / 2.3]);
   near([toPixel(view, [0, 0.9, -1])?.y ?? NaN, toPixel(view, [0, -1.4, -1])?.y ?? NaN], [0, 1000]);
   // 往上的点在图像里更靠上
