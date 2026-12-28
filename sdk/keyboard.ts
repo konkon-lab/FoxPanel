@@ -21,6 +21,7 @@ export interface PackMode {
   switches?: Record<string, boolean>;  // 选方案后设的 rime 开关
   direct?: boolean;                    // 不经过输入法，直接打字母
   output?: 'composition' | 'katakana'; // 不出候选，上屏输入串(katakana = 换成片假名)
+  predict?: 'hans' | 'hant';           // 上屏后给出联想词，查哪份联想表：hans 简体中文，hant 繁体中文；不写 = 这个模式没有联想
 }
 
 // 一种语言在键盘上的样子
@@ -58,6 +59,7 @@ export interface KeyboardSettings {
   showTyping: boolean;          // 打字时让 VRChat 显示输入中
   autoSend: boolean;            // 停笔后自动发到聊天框
   pinMessage: boolean;          // 定时重发输入框文字，使其在 VRChat 中保持显示
+  predict: boolean;             // 上屏后给出联想词(当前模式写了 predict 时)
   lang: string;                 // 选中的语言(ImePack 的 id)；空串 = 没选过，用第一个开着的；当前语言读 KeyboardState.lang
   modes: Record<string, string>;   // 各语言当前的模式(键是 ImePack 的 id)
 }
@@ -98,6 +100,7 @@ export interface KeyboardState {
   // 输入串里第一个读法未固定的音节可选的读法(一种按键对应几种读法的语言：九宫格拼音的按键 6、4 可以是 ni、mi)；当前语言不给出时为空
   spellings: string[];
   spelling: number | null;     // 输入串正在使用的是 spellings 里的第几个；均不是时为 null
+  predictions: string[];       // 联想词：输入框光标前的文字之后常接的词；只在刚上屏、不在输入中时有，下一次操作时清除
   dictating: boolean;         // 语音输入中
   dictation: string;           // 语音输入中还没说完的一句
   idleKey: IdleKeyNotice | null;   // 输入框为空时最近一次按下的退格键或方向键；一次都没按过是 null
@@ -119,6 +122,7 @@ export type KeyboardAction =
   | { kind: 'text'; text: string }                    // 小键盘、特殊符号：直接插入
   | { kind: 'select'; index: number }                 // 选候选
   | { kind: 'spell'; index: number }                  // 选用 spellings 里的第 index 个读法：该音节固定为此读法，候选只保留读音相符的
+  | { kind: 'predict'; text: string }                 // 选联想词：text 不在状态的 predictions 里时不处理
   | { kind: 'caret'; position: number }
   | { kind: 'range'; start: number; end: number }     // 选中一段文字
   | { kind: 'paste' }

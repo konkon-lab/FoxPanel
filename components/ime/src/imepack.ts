@@ -149,6 +149,11 @@ function parseMode(m: unknown, i: number, packLang: string): PackMode {
     if (output !== 'composition' && output !== 'katakana') throw new Error(`${at}的 output 只能是 composition 或 katakana`);
     mode.output = output;
   }
+  const predict = opt(m, 'predict', at);
+  if (predict !== undefined) {
+    if (predict !== 'hans' && predict !== 'hant') throw new Error(`${at}的 predict 只能是 hans 或 hant`);
+    mode.predict = predict;
+  }
   return mode;
 }
 

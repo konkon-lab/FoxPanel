@@ -24,6 +24,7 @@ export interface EngineHost {
   // 替换显示的输入串、候选和读法；next = 候选未完整提供时继续获取的起始位置；不给读法时为 NO_READINGS
   show(composition: string, caret: number, candidates: CandidateItem[], next?: number | null, readings?: Readings): void;
   insert(text: string): void;                      // 文字插入输入框
+  commit(text: string): void;                      // 引擎转换出的文字上屏：插入输入框，这次操作结束时据此给出联想词
   editKey(code: KeyCode): Promise<void> | void;    // 输入框里的编辑键
   log: MainContext['log'];
 }

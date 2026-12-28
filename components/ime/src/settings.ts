@@ -5,10 +5,10 @@ import { isObject } from '../../_shared/util.ts';
 
 // lang 为空串 = 没选过语言，当前语言取第一个开着的
 export const DEFAULT_KEYBOARD: KeyboardSettings = {
-  showTyping: true, autoSend: false, pinMessage: false, lang: '', modes: {},
+  showTyping: true, autoSend: false, pinMessage: false, predict: true, lang: '', modes: {},
 };
 
-const SWITCHES = ['showTyping', 'autoSend', 'pinMessage'] as const;
+const SWITCHES = ['showTyping', 'autoSend', 'pinMessage', 'predict'] as const;
 
 // 保留设置(或设置补丁)中格式正确的项，其余舍弃；modes 中非字符串的项予以舍弃。
 // 语言和模式是否与现有语言匹配由键盘服务检查

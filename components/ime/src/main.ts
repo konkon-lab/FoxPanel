@@ -20,6 +20,7 @@ import { isProviderOf, PINYIN_SCHEMA, requiredOf, type LayoutOffer } from './ime
 import { KeyboardService } from './keyboard.ts';
 import { LangList } from './lang-list.ts';
 import { LangFiles, writeIfChanged } from './langs.ts';
+import { Predictor } from './predict.ts';
 import { RIME_FILES } from './rime-files.ts';
 import { keyboardCalls } from './served.ts';
 import { normalizeKeyboard } from './settings.ts';
@@ -73,6 +74,7 @@ export default {
       return state && want(state) ? [o.component] : [];
     });
     const langs = new LangList(text => log(text, 'error'));
+    const predictor = new Predictor(file => fs.promises.readFile(path.join(vendor, 'predict', file)), log);
 
     // 发布给主窗口部分：全部语言的方案和模式、当前各语言的模式、搜狗词库的导入情况
     function announce(): void {
@@ -123,6 +125,7 @@ export default {
       ime: new ImeClient(workerLink(fileURLToPath(new URL('./worker.js', import.meta.url)), { koffi: import.meta.resolve('koffi') } satisfies KoffiSetup), log),
       engine,
       rimePaths,
+      predict: (table, text) => predictor.next(table, text),
       hanjaFile: path.join(vendor, 'hanja.txt'),
       packs: () => langs.packs,
       uiLang: () => info.locale,

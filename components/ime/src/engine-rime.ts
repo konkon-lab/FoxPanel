@@ -152,7 +152,7 @@ export class RimeEngine implements InputEngine {
     const [candidates, next] = this.kana ? [[], null] : [r.candidates, r.next];
     const readings = { options: r.spellings, current: r.spelling, fixed: r.compositionFixed };
     this.host.show(katakana ? toKatakana(r.composition) : r.composition, r.compositionCaret, candidates, next, readings);
-    if (r.commit) this.host.insert(katakana ? toKatakana(r.commit) : r.commit);
+    if (r.commit) this.host.commit(katakana ? toKatakana(r.commit) : r.commit);
   }
 
   // 发请求并应用结果，返回结果；rime 不能用或出错返回 null

@@ -17,6 +17,7 @@ import { RimeEngine } from './engine-rime.ts';
 import { currentPack, modeOf, PINYIN_SCHEMA } from './imepack.ts';
 import { keyMeaning } from './keys.ts';
 import { Outbox, type OutboxDeps } from './outbox.ts';
+import type { PredictName } from './predict.ts';
 import type { RimePaths } from './rime.ts';
 import { findSogouUserDict, importSogouDict } from './sogou.ts';
 import { TextBuffer } from './text.ts';
@@ -40,6 +41,7 @@ export interface KeyboardDeps extends Omit<OutboxDeps, 'text'> {
   engine: EngineRemote;                           // 外接输入引擎生效的提供方
   rimePaths: RimePaths;
   hanjaFile: string;                              // 韩文汉字词库
+  predict(table: PredictName, text: string): Promise<string[]>;   // 联想表 table 里 text 之后常接的词
   packs(): readonly ImePack[];                    // 键盘上的语言，按语言面板顺序
   uiLang(): UiLang;                               // 键盘上文字的语言
 }
@@ -59,6 +61,8 @@ export class KeyboardService {
   private candidates: CandidateItem[] = [];
   private candidatesNext: number | null = null;   // 候选没给全时往后续取的位置
   private readings: Readings = NO_READINGS;       // 输入串的读法
+  private predictions: string[] = [];          // 显示着的联想词
+  private committed = false;                   // 正在执行的操作里有引擎转换出的文字上屏，或选了联想词
   private dictating = false;
   private dictation = '';
   private heldOutside = false;                // 本次按住的退格或方向键始于输入框为空时
@@ -127,7 +131,7 @@ export class KeyboardService {
       text: this.buf.text, caret: this.buf.caret, selStart: this.buf.selStart, selEnd: this.buf.selEnd,
       composition: this.composition, compositionCaret: this.compositionCaret, compositionFixed: this.readings.fixed,
       candidates: this.candidates, candidatesNext: this.candidatesNext, spellings: this.readings.options, spelling: this.readings.current,
-      dictating: this.dictating, dictation: this.dictation, idleKey: this.idleKey,
+      predictions: this.predictions, dictating: this.dictating, dictation: this.dictation, idleKey: this.idleKey,
       canDictate: this.deps.canDictate(), outputs: this.deps.outputs(),
       settings: this.deps.settings(),
     };
@@ -184,6 +188,10 @@ export class KeyboardService {
         this.touch();
       },
       insert: text => this.insert(text),
+      commit: text => {
+        this.insert(text);
+        this.committed = true;
+      },
       editKey: code => this.editKey(code),
       log: this.deps.log,
     };
@@ -206,6 +214,7 @@ export class KeyboardService {
     const engine = this.engineOf(pack, modeOf(pack, modes));
     this.touch();
     if (pack.id !== this.lang || engine !== this.active) {
+      this.forget();
       await this.active.release();
       await this.active.discard();
       this.lang = pack.id;
@@ -227,6 +236,25 @@ export class KeyboardService {
     });
   }
 
+  // ---------- 联想 ----------
+
+  // 清除显示着的联想词，并且不再记着之前上屏过
+  private forget(): void {
+    if (this.predictions.length) this.touch();
+    this.predictions = [];
+    this.committed = false;
+  }
+
+  // 一次操作结束时：操作里有文字上屏、不在输入中、当前模式写了联想表且联想开着时，按光标前的文字给出联想词
+  private async predict(): Promise<void> {
+    const table = this.mode.predict;
+    if (!this.committed || this.composing || table === undefined || !this.deps.settings().predict) return;
+    const words = await this.deps.predict(table, this.buf.text.slice(0, this.buf.caret));
+    if (!words.length) return;
+    this.predictions = words;
+    this.touch();
+  }
+
   // ---------- 文字 ----------
 
   private insert(s: string): void {
@@ -234,11 +262,12 @@ export class KeyboardService {
     this.changed();
   }
 
-  // 不经过输入引擎的一段文字：输入中的内容上屏后插入
+  // 不经过输入引擎的一段文字：输入中的内容上屏后插入；之后没有联想词
   private async typeText(s: string): Promise<void> {
     this.outbox.typed();
     await this.active.commit();
     this.insert(s);
+    this.forget();
   }
 
   // 输入框的文字变了
@@ -258,6 +287,7 @@ export class KeyboardService {
     await this.active.commit();
     this.outbox.send(this.buf.text);
     if (!this.deps.settings().pinMessage) await this.clean();
+    this.forget();
   }
 
   // ---------- 页面操作 ----------
@@ -266,7 +296,16 @@ export class KeyboardService {
     return this.enqueue(() => this.handle(a));
   }
 
+  // 一个操作：显示着的联想词在操作开始时清除，操作里有文字上屏的在结束时给出新的
   private async handle(a: KeyboardAction): Promise<void> {
+    const shown = this.predictions;
+    this.forget();
+    await this.perform(a, shown);
+    await this.predict();
+  }
+
+  // shown = 操作开始时显示着的联想词
+  private async perform(a: KeyboardAction, shown: readonly string[]): Promise<void> {
     switch (a.kind) {
       case 'key':
         if (isIdleKey(a.code)) this.idlePressed(a.code, a.repeat === true);
@@ -274,6 +313,12 @@ export class KeyboardService {
       case 'text': return this.typeText(a.text);
       case 'select': return this.active.select(a.index);
       case 'spell': return this.active.spell(a.index);
+      case 'predict':
+        if (!shown.includes(a.text)) return;
+        this.outbox.typed();
+        this.insert(a.text);
+        this.committed = true;
+        return;
       case 'caret':
         this.buf.moveTo(a.position);
         return this.touch();
@@ -347,6 +392,7 @@ export class KeyboardService {
   private async updateSettings(patch: Partial<KeyboardSettings>): Promise<void> {
     this.deps.save(patch);
     this.outbox.settingsChanged(patch);
+    this.forget();
     this.touch();
     // 当前语言或某个语言的模式变了
     if (patch.modes !== undefined || patch.lang !== undefined) await this.useCurrent();

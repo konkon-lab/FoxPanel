@@ -206,6 +206,8 @@ class Rig {
   live = false;                // 有收实时内容的输出
   outputs: KeyboardState['outputs'] = [];   // 已安装的发送目标
   readonly switched: [string, boolean][] = [];   // 开关过的组件
+  after: Record<string, string[]> = {};   // 联想表：「表名:光标前的文字」→ 联想词
+  readonly looked: string[] = [];         // 查过的「表名:光标前的文字」，按先后
   cleared = 0;                 // 清除各输出显示内容的次数
   readonly kb: KeyboardService;
   readonly states: KeyboardState[] = [];   // 推出去的状态
@@ -241,6 +243,10 @@ class Rig {
       ime: this.ime,
       engine: { provider: ENGINE, call: ((method, ...args) => this.engine(method, ...args)) as EngineRemote['call'] },
       rimePaths: { dll: '', shared: '', user: '', prebuilt: '', staging: tmp },
+      predict: (table, text) => {
+        this.looked.push(`${table}:${text}`);
+        return Promise.resolve(this.after[`${table}:${text}`] ?? []);
+      },
       hanjaFile,
       packs: () => this.packs,
       uiLang: () => 'zh-Hans',
@@ -1338,4 +1344,146 @@ test('方向键：仅在输入框为空时写入 idleKey，有文字时仅移动
   assert.deepEqual(r.idle.map(({ seq, key, repeat }) => [seq, key, repeat]), [
     [1, 'ArrowLeft', false], [2, 'ArrowLeft', true], [3, 'ArrowRight', false], [4, 'ArrowUp', false], [5, 'ArrowDown', false],
   ]);
+});
+
+// 两个模式各写了一份联想表的拼音
+const PREDICTING = pack('pz', { schema: 'clover', modes: [{ id: 'simp', label: '简', predict: 'hans' }, { id: 'trad', label: '繁', predict: 'hant' }] });
+
+// 当前语言是 PREDICTING 的键盘服务
+async function predicting(modes: Record<string, string> = {}): Promise<Rig> {
+  const r = new Rig('pz', modes);
+  r.packs = [PREDICTING, ZH, JA];
+  await r.kb.deploy();
+  return r;
+}
+
+test('联想：rime 上屏后按光标前的文字查当前模式的联想表；点选联想词插入输入框并再查；不在显示着的联想词里的不处理', async () => {
+  const r = await predicting();
+  r.after = { 'hans:[ni]': ['好', '们'], 'hans:[ni]好': ['吗'] };
+  assert.deepEqual(r.last.predictions, []);
+  await r.type('ni');
+  assert.deepEqual(r.looked, []);
+  await r.key('Space');
+  assert.equal(r.last.text, '[ni]');
+  assert.deepEqual(r.last.predictions, ['好', '们']);
+  assert.deepEqual(r.last.candidates, []);
+  assert.equal(r.last.composition, '');
+  await r.kb.act({ kind: 'predict', text: '好' });
+  assert.equal(r.last.text, '[ni]好');
+  assert.deepEqual(r.last.predictions, ['吗']);
+  await r.kb.act({ kind: 'predict', text: '们' });
+  assert.equal(r.last.text, '[ni]好');
+  assert.deepEqual(r.last.predictions, []);
+  await r.kb.act({ kind: 'predict', text: '吗' });
+  assert.equal(r.last.text, '[ni]好');
+  assert.deepEqual(r.looked, ['hans:[ni]', 'hans:[ni]好']);
+  // 光标不在末尾时只看光标之前的文字
+  await r.kb.act({ kind: 'caret', position: 0 });
+  r.after['hans:[a]'] = ['啊'];
+  await r.type('a');
+  await r.key('Space');
+  assert.equal(r.last.text, '[a][ni]好');
+  assert.deepEqual(r.last.predictions, ['啊']);
+  await r.kb.stop();
+});
+
+test('联想：显示着时各键与输入框为空闲时相同，下一次操作时清除；打字母开始新的输入', async () => {
+  const r = await predicting();
+  r.after = { 'hans:[ni]': ['好'], 'hans:[ni] [ni]': ['好'], 'hans:[ni][ni]': ['好'], 'hans:[ni][ni]1[ni]': ['好'] };
+  const say = async (): Promise<void> => {
+    await r.type('ni');
+    await r.key('Space');
+    assert.deepEqual(r.last.predictions, ['好']);
+  };
+  await say();
+  await r.key('Space');
+  assert.equal(r.last.text, '[ni] ');
+  assert.deepEqual(r.last.predictions, []);
+  await say();
+  await r.key('Backspace');
+  assert.equal(r.last.text, '[ni] [ni');
+  assert.deepEqual(r.last.predictions, []);
+  await r.kb.act({ kind: 'clear' });
+  await say();
+  await r.kb.act({ kind: 'caret', position: 4 });
+  assert.deepEqual(r.last.predictions, []);
+  await say();
+  await r.key('Digit1');
+  assert.equal(r.last.text, '[ni][ni]1');
+  assert.deepEqual(r.last.predictions, []);
+  await say();
+  await r.type('n');
+  assert.deepEqual(r.last.predictions, []);
+  assert.equal(r.last.composition, 'n');
+  assert.equal(r.last.text, '[ni][ni]1[ni]');
+  await r.kb.stop();
+});
+
+test('联想：选了一段候选而输入未结束、插入的文字、语音输入的结果、发送之后均没有联想词', async () => {
+  const r = await predicting();
+  r.after = new Proxy({}, { get: () => ['词'] }) as Record<string, string[]>;
+  // 确认了前一段、后面还有无法转换的输入：仍在输入中，没有文字上屏
+  await r.type('nivx');
+  await r.kb.act({ kind: 'select', index: 0 });
+  assert.equal(r.last.composition, '[ni]vx');
+  assert.deepEqual(r.last.predictions, []);
+  assert.deepEqual(r.looked, []);
+  await r.kb.act({ kind: 'clear' });
+  // 输入中插入文字：输入串先上屏，之后没有联想词
+  await r.type('ni');
+  await r.kb.act({ kind: 'text', text: '常用语' });
+  assert.equal(r.last.text, '[ni]常用语');
+  assert.deepEqual(r.last.predictions, []);
+  await r.kb.act({ kind: 'clear' });
+  // 显示着联想词时到达的语音输入结果清除它们
+  await r.type('ni');
+  await r.key('Space');
+  assert.deepEqual(r.last.predictions, ['词']);
+  r.kb.dictated('说完的一句', true);
+  await r.settle();
+  assert.equal(r.last.text, '[ni]说完的一句');
+  assert.deepEqual(r.last.predictions, []);
+  await r.kb.act({ kind: 'clear' });
+  // 输入中发送：输入串上屏后发出，输入框清空
+  await r.type('ni');
+  await r.kb.act({ kind: 'send' });
+  assert.equal(r.sent.at(-1)?.payload.text, '[ni]');
+  assert.deepEqual(r.last.predictions, []);
+  // PIN 开着时文字留在输入框，同样没有联想词
+  await r.kb.act({ kind: 'settings', patch: { pinMessage: true } });
+  await r.type('ni');
+  await r.kb.act({ kind: 'send' });
+  assert.equal(r.last.text, '[ni]');
+  assert.deepEqual(r.last.predictions, []);
+  await r.kb.stop();
+});
+
+test('联想：繁体模式查繁体的表；设置关闭、模式没有写联想表、不出候选的模式均不查；关闭设置时清除显示着的联想词', async () => {
+  const r = await predicting({ pz: 'trad' });
+  r.after = { 'hant:[ni]': ['們'], 'hans:[ni]': ['们'] };
+  const say = async (): Promise<void> => {
+    await r.kb.act({ kind: 'clear' });
+    await r.type('ni');
+    await r.key('Space');
+  };
+  await say();
+  assert.deepEqual(r.last.predictions, ['們']);
+  await r.kb.act({ kind: 'lang', lang: 'pz', mode: 'simp' });
+  assert.deepEqual(r.last.predictions, []);
+  await say();
+  assert.deepEqual(r.last.predictions, ['们']);
+  await r.kb.act({ kind: 'settings', patch: { predict: false } });
+  assert.deepEqual(r.last.predictions, []);
+  const looked = r.looked.length;
+  await say();
+  assert.deepEqual(r.last.predictions, []);
+  await r.kb.act({ kind: 'settings', patch: { predict: true } });
+  await r.kb.act({ kind: 'lang', lang: 'zh' });
+  await say();
+  await r.kb.act({ kind: 'lang', lang: 'ja', mode: 'hiragana' });
+  await r.type('ni');
+  await r.key('Enter');
+  assert.deepEqual(r.last.predictions, []);
+  assert.equal(r.looked.length, looked);
+  await r.kb.stop();
 });

@@ -81,6 +81,8 @@ test('contributes.keyboard：报告错误原因；清单校验不检查其内容
   bad({ schema: 's', modes: [{ id: 'm' }] }, /label/);
   bad({ schema: 's', modes: [{ id: 'm', label: 'a' }, { id: 'm', label: 'b' }] }, /重复/);
   bad({ schema: 's', modes: [{ id: 'm', label: 'a', output: 'x' }] }, /output/);
+  bad({ schema: 's', modes: [{ id: 'm', label: 'a', predict: 'zh' }] }, /predict/);
+  bad({ schema: 's', modes: [{ id: 'm', label: 'a', predict: true }] }, /predict/);
   bad({ schema: 's', keycaps: { A: ['a'] } }, /keycaps/);
   const r = parseManifest({ id: 'a.b', name: 'x', version: '1.0.0', author: 'a', license: 'MIT', requires: { keyboard: {} }, contributes: { keyboard: { schema: 'a b' } } });
   assert.ok(r.ok);
@@ -202,4 +204,17 @@ test('语言用的键盘布局：取提供清单里必需的服务名的布局�
   assert.deepEqual(layoutOf(['legacy', 'full-keys'], layouts.slice(1)), { id: 'a.d68', name: 'legacy' });
   assert.deepEqual([layoutOf([], layouts), layoutOf(['keyboard'], layouts), layoutOf(['full-keys'], [])], [null, null, null]);
   assert.deepEqual([FALLBACK_PACK.layout, FALLBACK_PACK.layoutName], ['', '']);
+});
+
+test('contributes.keyboard：模式的 predict 写明上屏后查哪份联想表，没写的模式没有；预装的三种拼音简体查简体的表、繁体查繁体的表', () => {
+  const p = parseIme({ schema: 's', modes: [{ id: 'a', label: 'a', predict: 'hans' }, { id: 'b', label: 'b', predict: 'hant' }, { id: 'c', label: 'c' }] }, 'x');
+  assert.deepEqual(p.modes.map(m => m.predict), ['hans', 'hant', undefined]);
+  for (const dir of ['components/lang-zh', 'components/lang-xiaohe', 'components/lang-t9']) {
+    const m = manifestOf(dir);
+    assert.deepEqual(parseIme(m.contributes['keyboard'], m.name).modes.map(mode => [mode.id, mode.predict]), [['simplified', 'hans'], ['traditional', 'hant']], dir);
+  }
+  for (const dir of ['components/lang-en', 'components/lang-ja', 'components/lang-ko']) {
+    const m = manifestOf(dir);
+    assert.ok(parseIme(m.contributes['keyboard'], m.name).modes.every(mode => mode.predict === undefined), dir);
+  }
 });
