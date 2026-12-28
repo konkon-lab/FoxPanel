@@ -1,15 +1,18 @@
 // 下载 VR 键盘的输入法引擎和词库到 vendor/rime(不纳入 git)：
 // librime 官方 Windows 版的 rime.dll、librime 依赖包里的 OpenCC 简繁数据、四叶草拼音方案(含 THUOCL 和搜狗网络流行新词词库)、
 // jaroomaji 日语罗马字方案(mozc、JMdict、KANJIDIC2 词库)、easy_en 英文单词方案、rime-prelude 的标点和按键配置，
-// libhangul 的韩文汉字词库(hanja.txt)，以及各项目的许可证(含 rime.dll 里静态带着的插件和依赖库的)。
+// libhangul 的韩文汉字词库(hanja.txt)，librime-predict 的联想数据(整理成 predict/ 下繁体、简体两份联想表)，
+// 以及各项目的许可证(含 rime.dll 里静态带着的插件和依赖库的)。
 // 方案和词库的单个文件按完整的提交号取；发布包、方案、词库核对字节数和 sha256，许可证核对 sha256，不一致时报错并退出。
 // 同一版本 librime 的 C 头文件和许可证放到 vendor/librime(纳入 git，scripts/gen-rime.ts 据此生成函数表)，已有且一致时不下载。
 // 用法：node scripts/vendor-rime.ts
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { extract, fetchResumable, fetchVerified, runScript, type RemoteFile } from './fetch-verified.ts';
+import { predictTable } from './predict-table.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'rime');
@@ -26,6 +29,9 @@ const PRELUDE = '082425ea0684bca36474415d4a0e8db9b016487e';
 const JAROOMAJI = 'ff24623f1edb93e722d4886f1b522a6cbffa7291';
 const EASY_EN = '54a4a07289412efc54134092c0d945f895a71ed3';
 const LIBHANGUL = '23d2cd9d10d516d523d60c562dbcc7ea08139a09';
+// 联想数据的两份语料(许可证取自这两个提交)
+const ESSAY = '231c194e114d0cdd33cb8efb436d31faac55b8bc';
+const OCTAGRAM_DATA = '97064b16a044c0766770e5805cf614e0c20cb535';
 const GH = 'https://github.com';
 const RAW = 'https://raw.githubusercontent.com';
 
@@ -44,6 +50,14 @@ export const SOURCES: Readonly<Record<'librime' | 'deps' | 'clover', RemoteFile>
     bytes: 14_025_144, sha256: '327d6a6f9a67772440199ce4961ddae0aba40078285122d327584ff116fd478b',
   },
 };
+
+// 联想数据：librime-predict 发布 data-1.0 里生成 predict.db 用的文本(繁体，由 rime-essay 和 rime-octagram-data 的语料生成)
+export const PREDICT: RemoteFile = {
+  url: `${GH}/rime/librime-predict/releases/download/data-1.0/predict.txt`,
+  bytes: 10_157_763, sha256: 'df0f7a9ef96569da402d9ea2376aefad4d15382ebcccb05ec84a0acbc00c7f83',
+};
+// 两份联想表在 vendor/rime/predict 下的文件名：繁体的照原文整理，简体的先经 OpenCC 转换
+export const PREDICT_TABLES = { hant: 'hant.txt', hans: 'hans.txt' } as const;
 
 const prelude = (name: string): string => `${RAW}/rime/rime-prelude/${PRELUDE}/${name}`;
 const jaroomaji = (name: string): string => `${RAW}/lazyfoxchan/rime-jaroomaji/${JAROOMAJI}/${name}`;
@@ -84,6 +98,8 @@ export const LICENSES: Readonly<Record<string, readonly [string, string]>> = {
   'rime-jaroomaji.txt': [jaroomaji('LICENSE'), '1ad7585641ef7b7f3468b2b954c281061b7c35a470efe63d07b9b35627bda662'],
   'mozc.txt': [`${RAW}/google/mozc/master/LICENSE`, '44cdd923b91ea9199293abecc2762c70c87dbf1e581c027a94c416368d1a648c'],
   'rime-easy-en.txt': [easyEn('LICENSE'), 'e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118'],
+  'rime-essay.txt': [`${RAW}/rime/rime-essay/${ESSAY}/LICENSE`, 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'],
+  'rime-octagram-data.txt': [`${RAW}/lotem/rime-octagram-data/${OCTAGRAM_DATA}/LICENSE`, 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'],
   // rime.dll 里静态带着的插件和依赖库(依赖库的版本是 librime 依赖包里的)
   'librime-lua.txt': [`${RAW}/hchunhui/librime-lua/${LIBRIME_LUA}/LICENSE`, 'c6bd4f58b13ae9d45c5e53adddeea5049114a25862797c6c6f64920431eea249'],
   // librime-octagram 的许可证文件是 GPL 第 3 版全文；LGPL-3.0 的几份数据引用的 GPL 也是这一份
@@ -123,6 +139,16 @@ export function luaLicense(header: string): string {
   return `${lines.slice(start + 1, end).map(l => l.replace(/^\* ?/, '')).join('\n')}\n`;
 }
 
+// 把联想数据 source 整理成 to 文件夹里的两份联想表；简体的一份用 librime 依赖包(解压在 deps)里的 OpenCC 转换，
+// 与 rime.dll 里的 OpenCC 同一版本。转换后的文本放在 source 旁边
+export function writePredictTables(source: string, deps: string, to: string): void {
+  const simplified = `${source}.hans`;
+  execFileSync(path.join(deps, 'bin', 'opencc.exe'), ['-c', path.join(deps, 'share', 'opencc', 't2s.json'), '-i', source, '-o', simplified]);
+  fs.mkdirSync(to, { recursive: true });
+  fs.writeFileSync(path.join(to, PREDICT_TABLES.hant), predictTable(fs.readFileSync(source, 'utf8')));
+  fs.writeFileSync(path.join(to, PREDICT_TABLES.hans), predictTable(fs.readFileSync(simplified, 'utf8')));
+}
+
 // 全部内容在临时目录的 out/ 里备齐，都成功了才换掉 vendor/rime；中途失败时 vendor/rime 保持原样
 async function main(): Promise<void> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-rime-'));
@@ -143,6 +169,9 @@ async function main(): Promise<void> {
     fs.cpSync(path.join(tmp, 'clover'), data, { recursive: true });
 
     for (const [f, source] of Object.entries(FILES)) await fetchResumable(source, path.join(out, f));
+    const predict = path.join(tmp, 'predict.txt');
+    await fetchResumable(PREDICT, predict);
+    writePredictTables(predict, path.join(tmp, 'deps'), path.join(out, 'predict'));
     for (const [f, [url, hash]] of Object.entries(LICENSES)) await fetchVerified(url, path.join(licenses, f), hash);
     fs.copyFileSync(path.join(tmp, 'deps', ...DARTS_LICENSE), path.join(licenses, 'darts-clone.txt'));
     const luaHeader = path.join(tmp, 'lua.h');

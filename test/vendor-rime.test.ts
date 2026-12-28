@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha256 } from '../scripts/fetch-verified.ts';
-import { FILES, hanjaLicense, HEADERS, LIBRIME, LICENSES, luaLicense, SOURCES } from '../scripts/vendor-rime.ts';
+import { FILES, hanjaLicense, HEADERS, LIBRIME, LICENSES, luaLicense, PREDICT, PREDICT_TABLES, SOURCES } from '../scripts/vendor-rime.ts';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -21,6 +21,14 @@ test('发布包、方案和词库：记着字节数和 sha256；单个文件按 
     assert.equal(path.posix.basename(url), path.posix.basename(name));
   }
   assert.equal(new Set(Object.values(FILES).map(f => f.sha256)).size, 15);
+});
+
+test('联想数据：取自发布页，记着字节数和 sha256；两份语料的许可证都带；两份联想表的文件名不同', () => {
+  assert.match(PREDICT.url, /^https:\/\/github\.com\/rime\/librime-predict\/releases\/download\/[\w.-]+\/predict\.txt$/);
+  assert.ok(Number.isInteger(PREDICT.bytes) && PREDICT.bytes > 0);
+  assert.match(PREDICT.sha256, SHA256);
+  for (const f of ['rime-essay.txt', 'rime-octagram-data.txt']) assert.ok(f in LICENSES, f);
+  assert.notEqual(PREDICT_TABLES.hant, PREDICT_TABLES.hans);
 });
 
 test('许可证每个地址都记着 sha256', () => {
