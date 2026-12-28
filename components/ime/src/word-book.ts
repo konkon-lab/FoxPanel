@@ -1,5 +1,6 @@
 // 个人词库的管理(主进程部分)：读出拼音的 rime 用户词库，筛选和分页，添加、删除、清空，导出到词库文件夹、从其中的文件导入。
-// 主窗口部分发来的操作在 act 里收窄后依次执行，每个操作结束时发布一次状态。
+// 主窗口部分发来的操作在 act 里收窄后依次执行，每个操作结束时发布一次状态。状态里的结果和失败原因属于最近一次读写词库或文件的操作，
+// 换列表、查拼音不清除它们。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +29,9 @@ function fileName(at: Date): string {
   return `pinyin-${String(at.getFullYear())}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}.txt`;
 }
 
+// 词库里一条的标识：词和拼音均相同的是同一条
+const wordKey = (w: Pick<UserWord, 'text' | 'code'>): string => `${w.code}\t${w.text}`;
+
 class Fault extends Error {
   readonly reason: WordsError;
   constructor(reason: WordsError) {
@@ -54,10 +58,10 @@ export class WordBook {
     switch (op) {
       case 'load': return this.run(() => this.load());
       case 'view':
-        if (typeof query === 'string' && isCount(page)) this.run(() => Promise.resolve(this.view(query, page)));
+        if (typeof query === 'string' && isCount(page)) this.peek(() => Promise.resolve(this.view(query, page)));
         return;
       case 'reading':
-        if (typeof text === 'string') this.run(() => this.read(text));
+        if (typeof text === 'string') this.peek(() => this.read(text));
         return;
       case 'add':
         if (typeof text === 'string' && typeof code === 'string') this.run(() => this.add(text, code));
@@ -82,19 +86,32 @@ export class WordBook {
     return this.ops;
   }
 
-  // 排队执行一个操作：开始时发布忙碌并清除上一次操作的结果，结束时发布结果；失败的原因写进状态
+  // 排队执行一个读写词库或文件的操作：开始时发布忙碌并清除上一次这类操作的结果，结束时发布结果；失败的原因写进状态
   private run(op: () => Promise<void>): void {
     this.ops = this.ops.then(async () => {
       this.set({ busy: true, done: null, error: null });
-      let error: WordsError | null = null;
-      try {
-        await op();
-      } catch (e) {
-        error = e instanceof Fault ? e.reason : 'failed';
-        if (!(e instanceof Fault)) this.deps.log(`ime user words: ${errorText(e)}`, 'warn');
-      }
-      this.set({ busy: false, error });
+      this.set({ busy: false, error: await this.faultOf(op) });
     });
+  }
+
+  // 排队执行一个只换列表或查拼音的操作：不发布忙碌，结束时发布一次；上一次读写操作的结果和失败原因保持不变，自身失败时写入原因
+  private peek(op: () => Promise<void>): void {
+    this.ops = this.ops.then(async () => {
+      const error = await this.faultOf(op);
+      this.set(error ? { error } : {});
+    });
+  }
+
+  // 执行 op：失败的原因，成功时为 null；意外的错误记一条警告
+  private async faultOf(op: () => Promise<void>): Promise<WordsError | null> {
+    try {
+      await op();
+      return null;
+    } catch (e) {
+      if (e instanceof Fault) return e.reason;
+      this.deps.log(`ime user words: ${errorText(e)}`, 'warn');
+      return 'failed';
+    }
   }
 
   private set(patch: Partial<WordsState>): void {
@@ -134,16 +151,18 @@ export class WordBook {
     return (await fs.promises.readdir(this.deps.dir)).filter(name => FILE.test(name)).sort().reverse();
   }
 
-  // 把 words 导入用户词库(次数为负的是删除)，之后重新读出
-  private async change(words: readonly UserWord[]): Promise<void> {
+  // 把 words 导入用户词库(次数为负的是删除)，之后重新读出；返回 rime 实际接收的条数
+  private async change(words: readonly UserWord[]): Promise<number> {
     const temp = path.join(this.deps.staging, TEMP);
+    let count = 0;
     try {
       await fs.promises.writeFile(temp, wordLines(words));
-      this.check(await this.deps.importFrom(temp));
+      count = this.check(await this.deps.importFrom(temp));
     } finally {
       await fs.promises.rm(temp, { force: true });
     }
     await this.load();
+    return count;
   }
 
   private async book(): Promise<Readings> {
@@ -162,20 +181,26 @@ export class WordBook {
     const word = { text: text.trim(), code: normalizeCode(code), count: 1 };
     const fault = wordFault(word.text, word.code, (await this.book()).syllables);
     if (fault) throw new Fault(fault);
-    await this.change([word]);
+    // 核对通过而 rime 未接收的词按词不合格处理
+    if (!await this.change([word])) throw new Fault('text');
     this.state = { ...this.state, done: { kind: 'added', text: word.text } };
   }
 
-  // 删除 picked 里词库中确有的词(词和拼音均相同)；其余的忽略，一个都没有时不读写词库
+  // 删除 picked 里词库中确有的词(词和拼音均相同)；其余的忽略，一条也不在词库里时不读写词库
   private async remove(picked: readonly Pick<UserWord, 'text' | 'code'>[]): Promise<void> {
-    const known = this.words.filter(w => picked.some(p => p.text === w.text && p.code === w.code));
-    if (known.length) await this.change(known.map(({ text, code }) => ({ text, code, count: -1 })));
+    const wanted = new Set(picked.map(wordKey));
+    await this.drop(this.words.filter(w => wanted.has(wordKey(w))));
   }
 
-  // 删除全部：重新读出后逐条删除，含读出之后键盘上新记录的词
+  // 删除全部：重新读出后删除读出的每一条，含读出之后键盘上新记录的词
   private async clear(): Promise<void> {
     await this.load();
-    await this.remove(this.words);
+    await this.drop(this.words);
+  }
+
+  // 以负的次数导入 words(均取自读出的词库)；为空时不读写词库
+  private async drop(words: readonly UserWord[]): Promise<void> {
+    if (words.length) await this.change(words.map(({ text, code }) => ({ text, code, count: -1 })));
   }
 
   // 导出到词库文件夹：重新读出后写成可再次导入的文本
@@ -196,7 +221,8 @@ export class WordBook {
       .map(w => ({ ...w, code: normalizeCode(w.code) }))
       .filter(w => w.count >= 0 && wordFault(w.text, w.code, syllables) === null);
     if (!words.length) throw new Fault('file');
-    await this.change(words);
-    this.state = { ...this.state, done: { kind: 'imported', count: words.length } };
+    const count = await this.change(words);
+    if (!count) throw new Fault('file');
+    this.state = { ...this.state, done: { kind: 'imported', count } };
   }
 }

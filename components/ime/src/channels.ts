@@ -45,8 +45,8 @@ export interface WordsState {
   items: UserWord[];          // 这一页的词
   reading: { text: string; code: string } | null;   // 最近一次查询的词和按字给出的拼音(有不认识的字时为空串)
   files: string[];            // 词库文件夹里可导入的文件名，新的在前
-  done: WordsDone | null;     // 最近一次操作是导出、添加或导入且成功时为其结果；其余操作开始时为 null
-  error: WordsError | null;   // 最近一次操作失败的原因；操作开始时和成功时为 null
+  done: WordsDone | null;     // 最近一次读写词库或文件的操作是导出、添加或导入且成功时为其结果；这类操作开始时为 null，view、reading 不改变它
+  error: WordsError | null;   // 最近一次读写词库或文件的操作失败的原因，这类操作开始时和成功时为 null；view、reading 只在自身失败时写入
 }
 
 export const NO_WORDS: WordsState = {
