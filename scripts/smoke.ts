@@ -1095,11 +1095,20 @@ function clearCenter(): { x: number; y: number } | null {
   return r?.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 }
 
-// 候选栏和输入框的内容：候选数和前五个候选、已上屏的字、输入串
-function inputView(): { count: number; cands: string[]; text: string; composition: string } {
+// 候选栏和输入框的内容：候选栏列的个数和前五个(候选或联想词)、是否有高亮的一个(候选的第一个高亮，联想词均不高亮)、已上屏的字、输入串
+function inputView(): { count: number; cands: string[]; first: boolean; text: string; composition: string } {
   const texts = (selector: string): string[] => Array.from(document.querySelectorAll(selector), e => e.textContent);
   const cands = texts('.cand').map(t => t.trim());
-  return { count: cands.length, cands: cands.slice(0, 5), text: texts('.field .text .ch').join(''), composition: texts('.field .text .comp').join('') };
+  return {
+    count: cands.length, cands: cands.slice(0, 5), first: document.querySelector('.cand.first') !== null,
+    text: texts('.field .text .ch').join(''), composition: texts('.field .text .comp').join(''),
+  };
+}
+
+// 候选栏里第一项的中心
+function firstCandCenter(): { x: number; y: number } | null {
+  const r = document.querySelector('.bar .cand')?.getBoundingClientRect();
+  return r?.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 }
 
 // 主窗口侧栏各项的页面名
@@ -1576,7 +1585,8 @@ async function keyboardReady(app: Running, kb: Page): Promise<string> {
   return `${view.keys} 个键`;
 }
 
-// 按 TYPED 的每个字母，候选第一个是 EXPECTED；按空格后它进输入框、候选清空；点清空按钮后输入框空了
+// 按 TYPED 的每个字母，候选第一个是 EXPECTED；按空格后它进输入框、候选栏改列联想词(均不高亮)；点第一个联想词后它接在后面；
+// 点清空按钮后输入框和候选栏均为空
 async function typeWord(app: Running, kb: Page): Promise<string> {
   const press = async (letter: string): Promise<void> => {
     const at = await kb.run(keyCenter, letter);
@@ -1587,12 +1597,18 @@ async function typeWord(app: Running, kb: Page): Promise<string> {
   for (const letter of TYPED) await press(letter);
   await until(app, `候选第一个是「${EXPECTED}」`, STEP_MS, () => kb.run(inputView), v => v.cands[0] === EXPECTED);
   await press('');
-  await until(app, `「${EXPECTED}」进输入框、候选清空`, STEP_MS, () => kb.run(inputView), v => v.text === EXPECTED && v.count === 0 && v.composition === '');
+  const predicted = await until(app, `「${EXPECTED}」进输入框、候选栏列联想词`, STEP_MS, () => kb.run(inputView),
+    v => v.text === EXPECTED && v.composition === '' && v.count > 0 && !v.first);
+  const next = predicted.cands[0] ?? '';
+  const word = await kb.run(firstCandCenter);
+  if (!word) throw new Error('候选栏里找不到联想词');
+  await kb.click(word);
+  await until(app, `联想词「${next}」接在「${EXPECTED}」后面`, STEP_MS, () => kb.run(inputView), v => v.text === EXPECTED + next && v.composition === '');
   const clear = await kb.run(clearCenter);
   if (!clear) throw new Error('输入框里找不到清空按钮');
   await kb.click(clear);
-  await until(app, '输入框清空', STEP_MS, () => kb.run(inputView), v => v.text === '');
-  return `按 ${TYPED} 和空格，输入框里是「${EXPECTED}」`;
+  await until(app, '输入框和候选栏清空', STEP_MS, () => kb.run(inputView), v => v.text === '' && v.count === 0);
+  return `按 ${TYPED} 和空格，输入框里是「${EXPECTED}」；点联想词后是「${EXPECTED}${next}」`;
 }
 
 // 键盘面板的界面语言与核心提供的一致：文档和根元素的 lang、键盘状态里的界面语言都是它；
