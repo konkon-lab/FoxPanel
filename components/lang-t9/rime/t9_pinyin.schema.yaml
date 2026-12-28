@@ -6,7 +6,7 @@
 schema:
   schema_id: t9_pinyin
   name: 九宫格拼音
-  version: "1.0.0"
+  version: "1.1.0"
   author:
     - yanuo
   description: |
@@ -21,6 +21,7 @@ switches:
 
 engine:
   processors:
+    - lua_processor@*t9_unfix
     - speller
     - punctuator
     - selector
@@ -42,10 +43,12 @@ simplifier:
   option_name: zh_simp_s2t
   opencc_config: s2t.json
 
+# 字母表里的小写字母是按下的键，大写字母是读法已固定的音节(由输入法组件写入输入，后接分隔符)
 speller:
-  alphabet: adgjmptw
+  alphabet: adgjmptwABCDEFGHIJKLMNOPQRSTUVWXYZ
   delimiter: " '"
   algebra:
+    - derive/^([a-z]+)$/\U$1/             # 读法已固定的音节：整个音节的大写
     - abbrev/^([a-z]).+$/$1/              # 只打声母
     - abbrev/^([zcs]h).+$/$1/
     - xlit/abcdefghijklmnopqrstuvwxyz/aaadddgggjjjmmmpppptttwwww/
@@ -53,7 +56,7 @@ speller:
 translator:
   dictionary: clover
   prism: t9_pinyin
-  # 候选的注释带读音：lua/t9_pinyin.lua 用它把输入串显示成拼音
+  # 候选的注释带读音：lua/t9_pinyin.lua 用它把输入串显示成拼音，并给出可选的读法
   spelling_hints: 100
 
 punctuator:

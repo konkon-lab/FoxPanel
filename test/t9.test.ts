@@ -157,7 +157,7 @@ interface Board {
   current: { lang: string; mode: string };
   key(className: string): FakeElement;        // 类名中包含该词的键
   main(): FakeElement[];                      // 中间九个键
-  punct(): FakeElement[];                     // 左边一列的标点
+  punct(): FakeElement[];                     // 左边一列的键：标点，或可选的读法
   press(e: FakeElement): Action[];            // 按一下，返回这一下发出的操作
   tap(e: FakeElement): Action[];              // 点一下左边一列里的键(按下、松开、click)，返回发出的操作
   unload(): Promise<void>;
@@ -200,7 +200,7 @@ async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promi
     doc, slot, acts, preferred, langKeys, state, current,
     key: className => buttons().find(b => b.className.split(' ').includes(className)) ?? assert.fail(`没有 ${className}`),
     main: () => buttons().filter(b => b.className.split(' ').includes('t9-letter')),
-    punct: () => slot.all().find(e => e.className === 't9-punct')?.children ?? assert.fail('没有标点列'),
+    punct: () => slot.all().find(e => e.className === 't9-list')?.children ?? assert.fail('没有左边一列'),
     press: e => {
       const before = acts.length;
       e.fire('mousedown');
@@ -221,7 +221,7 @@ async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promi
 // 中间九个键上的字(不含右上角的数字)
 const labels = (b: Board): string[] => b.main().map(k => k.children[0]?.textContent ?? '');
 
-test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 过滤器都在', () => {
+test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 文件都在', () => {
   const m = manifestOf(LANG);
   assert.deepEqual([m.id, shapeOf(m), m.page, m.main], ['yanuo.lang-t9', { form: 'data', of: 'keyboard' }, undefined, undefined]);
   const ime = parseIme(m.contributes['keyboard'], m.name);
@@ -234,8 +234,23 @@ test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin
   const text = schemaText();
   assert.match(text, new RegExp(`^  schema_id: ${SCHEMA}$`, 'm'));
   assert.match(text, /^  dictionary: clover$/m);
-  const lua = /^ {4}- lua_filter@\*(\w+)$/m.exec(text)?.[1] ?? assert.fail('方案里没有 Lua 过滤器');
-  assert.ok(fs.existsSync(path.join(LANG, 'rime', 'lua', `${lua}.lua`)), lua);
+  // 方案引用的 Lua(过滤器、按键处理)和它们共用的键位表都在
+  const lua = [...text.matchAll(/^ {4}- lua_(?:filter|processor)@\*(\w+)$/gm)].map(m => m[1]);
+  assert.deepEqual(lua, ['t9_unfix', 't9_pinyin']);
+  for (const name of [...lua, 't9_table']) assert.ok(fs.existsSync(path.join(LANG, 'rime', 'lua', `${name}.lua`)), name);
+});
+
+const DICT = path.resolve(import.meta.dirname, '..', 'vendor', 'rime', 'data', 'clover.base.dict.yaml');
+
+test('九宫格拼音的音节表：与四叶草拼音词库里单字的音节相同(不用字母写的 ê 除外)', { skip: fs.existsSync(DICT) ? false : '没有 vendor/rime' }, () => {
+  const lua = fs.readFileSync(path.join(LANG, 'rime', 'lua', 't9_table.lua'), 'utf8');
+  const listed = (/^local SYLLABLES = \[\[\n([^\]]+)\]\]$/m.exec(lua)?.[1] ?? assert.fail('Lua 里没有音节表')).split(/\s+/).filter(Boolean);
+  const used = new Set<string>();
+  for (const line of fs.readFileSync(DICT, 'utf8').split(/\r?\n/)) {
+    const code = line.startsWith('#') ? undefined : line.split('\t')[1];
+    for (const syllable of code?.split(' ') ?? []) if (/^[a-z]+$/.test(syllable)) used.add(syllable);
+  }
+  assert.deepEqual(listed, [...used].sort());
 });
 
 test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入口、无数据文件，提供布局名 t9-keys，依赖 keyboard 和 keys 服务；插件注入 kb、i18n 和 keys', () => {
@@ -281,7 +296,7 @@ test('九宫格左边一列的标点：共 20 个，最前是「，。？！」�
   // 按下后拖动：页面宿主拦截随后的 click，键收不到，不插入
   assert.deepEqual(b.punct().flatMap(k => b.press(k)), []);
 
-  const column = b.slot.all().find(e => e.className === 't9-punct') ?? assert.fail('没有标点列');
+  const column = b.slot.all().find(e => e.className === 't9-list') ?? assert.fail('没有左边一列');
   const bar = b.slot.all().find(e => e.className === 't9-bar') ?? assert.fail('没有细条');
   column.fire('scroll');
   assert.equal(bar.hidden, true);
@@ -295,6 +310,37 @@ test('九宫格左边一列的标点：共 20 个，最前是「，。？！」�
   Object.assign(column, { clientHeight: 500 });
   column.fire('scroll');
   assert.equal(bar.hidden, true);
+});
+
+test('九宫格左边一列的读法：输入法给出可选读法时列出这些读法，输入串正在使用的加亮，点一下发 spell；读法变化时回到最前，读法没有时换回标点，其余的状态变化保持滚动到的位置', async t => {
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
+  const column = b.slot.all().find(e => e.className === 't9-list') ?? assert.fail('没有左边一列');
+  // 各键上的字和加亮的那一个
+  const shown = (): [string[], string[]] => [b.punct().map(k => k.textContent), b.punct().filter(k => k.className.split(' ').includes('on')).map(k => k.textContent)];
+  // 标点滚动后插入一个：文字变化，滚动到的位置保持不变
+  column.scrollTop = 80;
+  b.state.text = '、';
+  await nextTick();
+  assert.deepEqual([column.scrollTop, b.punct().length], [80, 20]);
+
+  Object.assign(b.state, { composition: 'ni hao', spellings: ['ni', 'mi'], spelling: 0 });
+  await nextTick();
+  assert.deepEqual([shown(), column.scrollTop], [[['ni', 'mi'], ['ni']], 0]);
+  assert.deepEqual(b.punct().flatMap(k => b.tap(k)), [{ kind: 'spell', index: 0 }, { kind: 'spell', index: 1 }]);
+  // 同一批读法、正在使用的换了一个：只换加亮，滚动到的位置保持不变
+  column.scrollTop = 30;
+  b.state.spelling = 1;
+  await nextTick();
+  assert.deepEqual([shown(), column.scrollTop], [[['ni', 'mi'], ['mi']], 30]);
+  Object.assign(b.state, { composition: 'mi han', spellings: ['han', 'gan', 'gao', 'hao'], spelling: null });
+  await nextTick();
+  assert.deepEqual([shown(), column.scrollTop], [[['han', 'gan', 'gao', 'hao'], []], 0]);
+
+  column.scrollTop = 30;
+  Object.assign(b.state, { composition: '', spellings: [], spelling: null });
+  await nextTick();
+  assert.deepEqual([b.punct().length, b.punct()[0]?.textContent, column.scrollTop], [20, '，', 0]);
+  assert.deepEqual(b.tap(b.punct()[0] ?? assert.fail('没有标点')), [{ kind: 'text', text: '，' }]);
 });
 
 test('九宫格的数字页：按 123 后中间九个键印 1–9、直接插入数字，开关键印「返回」；再按一下回到字母', async t => {
@@ -399,12 +445,20 @@ test('布局名 t9-keys 的键位：2–9 各一组，八组不重不漏地覆�
   assert.deepEqual(pad.sort(), table);
 });
 
-test('布局名 t9-keys 的键位与方案一致：方案的字母表为八组各自发送的字母，拼写规则将每个字母替换为该组所发送的字母；方案将输入中的回车、Delete 分别作为上屏首选和清除输入串', () => {
+test('布局名 t9-keys 的键位与方案一致：方案的字母表为八组各自发送的字母和表示已固定读法的 26 个大写字母，拼写规则将每个字母替换为该组所发送的字母，Lua 里的键位相同；方案将输入中的回车、Delete 分别作为上屏首选和清除输入串', () => {
   const text = schemaText();
   // [发的字母, 该组字母(小写)]
   const letters = T9_DIGITS.map((d): [string, string] => [T9_GROUPS[d].code.replace(/^Key/, '').toLowerCase(), T9_GROUPS[d].letters.toLowerCase()]);
-  const alphabet = /^ {2}alphabet: ([a-z]+)$/m.exec(text)?.[1] ?? assert.fail('方案里没有字母表');
-  assert.deepEqual([...alphabet].sort(), letters.map(([sent]) => sent).sort());
+  const [, keys = '', fixed = ''] = /^ {2}alphabet: ([a-z]+)([A-Z]+)$/m.exec(text) ?? assert.fail('方案里没有字母表');
+  assert.deepEqual([...keys].sort(), letters.map(([sent]) => sent).sort());
+  assert.equal(fixed, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  // 已固定读法的音节：整个音节的大写，排在只打声母的规则之前(大写的不再缩成声母)
+  const rules = [...text.matchAll(/^ {4}- (\w+)\//gm)].map(m => m[1]);
+  assert.deepEqual(rules, ['derive', 'abbrev', 'abbrev', 'xlit']);
+  assert.match(text, /^ {4}- derive\/\^\(\[a-z\]\+\)\$\/\\U\$1\/ /m);
+  const lua = fs.readFileSync(path.join(LANG, 'rime', 'lua', 't9_table.lua'), 'utf8');
+  const groups = [...(/^local GROUPS = \{(.+)\}$/m.exec(lua)?.[1] ?? assert.fail('Lua 里没有键位')).matchAll(/(\w) = "(\w+)"/g)].map(m => [m[1], m[2]]);
+  assert.deepEqual(groups.sort(), [...letters].sort());
   const xlit = /^ {4}- xlit\/([a-z]+)\/([a-z]+)\/$/m.exec(text) ?? assert.fail('方案里没有换字母的规则');
   const [, from = '', to = ''] = xlit;
   assert.equal(from, 'abcdefghijklmnopqrstuvwxyz');

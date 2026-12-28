@@ -1,4 +1,5 @@
-// 九宫格键盘：自己画键的布局组件。中间三行三列是分词键和八个字母键，左边一列是标点(一屏四个，按住上下拖动显示其余的)，右边一列退格、重输、0，
+// 九宫格键盘：自己画键的布局组件。中间三行三列是分词键和八个字母键，左边一列是标点(一屏四个，按住上下拖动显示其余的)、
+// 输入法给出可选读法时换为这些读法，右边一列退格、重输、0，
 // 最下面一行是语言键、数字页的开关、空格、模式键、回车。配色用面板公共的 .card 和 .key(与全键盘相同，随皮肤和深色模式变化)。
 // 键区的宽高比是固定的：按插槽高度计算宽度并上报根组件(ctx.slot.prefer)，根组件未采纳时在插槽内居中。
 
@@ -81,7 +82,7 @@ const CSS = `
   position: relative;
   min-height: 0;
 }
-.t9 .t9-punct {
+.t9 .t9-list {
   height: 100%;
   overflow-y: auto;
   scrollbar-width: none;
@@ -89,8 +90,11 @@ const CSS = `
   flex-direction: column;
   gap: var(--gap);
 }
-.t9 .t9-punct .t9-key {
+.t9 .t9-list .t9-key {
   flex: 0 0 calc((100% - var(--gap) * ${SIDE_ROWS - 1}) / ${SIDE_ROWS});
+}
+.t9 .t9-spell {
+  font-size: calc(var(--u) * 5.8);
 }
 .t9 .t9-bar {
   position: absolute;
@@ -194,26 +198,28 @@ export default {
         page.ariaPressed = String(digits);
       };
 
-      // 左边一列能滚动，其中的键在 click 时响应：拖动结束时的 click 由页面宿主拦截，拖动不会插入标点
-      const side = make('div', 't9-side');
-      const punct = make('div', 't9-punct');
-      for (const mark of PUNCT) {
-        const b = make('button', 'key t9-key', mark);
+      // 左边一列能滚动，其中的键在 click 时响应：拖动结束时的 click 由页面宿主拦截，拖动不会触发按键
+      const tap = (own: string, press: () => void, text: string): HTMLButtonElement => {
+        const b = make('button', `key t9-key ${own}`, text);
         b.type = 'button';
-        b.addEventListener('click', () => insert(mark));
-        punct.append(b);
-      }
+        b.addEventListener('click', press);
+        return b;
+      };
+      const side = make('div', 't9-side');
+      const list = make('div', 't9-list');
+      const marks = PUNCT.map(mark => tap('t9-mark', () => insert(mark), mark));
+      list.append(...marks);
       // 右侧的细条：这一列滚动到的位置；内容不超过一屏、尚未取得高度时隐藏
       const bar = make('div', 't9-bar');
       const drawBar = (): void => {
-        const { scrollTop, scrollHeight, clientHeight } = punct;
+        const { scrollTop, scrollHeight, clientHeight } = list;
         bar.hidden = scrollHeight <= clientHeight;
         if (bar.hidden) return;
         bar.style.top = `${scrollTop / scrollHeight * 100}%`;
         bar.style.height = `${clientHeight / scrollHeight * 100}%`;
       };
-      punct.addEventListener('scroll', drawBar);
-      side.append(punct, bar);
+      list.addEventListener('scroll', drawBar);
+      side.append(list, bar);
 
       const back = at(key('t9-back', () => hold(repeat => typeKey('Backspace', repeat))), 1, 5);
       back.innerHTML = BACK_ICON;
@@ -277,8 +283,24 @@ export default {
         mode.ariaLabel = ctx.i18n.text(KEY_NAMES.mode);
       });
 
+      // 左边一列的内容：输入法给出可选读法时是这些读法(输入串正在使用的加亮，点一下选用)，否则是标点。
+      // 列出的读法变化、读法和标点互换时回到最前；其余的状态变化保持滚动到的位置
+      let listed = '';   // 这一列列出的读法，空串为标点
+      const stopSide = watchEffect(() => {
+        const { spellings, spelling } = kb.state;
+        const next = spellings.join(' ');
+        if (next !== listed) {
+          listed = next;
+          list.replaceChildren(...(spellings.length ? spellings.map((text, index) => tap('t9-spell', () => act({ kind: 'spell', index }), text)) : marks));
+          list.scrollTop = 0;
+        }
+        if (spellings.length) [...list.children].forEach((b, index) => { b.className = `key t9-key t9-spell${index === spelling ? ' on' : ''}`; });
+        drawBar();
+      });
+
       return () => {
         stop();
+        stopSide();
         sizer.disconnect();
         ctx.slot.prefer(null);
         release();
