@@ -434,19 +434,41 @@ export class KeyboardService {
       const src = findSogouUserDict();
       if (!src) return { ok: false, error: '未找到搜狗用户词库' };
       try {
-        // 导入时线程关闭会话，其中未完成的输入串随之丢失：导入前予以丢弃
-        if (this.active === this.rime) await this.rime.discard();
-        const count = await importSogouDict(src, this.deps.rimePaths.staging, file => this.rime.importDict(PINYIN_SCHEMA, file));
+        const count = await this.withUserDict(() => importSogouDict(src, this.deps.rimePaths.staging, file => this.rime.importDict(PINYIN_SCHEMA, file)));
         if (count < 0) return { ok: false, error: 'rime 导入失败' };
         this.deps.log(`imported ${count} words from sogou (${src})`);
         return { ok: true, count };
       } catch (e) {
         this.deps.log(`sogou import failed: ${errorText(e)}`, 'warn');
         return { ok: false, error: errorText(e) };
-      } finally {
-        // 导入之后(出错时同样)线程里是新会话：重新选择当前语言的方案
-        await this.active.use();
       }
     });
+  }
+
+  // ---------- 个人词库 ----------
+
+  // 把拼音的 rime 用户词库导出到 file(每行 词\t编码\t次数)；返回条数，失败为 -1，rime 未就绪时为 null
+  exportWords(file: string): Promise<number | null> {
+    return this.userWords(() => this.rime.exportDict(PINYIN_SCHEMA, file));
+  }
+
+  // 把 file(每行 词\t编码\t次数，次数为负即删除)导入拼音的 rime 用户词库；返回条数，失败为 -1，rime 未就绪时为 null
+  importWords(file: string): Promise<number | null> {
+    return this.userWords(() => this.rime.importDict(PINYIN_SCHEMA, file));
+  }
+
+  private userWords(op: () => Promise<number>): Promise<number | null> {
+    return this.enqueue(() => (this.rime.status === 'ready' ? this.withUserDict(op) : null));
+  }
+
+  // 读写 rime 用户词库的一段操作(rime 已就绪时调用)：线程关闭会话，其中未完成的输入串随之丢失，之前予以丢弃；
+  // 之后(出错时同样)线程里是新会话，重新选择当前语言的方案
+  private async withUserDict<T>(op: () => Promise<T>): Promise<T> {
+    try {
+      if (this.active === this.rime) await this.rime.discard();
+      return await op();
+    } finally {
+      await this.active.use();
+    }
   }
 }

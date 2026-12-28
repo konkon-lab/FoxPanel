@@ -30,6 +30,8 @@ class FakeIme implements ImePort {
   delayMs = 0;                 // 每个请求的响应延迟(毫秒)
   failing = new Set<string>(); // 这些 kind 的请求报错
   rest: readonly string[] = [];   // 未放进状态的候选，由 slice 续取
+  exported = '# Rime user dictionary export\r\n你好\tni hao\t2\r\n';   // 用户词库导出的内容
+  readonly imported: string[] = [];   // 导入过的各个文件的内容
   emojiWords = 0;                 // 用户词库里含 emoji 的词数
   brokenDicts: string[] = [];     // 无法读写的用户词库
   readonly kinds: string[] = [];
@@ -111,14 +113,19 @@ class FakeIme implements ImePort {
   }
 
   private handle(req: ImeRequest): ImeReply {
-    if (req.kind === 'init' || req.kind === 'deploy' || req.kind === 'importDict' || req.kind === 'dropEmoji') this.open();
+    if (req.kind === 'init' || req.kind === 'deploy' || req.kind === 'importDict' || req.kind === 'exportDict' || req.kind === 'dropEmoji') this.open();
     if (req.kind === 'key') this.keys.push(req.name);
     if (this.failing.has(req.kind)) throw new Error(`${req.kind} failed`);
     switch (req.kind) {
       case 'init':
       case 'deploy':
         return undefined;
-      case 'importDict': return 3;
+      case 'importDict':
+        if (fs.existsSync(req.file)) this.imported.push(fs.readFileSync(req.file, 'utf8'));
+        return 3;
+      case 'exportDict':
+        fs.writeFileSync(req.file, this.exported);
+        return this.exported.split('\n').filter(line => line && !line.startsWith('#')).length;
       case 'dropEmoji': return { count: this.emojiWords, failed: this.brokenDicts };
       case 'schema':
         if (req.id !== this.schema) this.reset();
@@ -166,7 +173,7 @@ class FakeIme implements ImePort {
 
   // 线程意外终止：之后的请求均失败
   crash(): void {
-    for (const kind of ['init', 'schema', 'deploy', 'importDict', 'dropEmoji', 'clear', 'key', 'char', 'select', 'spell', 'raw', 'slice'] as const) this.failing.add(kind);
+    for (const kind of ['init', 'schema', 'deploy', 'importDict', 'exportDict', 'dropEmoji', 'clear', 'key', 'char', 'select', 'spell', 'raw', 'slice'] as const) this.failing.add(kind);
     this.notifyDown();
   }
 
@@ -1214,6 +1221,30 @@ test('搜狗导入：导入前丢弃未完成的输入；导入之后(出错时�
   assert.equal(r.ime.schema, null);
   await r.kb.act({ kind: 'lang', lang: 'zh' });
   assert.equal(r.ime.schema, 'clover');
+  await r.kb.stop();
+});
+
+test('个人词库：导出、导入拼音的用户词库，之前丢弃未完成的输入，之后(失败时同样)重新选择当前语言的方案和开关；rime 未就绪时不执行', async () => {
+  const idle = new Rig('zh');
+  assert.deepEqual([await idle.kb.exportWords(path.join(tmp, 'never.txt')), await idle.kb.importWords(path.join(tmp, 'never.txt'))], [null, null]);
+  assert.deepEqual(idle.ime.kinds, []);
+
+  const r = await ready('zh', { zh: 'trad' });
+  const out = path.join(tmp, 'words-out.txt');
+  await r.type('ni');
+  assert.equal(await r.kb.exportWords(out), 1);
+  assert.equal(fs.readFileSync(out, 'utf8'), r.ime.exported);
+  assert.deepEqual([r.last.composition, r.ime.schema, r.ime.switches], ['', 'clover', { s2t: true }]);
+  assert.deepEqual(r.ime.kinds.slice(-3), ['clear', 'exportDict', 'schema']);
+  const into = path.join(tmp, 'words-in.txt');
+  fs.writeFileSync(into, '雅诺狐\tya nuo hu\t1\n');
+  await r.type('ni');
+  assert.equal(await r.kb.importWords(into), 3);
+  assert.deepEqual(r.ime.imported, ['雅诺狐\tya nuo hu\t1\n']);
+  assert.deepEqual([r.last.composition, r.ime.schema, r.ime.switches], ['', 'clover', { s2t: true }]);
+  r.ime.failing.add('exportDict');
+  await assert.rejects(r.kb.exportWords(out), /exportDict failed/);
+  assert.deepEqual([r.ime.schema, r.ime.switches], ['clover', { s2t: true }]);
   await r.kb.stop();
 });
 

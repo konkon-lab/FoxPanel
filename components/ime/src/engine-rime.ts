@@ -142,6 +142,11 @@ export class RimeEngine implements InputEngine {
     return this.ime.request({ kind: 'importDict', dict, file });
   }
 
+  // 把一个方案的用户词库导出到文件，返回条数(失败为 -1)；之后是新会话，由 use 选择方案
+  exportDict(dict: string, file: string): Promise<number> {
+    return this.ime.request({ kind: 'exportDict', dict, file });
+  }
+
   // 结束 rime 和它的工作线程，线程退出后返回
   stop(): Promise<void> {
     return this.ime.stop();

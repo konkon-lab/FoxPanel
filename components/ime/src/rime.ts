@@ -287,6 +287,11 @@ export class Rime {
     return this.withoutSessions(() => this.userDict('import_user_dict', dict, file));
   }
 
+  // 把一个用户词库导出到 file(每行 词\t编码\t次数)，返回条数，失败为 -1；之后是新会话
+  exportUserDict(dict: string, file: string): number {
+    return this.withoutSessions(() => this.userDict('export_user_dict', dict, file));
+  }
+
   // 从全部用户词库里删除 drop 为真的词，返回删除的条数和无法读写的词库；之后是新会话
   dropUserWords(drop: (word: string) => boolean): DroppedWords {
     const dicts = fs.readdirSync(this.paths.user).filter(f => f.endsWith(USER_DB)).map(f => f.slice(0, -USER_DB.length));

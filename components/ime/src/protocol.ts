@@ -13,12 +13,13 @@ export type SessionRequest =
   | { kind: 'raw' }                                     // 取出原始输入并结束输入
   | { kind: 'clear' };
 
-// init、deploy、importDict、dropEmoji 之后是新会话，尚未选择方案
+// init、deploy、importDict、exportDict、dropEmoji 之后是新会话，尚未选择方案
 export type ImeRequest = SessionRequest
   | { kind: 'slice'; from: number; limit: number }       // 取序号从 from 起的 limit 个候选，不改变输入状态
   | { kind: 'init'; paths: RimePaths }                   // 初始化 rime 并部署
   | { kind: 'deploy' }                                   // 重新部署(装上 / 卸载语言包后)
   | { kind: 'importDict'; dict: string; file: string }   // 把词库文件导入一个方案的用户词库
+  | { kind: 'exportDict'; dict: string; file: string }   // 把一个方案的用户词库导出到文件
   | { kind: 'dropEmoji' };                               // 从全部用户词库里删除含 emoji 的词
 
 // 打字用的请求之后的输入状态；commit = 这次上屏的文字
@@ -46,6 +47,7 @@ export interface ImeReplies {
   init: undefined;
   deploy: undefined;
   importDict: number;                       // 导入的条数，失败为 -1
+  exportDict: number;                       // 导出的条数，失败为 -1
   dropEmoji: DroppedWords;
 }
 

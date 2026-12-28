@@ -275,6 +275,46 @@ test('用户词库：删除含 emoji 的词，其余的词保留；无法读写�
   assert.deepEqual(texts.filter(hasEmoji), []);
 });
 
+test('用户词库的导出和导入：选过的词连同次数导出，导入的词和选过的词排在候选的前面，以负的次数导入即删除；导出之后是新会话；词库不存在时失败', { skip }, async t => {
+  const { ime, paths } = await startWith(t, fillThree);
+  const use = (): Promise<ImeResult> => ime.request({ kind: 'schema', id: 'first', switches: {} });
+  const file = path.join(paths.staging, 'words.txt');
+  // 导出的各条(不含说明)
+  const exported = async (): Promise<string[]> => {
+    const count = await ime.request({ kind: 'exportDict', dict: 'first', file });
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+    assert.equal(count, lines.length);
+    await use();
+    return lines;
+  };
+  const load = async (text: string): Promise<number> => {
+    fs.writeFileSync(file, text);
+    const count = await ime.request({ kind: 'importDict', dict: 'first', file });
+    await use();
+    return count;
+  };
+
+  await use();
+  for (const index of [1, 0]) {
+    await ime.request({ kind: 'key', name: 'a' });
+    assert.equal((await ime.request({ kind: 'select', index })).commit, FIRST[1]);
+  }
+  await ime.request({ kind: 'key', name: 'a' });
+  assert.deepEqual(await exported(), [`${FIRST[1]}\ta\t2`]);
+  // 导出时会话关闭：之前的输入串不存在
+  assert.equal((await ime.request({ kind: 'key', name: 'End' })).composition, '');
+
+  assert.equal(await load('新\ta\t5\n'), 1);
+  assert.deepEqual((await type(ime, 'a')).slice(0, 2).sort(), ['新', FIRST[1]].sort());
+  await ime.request({ kind: 'clear' });
+  assert.deepEqual((await exported()).sort(), [`${FIRST[1]}\ta\t2`, '新\ta\t5'].sort());
+  assert.equal(await load(`新\ta\t-1\n${FIRST[1]}\ta\t-1\n`), 2);
+  assert.deepEqual(await type(ime, 'a'), FIRST);
+  await ime.request({ kind: 'clear' });
+  assert.deepEqual(await exported(), []);
+  assert.equal(await ime.request({ kind: 'exportDict', dict: 'nothing', file }), -1);
+});
+
 test('写进用户目录的日文词典表：内置词典的各张表，仅少 jaroomaji.mozcemoji', { skip }, () => {
   const tables = (text: string): string[] => [...text.matchAll(/^ {2}- (\S+)/gm)].map(m => m[1] ?? '');
   const builtIn = tables(fs.readFileSync(path.join(DATA, 'jaroomaji.dict.yaml'), 'utf8'));

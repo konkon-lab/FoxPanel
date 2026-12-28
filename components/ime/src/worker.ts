@@ -49,6 +49,8 @@ function handle(req: ImeRequest): ImeReply {
       return undefined;
     case 'importDict':
       return r.importUserDict(req.dict, req.file);
+    case 'exportDict':
+      return r.exportUserDict(req.dict, req.file);
     case 'dropEmoji':
       return r.dropUserWords(hasEmoji);
     case 'schema':
