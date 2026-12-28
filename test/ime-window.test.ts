@@ -77,7 +77,7 @@ test('输入法组件的主窗口部分：依据发布的语言信息显示；�
   assert.deepEqual(await publish({ words: 12 }), [false, 'ime.sogouDone']);
 });
 
-test('个人词库：打开对话框时读出词库；搜索、翻页、添加、删除、导出、导入、清空各发一个操作；失败的原因和导出的文件在操作之后才显示', async t => {
+test('个人词库：打开对话框时读出词库；搜索、翻页、添加、删除、导出、导入、清空、重新读取各发一个操作；状态里的失败原因和操作结果显示在列表下方', async t => {
   const value = shallowRef<unknown>(INFO);
   const sent: [string, unknown][] = [];
   const sections: Component[] = [];
@@ -102,14 +102,27 @@ test('个人词库：打开对话框时读出词库；搜索、翻页、添加�
     await flush();
   };
 
-  // 没有读出过时说明是用途，读出后是条数；对话框关着时不画内容
-  assert.equal(byTag(root, 'p').map(textOf).at(-1), 'ime.wordsDesc');
+  const messages = (): string[] => byClass(root, 'message').map(textOf);
+  const searched = (): unknown => byTag(root, 'n-input')[2]?.props['value'];
+
+  // 详情里的一行只写用途，不写条数；对话框关着时不画内容
+  const rowText = (): string | undefined => byTag(root, 'p').map(textOf).at(-1);
+  assert.equal(rowText(), 'ime.wordsDesc');
   assert.equal(byTag(root, 'n-input').length, 0);
   fire(button('ime.wordsManage'), 'onClick');
   await flush();
   assert.deepEqual(ops(), [{ op: 'view', query: '', page: 0 }, { op: 'load' }]);
+
+  // 打开时的读出失败：原因直接显示，列表不写「还没有记录的词」；点重新读取再发一次 load
+  value.value = { ...INFO, words: { ...NO_WORDS, error: 'notReady' } };
+  await flush();
+  assert.deepEqual([messages(), byClass(root, 'none').length], [['ime.wordsErr.notReady'], 0]);
+  fire(byClass(root, 'reload')[0] ?? assert.fail('没有重新读取的按钮'), 'onClick');
+  assert.deepEqual(ops(), [{ op: 'load' }]);
+
   await publish({ total: 120, matched: 120, items: [{ text: '你好', code: 'ni hao', count: 3 }, { text: '雅诺狐', code: 'ya nuo hu', count: 1 }], files: ['b.txt', 'a.txt'] });
-  assert.equal(byTag(root, 'p').map(textOf).find(text => text === 'ime.wordsCount'), 'ime.wordsCount');
+  assert.deepEqual(messages(), []);
+  assert.equal(byTag(mount(sections[0]!, () => ({ id: 'x.zh' })), 'p').map(textOf).at(-1), 'ime.wordsDesc');
   assert.deepEqual(byClass(root, 'row').slice(1).map(row => byTag(row, 'span').map(textOf)), [['你好', 'ni hao', '3'], ['雅诺狐', 'ya nuo hu', '1']]);
 
   const [word, code, search] = byTag(root, 'n-input');
@@ -130,18 +143,29 @@ test('个人词库：打开对话框时读出词库；搜索、翻页、添加�
   fire(code, 'onUpdate:value', 'yin hang');
   await publish({ reading: { text: '银行', code: 'yin xing' }, total: 1 });
   assert.equal(byTag(root, 'n-input')[1]?.props['value'], 'yin hang');
-  assert.equal(byClass(root, 'message').length, 0);
+  assert.deepEqual(messages(), []);
+  // 添加失败：搜索框保持原来的筛选文字，之后翻页用的仍是它
   fire(button('ime.wordsAdd'), 'onClick');
   assert.deepEqual(ops(), [{ op: 'add', text: '银行', code: 'yin hang' }]);
-  await publish({ error: 'code', total: 1, items: [{ text: '你好', code: 'ni hao', count: 3 }], files: ['b.txt', 'a.txt'] });
-  assert.deepEqual(byClass(root, 'message').map(textOf), ['ime.wordsErr.code']);
+  await publish({ error: 'code', query: '好', page: 1, total: 120, matched: 120, items: [{ text: '你好', code: 'ni hao', count: 3 }], files: ['b.txt', 'a.txt'] });
+  assert.deepEqual([messages(), searched()], [['ime.wordsErr.code'], '好']);
+  fire(byClass(root, 'turn')[0]!, 'onClick');
+  assert.deepEqual(ops(), [{ op: 'view', query: '好', page: 0 }]);
+  // 添加成功：显示添加了哪个词，搜索框同样不变
+  await publish({ done: { kind: 'added', text: '银行' }, query: '好', total: 1, items: [{ text: '你好', code: 'ni hao', count: 3 }], files: ['b.txt', 'a.txt'] });
+  assert.deepEqual([messages(), searched()], [['ime.wordsAdded'], '好']);
 
   fire(byClass(root, 'del')[0] ?? assert.fail('没有删除按钮'), 'onClick');
   assert.deepEqual(ops(), [{ op: 'remove', words: [{ text: '你好', code: 'ni hao' }] }]);
+  // 删除成功后的状态里没有上一次的结果：不显示任何提示
+  await publish({ total: 1, items: [{ text: '你好', code: 'ni hao', count: 3 }], files: ['b.txt', 'a.txt'] });
+  assert.deepEqual(messages(), []);
   fire(button('ime.wordsExport'), 'onClick');
   assert.deepEqual(ops(), [{ op: 'export' }]);
-  await publish({ saved: 'pinyin-1.txt', total: 1, files: ['b.txt', 'a.txt'] });
-  assert.deepEqual(byClass(root, 'message').map(textOf), ['ime.wordsSaved']);
+  await publish({ done: { kind: 'exported', file: 'pinyin-1.txt' }, total: 1, files: ['b.txt', 'a.txt'] });
+  assert.deepEqual(messages(), ['ime.wordsSaved']);
+  await publish({ done: { kind: 'imported', count: 12 }, total: 1, files: ['b.txt', 'a.txt'] });
+  assert.deepEqual(messages(), ['ime.wordsImported']);
   // 导入的文件默认是最新的一个
   fire(button('ime.wordsImport'), 'onClick');
   assert.deepEqual(ops(), [{ op: 'import', file: 'b.txt' }]);
@@ -154,9 +178,9 @@ test('个人词库：打开对话框时读出词库；搜索、翻页、添加�
   fire(byTag(root, 'n-button').filter(b => textOf(b) === 'ime.wordsClear').at(-1)!, 'onClick');
   assert.deepEqual(ops(), [{ op: 'clear' }]);
 
-  // 执行中各按钮不可点；主进程部分退出时复位
-  await publish({ busy: true, total: 1, items: [{ text: '你好', code: 'ni hao', count: 3 }] });
-  assert.equal(button('ime.wordsExport').props['disabled'], true);
+  // 执行中各按钮不可点、不显示结果；主进程部分退出时复位
+  await publish({ busy: true, error: 'failed', total: 1, items: [{ text: '你好', code: 'ni hao', count: 3 }] });
+  assert.deepEqual([button('ime.wordsExport').props['disabled'], byClass(root, 'reload')[0]?.props['disabled'], messages()], [true, true, []]);
   value.value = null;
   await flush();
   assert.equal(button('ime.wordsExport').props['disabled'], false);

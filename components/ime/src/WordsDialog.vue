@@ -1,9 +1,9 @@
-<!-- 个人词库对话框：打开时读出拼音记住的词；搜索、翻页、逐个删除、清空；添加一个词(拼音按字给出，可修改)；
-     导出到数据文件夹的词库文件夹、导入其中的文件 -->
+<!-- 个人词库对话框：打开时读出拼音记录的词，标题右边的按钮重新读出；搜索、翻页、逐个删除、清空；添加一个词(拼音按字给出，可修改)；
+     导出到数据文件夹的词库文件夹、导入其中的文件；最近一次操作的结果显示在列表下方 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NInput, NSelect } from 'naive-ui';
-import { ChevronLeft, ChevronRight, Trash2, X } from '@lucide/vue';
+import { ChevronLeft, ChevronRight, RefreshCw, Trash2, X } from '@lucide/vue';
 import { fox } from '@konkon-lab/foxpanel-window';
 import { WORDS_DIR } from './channels.ts';
 import { info, wordsBusy, wordsOp } from './state.ts';
@@ -21,15 +21,20 @@ const code = ref('');           // 它的拼音
 const codeEdited = ref(false);  // 拼音由用户改过：不再以按字给出的拼音覆盖
 const file = ref<string | null>(null);   // 要导入的文件
 const asking = ref(false);      // 正在确认清空
-const acted = ref(false);       // 打开后执行过操作：此后才显示失败的原因和导出的文件
 
 const pages = computed(() => Math.max(1, Math.ceil(words.value.matched / PAGE_SIZE)));
 const files = computed(() => words.value.files.map(name => ({ value: name, label: name })));
+// 最近一次操作的结果：失败的原因，或导出、添加、导入做成的事；主进程部分在每个操作开始时清除，执行中不显示
 const message = computed(() => {
-  if (!acted.value || wordsBusy.value) return null;
-  const { error, saved } = words.value;
+  if (wordsBusy.value) return null;
+  const { error, done } = words.value;
   if (error) return { text: t(`ime.wordsErr.${error}`), bad: true };
-  return saved ? { text: t('ime.wordsSaved', { file: saved }), bad: false } : null;
+  switch (done?.kind) {
+    case 'exported': return { text: t('ime.wordsSaved', { file: done.file }), bad: false };
+    case 'added': return { text: t('ime.wordsAdded', { word: done.text }), bad: false };
+    case 'imported': return { text: t('ime.wordsImported', { n: done.count.toLocaleString() }), bad: false };
+    default: return null;
+  }
 });
 
 // 打开时读出词库，列表回到第一页、不带筛选
@@ -39,10 +44,12 @@ watch(show, open => {
   text.value = '';
   code.value = '';
   codeEdited.value = false;
-  acted.value = false;
   wordsOp({ op: 'view', query: '', page: 0 });
   wordsOp({ op: 'load' });
 });
+
+// 重新读出词库和词库文件夹里的文件：读取失败之后、往文件夹里放入文件之后、键盘上又选过词之后使用
+const reload = (): void => wordsOp({ op: 'load' });
 
 // 导入的文件默认选最新的一个；选中的文件不在了时改选
 watch(() => words.value.files, list => {
@@ -74,18 +81,11 @@ function editCode(value: string): void {
   codeEdited.value = true;
 }
 
-function act(op: Parameters<typeof wordsOp>[0]): void {
-  acted.value = true;
-  wordsOp(op);
-}
-
 function add(): void {
-  if (!text.value.trim()) return;
-  act({ op: 'add', text: text.value, code: code.value });
-  query.value = text.value.trim();
+  if (text.value.trim()) wordsOp({ op: 'add', text: text.value, code: code.value });
 }
 
-const remove = (word: UserWord): void => act({ op: 'remove', words: [{ text: word.text, code: word.code }] });
+const remove = (word: UserWord): void => wordsOp({ op: 'remove', words: [{ text: word.text, code: word.code }] });
 </script>
 
 <template>
@@ -93,6 +93,8 @@ const remove = (word: UserWord): void => act({ op: 'remove', words: [{ text: wor
     <div class="book">
       <header>
         <h2>{{ t('ime.words') }}</h2>
+        <span class="grow" />
+        <button type="button" class="reload" :disabled="wordsBusy" :aria-label="t('ime.wordsReload')" :title="t('ime.wordsReload')" @click="reload"><refresh-cw :size="16" /></button>
         <button type="button" class="close" :aria-label="t('ime.wordsClose')" :title="t('ime.wordsClose')" @click="show = false"><x :size="18" /></button>
       </header>
       <p class="hint">{{ t('ime.wordsHint') }}</p>
@@ -133,12 +135,12 @@ const remove = (word: UserWord): void => act({ op: 'remove', words: [{ text: wor
       <p v-if="message" class="message" :class="{ bad: message.bad }" role="status">{{ message.text }}</p>
 
       <footer>
-        <n-button :disabled="wordsBusy || !words.total" @click="act({ op: 'export' })">{{ t('ime.wordsExport') }}</n-button>
+        <n-button :disabled="wordsBusy || !words.total" @click="wordsOp({ op: 'export' })">{{ t('ime.wordsExport') }}</n-button>
         <n-select
           v-model:value="file" class="file" :options="files" :placeholder="t('ime.wordsNoFile')" :disabled="!files.length"
           :aria-label="t('ime.wordsFile')"
         />
-        <n-button :disabled="wordsBusy || file === null" @click="file !== null && act({ op: 'import', file })">{{ t('ime.wordsImport') }}</n-button>
+        <n-button :disabled="wordsBusy || file === null" @click="file !== null && wordsOp({ op: 'import', file })">{{ t('ime.wordsImport') }}</n-button>
         <n-button quaternary @click="fox.openDataDir(WORDS_DIR)">{{ t('ime.wordsFolder') }}</n-button>
         <span class="grow" />
         <n-button type="error" quaternary :disabled="wordsBusy || !words.total" @click="asking = true">{{ t('ime.wordsClear') }}</n-button>
@@ -147,7 +149,7 @@ const remove = (word: UserWord): void => act({ op: 'remove', words: [{ text: wor
   </dialog-frame>
   <ask-dialog
     v-model:show="asking" :title="t('ime.wordsClearTitle')" :body="t('ime.wordsClearBody', { n: words.total.toLocaleString() })"
-    :ok="t('ime.wordsClear')" danger @ok="act({ op: 'clear' })"
+    :ok="t('ime.wordsClear')" danger @ok="wordsOp({ op: 'clear' })"
   />
 </template>
 
@@ -161,7 +163,7 @@ const remove = (word: UserWord): void => act({ op: 'remove', words: [{ text: wor
 header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px;
 }
 h2 {
   margin: 0;
@@ -169,6 +171,7 @@ h2 {
   font-weight: 600;
 }
 .close,
+.reload,
 .del,
 .turn {
   display: grid;
@@ -182,11 +185,13 @@ h2 {
   cursor: pointer;
 }
 .close:hover,
+.reload:hover:not(:disabled),
 .del:hover:not(:disabled),
 .turn:hover:not(:disabled) {
   background: var(--hover-bg);
   color: var(--text);
 }
+.reload:disabled,
 .del:disabled,
 .turn:disabled {
   opacity: 0.35;
