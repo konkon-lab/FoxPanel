@@ -179,3 +179,23 @@ test('候选栏、展开的候选、输入框：根元素的 lang 为当前模�
   await toggle();
   assert.deepEqual([langs(), opened.length], [[['zh-Hant'], [], ['zh-Hant']], 1]);
 });
+
+test('输入框：输入串在光标前后各一段，其中读法已固定的部分加粗；没有已固定的部分时不加粗', async t => {
+  // 光标在 caret 处的输入框：状态，和两段各自的文字及其中加粗的部分
+  const mount = async (caret: number): Promise<{ state: KeyboardState; shown(): [string, string[]][] }> => {
+    const state = reactive<KeyboardState>({ ...EMPTY_KEYBOARD, composition: 'mi han', compositionCaret: caret, compositionFixed: 2 });
+    const field = new FakeElement('div');
+    await loadPage(t, textField, { slot: { mount: render => render(field as unknown as HTMLElement) ?? (() => undefined) } }, {
+      provided: { kb: { state, act: () => assert.fail('没有按键') }, i18n: { locale: 'zh-Hans' } },
+    });
+    return { state, shown: () => field.byClass('comp').map(c => [c.textContent, c.children.filter(e => e.tagName.toLowerCase() === 'b').map(e => e.textContent)]) };
+  };
+  const end = await mount(6);
+  assert.deepEqual(end.shown(), [['mi han', ['mi']], ['', []]]);
+  // 光标在已固定的部分中间：前后两段各有加粗的部分
+  const middle = await mount(1);
+  assert.deepEqual(middle.shown(), [['m', ['m']], ['i han', ['i']]]);
+  middle.state.compositionFixed = 0;
+  await nextTick();
+  assert.deepEqual(middle.shown(), [['m', []], ['i han', []]]);
+});

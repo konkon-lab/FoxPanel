@@ -1,4 +1,4 @@
-<!-- 输入框：文字按字素排开，光标处嵌入拼音输入串和语音输入中的未完成语句；单击定位光标，拖动选择，双击选词。
+<!-- 输入框：文字按字素排开，光标处嵌入拼音输入串(读法已固定的部分加粗)和语音输入中的未完成语句；单击定位光标，拖动选择，双击选词。
      右端是清空、复制、语音输入、发送四个同样式的按钮。字形随输入语言而定(lang：当前模式的文字语言) -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
@@ -23,6 +23,15 @@ const selected = (p: Piece): boolean => kb.selEnd > kb.selStart && p.start >= kb
 // 光标前后的两段
 const before = computed(() => pieces.value.filter(p => p.end <= kb.caret));
 const after = computed(() => pieces.value.filter(p => p.start >= kb.caret));
+
+// 输入串的 [from, to) 一段：fixed 是其中读法已固定的部分(加粗显示)，rest 是其余部分
+const part = (from: number, to: number): { fixed: string; rest: string } => {
+  const split = Math.min(Math.max(kb.compositionFixed, from), to);
+  return { fixed: kb.composition.slice(from, split), rest: kb.composition.slice(split, to) };
+};
+// 输入串在光标前后的两段
+const head = computed(() => part(0, kb.compositionCaret));
+const tail = computed(() => part(kb.compositionCaret, kb.composition.length));
 
 // 点在字的左半 / 右半：光标放在它前面 / 后面
 function posOf(e: MouseEvent, p: Piece): number {
@@ -75,9 +84,9 @@ watch(() => [kb.caret, kb.text, kb.composition, kb.compositionCaret, kb.dictatio
         @mousedown="down($event, p)" @mousemove="over($event, p)" @dblclick="word(p)"
       >{{ p.text }}</span>
       <template v-if="kb.composition">
-        <span class="comp">{{ kb.composition.slice(0, kb.compositionCaret) }}</span>
+        <span class="comp"><b v-if="head.fixed">{{ head.fixed }}</b>{{ head.rest }}</span>
         <span ref="caretEl" class="caret" aria-hidden="true" />
-        <span class="comp">{{ kb.composition.slice(kb.compositionCaret) }}</span>
+        <span class="comp"><b v-if="tail.fixed">{{ tail.fixed }}</b>{{ tail.rest }}</span>
       </template>
       <template v-else>
         <span v-if="kb.dictation" class="dict">{{ kb.dictation }}</span>
@@ -132,6 +141,9 @@ watch(() => [kb.caret, kb.text, kb.composition, kb.compositionCaret, kb.dictatio
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 5px;
+}
+.comp b {
+  font-weight: 700;
 }
 .dict {
   flex: 0 0 auto;
