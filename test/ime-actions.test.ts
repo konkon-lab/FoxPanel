@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAction } from '../components/ime/src/actions.ts';
-import { parseLangsInfo } from '../components/ime/src/channels.ts';
+import { NO_WORDS, parseLangsInfo } from '../components/ime/src/channels.ts';
 
 test('操作：格式正确的原样通过，多余字段被舍弃', () => {
   const ok = [
@@ -50,7 +50,7 @@ test('操作：settings 的补丁仅保留格式正确的项', () => {
 
 test('主窗口部分：语言信息格式错误时舍弃', () => {
   const sogou = { words: 12, importing: false, error: null };
-  const info = { langs: [{ id: 'yanuo.lang-zh', pinyin: true, modes: [{ id: 'simplified', label: { 'zh-Hans': '简体' } }, { id: 't', label: '繁' }] }], modes: { 'yanuo.lang-zh': 't' }, sogou };
+  const info = { langs: [{ id: 'yanuo.lang-zh', pinyin: true, modes: [{ id: 'simplified', label: { 'zh-Hans': '简体' } }, { id: 't', label: '繁' }] }], modes: { 'yanuo.lang-zh': 't' }, sogou, words: NO_WORDS };
   assert.deepEqual(parseLangsInfo(info), info);
   assert.deepEqual(parseLangsInfo({ ...info, sogou: { words: 0, importing: true, error: 'x' } })?.sogou, { words: 0, importing: true, error: 'x' });
   assert.deepEqual(parseLangsInfo({ ...info, extra: 1 }), info);
@@ -58,6 +58,7 @@ test('主窗口部分：语言信息格式错误时舍弃', () => {
     null, 'x', {}, { ...info, langs: 'x' }, { ...info, langs: [{ id: 'a' }] }, { ...info, langs: [{ id: 'a', pinyin: false, modes: [{ id: 'm' }] }] },
     { ...info, langs: [{ id: 'a', pinyin: false, modes: [{ id: 'm', label: { en: 1 } }] }] }, { ...info, modes: { a: 1 } }, { ...info, modes: null },
     ...[null, { ...sogou, words: '12' }, { ...sogou, importing: 1 }, { words: 12, importing: false }, { ...sogou, error: 1 }].map(v => ({ ...info, sogou: v })),
+    ...[undefined, null, { ...NO_WORDS, busy: 1 }, { ...NO_WORDS, items: [{ text: '你' }] }, { ...NO_WORDS, error: 'x' }].map(v => ({ ...info, words: v })),
   ];
   for (const v of bad) assert.equal(parseLangsInfo(v), null, JSON.stringify(v));
 });

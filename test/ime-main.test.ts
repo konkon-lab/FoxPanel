@@ -7,7 +7,7 @@ import type {
   AppInfo, Caller, DictationCalls, DictationState, KeyboardCalls, KeyboardEngineCalls, KeyboardEngineState, KeyboardState, Manifest, OutputCalls, OutputState,
   Served, TranslationCalls, TranslationState,
 } from '@konkon-lab/foxpanel-sdk';
-import { MODE, parseLangsInfo, SOGOU, type LangsInfo } from '../components/ime/src/channels.ts';
+import { MODE, NO_WORDS, parseLangsInfo, SOGOU, WORDS, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
 import { parseManifest, providesOf } from '../src/shared/manifest.ts';
 import { appInfo, loadMain, type LoadedComponent } from './component-context.ts';
@@ -94,7 +94,7 @@ class Host {
     this.translationRemote.set('a.mt', {});
     const shared = path.join(this.root, 'app', 'vendor', 'rime', 'data');
     fs.mkdirSync(shared, { recursive: true });
-    for (const s of ['clover', 'easy_en', 'jaroomaji']) fs.writeFileSync(path.join(shared, `${s}.schema.yaml`), '');
+    for (const s of ['clover', 'easy_en', 'jaroomaji']) fs.writeFileSync(path.join(shared, `${s}.schema.yaml`), `schema:\n  schema_id: ${s}\ntranslator:\n  dictionary: ${s}\n`);
     t.after(async () => {
       await this.unload();
       fs.rmSync(this.root, { recursive: true, force: true });
@@ -264,7 +264,8 @@ function langs(h: Host): Record<'zh' | 'en' | 'ja' | 'ko' | 'own', Lang> {
     en: h.lang('test.en', { schema: 'easy_en', latin: true, modes: [{ id: 'word', label: 'Words' }, { id: 'letter', label: 'Letters', direct: true }] }),
     ja: h.lang('test.ja', { schema: 'jaroomaji', enter: 'rime', modes: [{ id: 'kanji', label: '漢字' }, { id: 'hiragana', label: 'ひらがな', output: 'composition' }] }),
     ko: h.lang('test.ko', { engine: 'hangul' }),
-    own: h.lang('test.own', { schema: 'own' }, { 'own.schema.yaml': 'schema:\n', 'own.dict.yaml': 'words\n' }),
+    // 自带方案、词库用拼音的那一份
+    own: h.lang('test.own', { schema: 'own' }, { 'own.schema.yaml': 'schema:\n  schema_id: own\n\ntranslator:\n  # 拼写不同，词库相同\n  dictionary: clover\n  prism: own\n', 'own.dict.yaml': 'words\n' }),
   };
 }
 
@@ -275,7 +276,7 @@ test('输入法组件：启动时把内置方案的补丁和日文词典表写�
   assert.equal(h.schemaList, schemaList());
   assert.deepEqual(h.servedNames, ['keyboard']);
   assert.deepEqual([h.states.length, h.last.status, h.last.packs, h.last.uiLang], [2, 'ready', [], 'zh-Hans']);
-  assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogou: { words: 0, importing: false, error: null } }]);
+  assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogou: { words: 0, importing: false, error: null }, words: NO_WORDS }]);
 });
 
 test('输入法组件：rime 无法启动时，用 rime 的语言先为部署中、再为无法使用', async t => {
@@ -343,10 +344,11 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
       { id: 'test.en', pinyin: false, modes: [{ id: 'word', label: 'Words' }, { id: 'letter', label: 'Letters' }] },
       { id: 'test.ja', pinyin: false, modes: [{ id: 'kanji', label: '漢字' }, { id: 'hiragana', label: 'ひらがな' }] },
       { id: 'test.ko', pinyin: false, modes: [{ id: 'default', label: 'test.ko' }] },
-      { id: 'test.own', pinyin: false, modes: [{ id: 'default', label: 'test.own' }] },
+      { id: 'test.own', pinyin: true, modes: [{ id: 'default', label: 'test.own' }] },
     ],
     modes: {},
     sogou: { words: 0, importing: false, error: null },
+    words: NO_WORDS,
   }]);
 
   // 界面语言、发送目标、语音输入变了，语言没变：发布新状态，不重新通知主窗口
@@ -633,6 +635,19 @@ test('输入法组件：外接输入引擎的语言因布局停用而移除时�
   await h.info([l.zh, nine], undefined, using(false));
   assert.deepEqual(h.engineCalls.slice(calls), [['a.engine', 'reset']]);
   assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.composition], [['test.nine'], 'test.nine', '']);
+});
+
+test('输入法组件：主窗口发来的个人词库操作交给个人词库的管理，结果随语言信息发布；rime 无法使用时原因为尚未就绪', async t => {
+  const h = new Host(t);
+  await h.start();
+  await settle();
+  const told = h.langsSent.length;
+  await h.emit(WORDS, { op: 'load' });
+  await until(() => h.langsSent.at(-1)?.words.error === 'notReady', '个人词库的操作结束');
+  assert.deepEqual(h.langsSent.slice(told).map(x => x.words), [{ ...NO_WORDS, busy: true }, { ...NO_WORDS, error: 'notReady' }]);
+  await h.emit(WORDS, { op: 'nope' });
+  await h.emit(WORDS, 'load');
+  assert.equal(h.langsSent.length, told + 2);
 });
 
 test('输入法组件：读取已保存的设置和搜狗词条数，加载时发布语言信息；主窗口修改模式、导入搜狗词库', async t => {

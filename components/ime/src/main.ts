@@ -13,7 +13,7 @@ import type { AppInfo, KeyboardSettings, MainContext, OutputState } from '@konko
 import { errorText, isObject } from '../../_shared/util.ts';
 import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
-import { MODE, SOGOU, type LangsInfo, type SogouState } from './channels.ts';
+import { MODE, NO_WORDS, SOGOU, WORDS, WORDS_DIR, type LangsInfo, type SogouState } from './channels.ts';
 import { ImeClient } from './client.ts';
 import { readEngineState } from './external.ts';
 import { isProviderOf, PINYIN_SCHEMA, requiredOf, type LayoutOffer } from './imepack.ts';
@@ -24,6 +24,7 @@ import { Predictor } from './predict.ts';
 import { RIME_FILES } from './rime-files.ts';
 import { keyboardCalls } from './served.ts';
 import { normalizeKeyboard } from './settings.ts';
+import { WordBook } from './word-book.ts';
 
 // 本组件数据里的键
 const SETTINGS = 'settings';        // 键盘设置
@@ -79,11 +80,29 @@ export default {
     // 发布给主窗口部分：全部语言的方案和模式、当前各语言的模式、搜狗词库的导入情况
     function announce(): void {
       ctx.state.set({
-        langs: langs.installed.map(p => ({ id: p.id, pinyin: p.schema === PINYIN_SCHEMA, modes: p.modes.map(m => ({ id: m.id, label: m.label })) })),
+        langs: langs.installed.map(p => ({ id: p.id, pinyin: files.dictionary(p.schema) === PINYIN_SCHEMA, modes: p.modes.map(m => ({ id: m.id, label: m.label })) })),
         modes: settings.modes,
         sogou,
+        words,
       } satisfies LangsInfo);
     }
+
+    // 个人词库：拼音的 rime 用户词库，导出、导入的文件在数据文件夹的 rime/words
+    let words = NO_WORDS;
+    const book = new WordBook({
+      exportTo: file => kb.exportWords(file),
+      importFrom: file => kb.importWords(file),
+      staging: rimePaths.staging,
+      dir: path.join(ctx.dataDir, ...WORDS_DIR.split('/')),
+      dictFile: path.join(vendor, 'data', 'clover.base.dict.yaml'),
+      now: () => new Date(),
+      publish: state => {
+        words = state;
+        announce();
+      },
+      log,
+    });
+    ctx.effect(() => ctx.bus.on(WORDS, op => book.act(op)));
 
     // 导入搜狗词库：开始和结束时各发布一次；进行中的不重复导入
     async function importSogou(): Promise<void> {

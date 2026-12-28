@@ -48,6 +48,12 @@ export function writeIfChanged(file: string, text: string): boolean {
   return true;
 }
 
+// 方案文件的文本里 translator 一节的 dictionary；没有时为 null
+export function dictionaryOf(schema: string): string | null {
+  const section = /^translator:[ \t]*\r?\n((?:[ \t]+[^\n]*\n|[ \t]*\r?\n)*)/m.exec(`${schema}\n`)?.[1] ?? '';
+  return /^[ \t]+dictionary:[ \t]*([\w.-]+)/m.exec(section)?.[1] ?? null;
+}
+
 export class LangFiles {
   private readonly dirs: LangDirs;
   private readonly reserved: ReadonlySet<string>;
@@ -99,6 +105,13 @@ export class LangFiles {
   private hasSchema(dir: string, schema: string): boolean {
     const f = `${schema}.schema.yaml`;
     return fs.existsSync(path.join(dir, 'rime', f)) || fs.existsSync(path.join(this.dirs.shared, f));
+  }
+
+  // 一个方案的词库名(方案文件里 translator 的 dictionary)，用户词库与它同名；方案文件在用户目录或内置数据里，读不出时为 null
+  dictionary(schema: string): string | null {
+    const f = `${schema}.schema.yaml`;
+    const file = [this.dirs.user, this.dirs.shared].map(dir => path.join(dir, f)).find(p => fs.existsSync(p));
+    return file === undefined ? null : dictionaryOf(fs.readFileSync(file, 'utf8'));
   }
 
   // 装之前检查：方案文件齐全；文件不和程序自己的、内置的、别的语言的重名。检查未通过时抛出带原因的 Error

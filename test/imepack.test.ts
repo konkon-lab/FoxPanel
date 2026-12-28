@@ -7,7 +7,7 @@ import type { ImeDef, ImePack } from '@konkon-lab/foxpanel-sdk';
 import { currentPack, FALLBACK_PACK, layoutOf, modeOf, parseIme, requiredOf, schemasOf, type Lang } from '../components/ime/src/imepack.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
-import { LangFiles, writeIfChanged } from '../components/ime/src/langs.ts';
+import { dictionaryOf, LangFiles, writeIfChanged } from '../components/ime/src/langs.ts';
 import { jamoOf } from '../components/ime/src/hangul.ts';
 import { manifestOf } from './component-config.ts';
 
@@ -137,6 +137,30 @@ test('语言文件：已安装的写入用户目录，schema_list 随之更新�
     assert.equal(lf.sync([zh]), true);
     assert.ok(!fs.existsSync(path.join(dirs.user, 'demo.schema.yaml')));
     assert.ok(!fs.existsSync(path.join(dirs.user, 'lua')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('方案的词库名：取方案文件里 translator 一节的 dictionary，文件在用户目录或内置数据里；没有该节、没有该项、没有方案文件时为 null；预装的三种拼音均为 clover', () => {
+  assert.equal(dictionaryOf('schema:\n  schema_id: a\n\ntranslator:\n  # 说明\n  dictionary: clover\n  prism: a\n\npunctuator:\n  dictionary: other\n'), 'clover');
+  assert.equal(dictionaryOf('translator:\r\n  enable_user_dict: true\r\n  dictionary: easy_en\r\n'), 'easy_en');
+  assert.equal(dictionaryOf('translator:\n  prism: a'), null);
+  assert.equal(dictionaryOf('reverse_lookup:\n  dictionary: stroke\ntranslator:\n  prism: a\n'), null);
+  assert.equal(dictionaryOf('my_translator:\n  dictionary: x\n'), null);
+  assert.equal(dictionaryOf(''), null);
+  for (const [folder, schema] of [['lang-xiaohe', 'xiaohe'], ['lang-t9', 't9_pinyin']] as const) {
+    assert.equal(dictionaryOf(fs.readFileSync(path.join(import.meta.dirname, '../components', folder, 'rime', `${schema}.schema.yaml`), 'utf8')), 'clover', folder);
+  }
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-lang-'));
+  try {
+    const dirs = langDirs(root);
+    const lf = new LangFiles(dirs, []);
+    fs.writeFileSync(path.join(dirs.shared, 'clover.schema.yaml'), 'translator:\n  dictionary: clover\n');
+    fs.writeFileSync(path.join(dirs.user, 'demo.schema.yaml'), 'translator:\n  dictionary: clover\n  prism: demo\n');
+    fs.writeFileSync(path.join(dirs.user, 'other.schema.yaml'), 'translator:\n  dictionary: other\n');
+    assert.deepEqual(['clover', 'demo', 'other', 'nope', ''].map(schema => lf.dictionary(schema)), ['clover', 'clover', 'other', null, null]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
