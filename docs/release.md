@@ -166,11 +166,14 @@ npm 包的许可证全文：
 | rime-jaroomaji(日语罗马字) | 提交 `ff24623` | `data/jaroomaji.*.yaml`(方案和 mozc、JMdict、KANJIDIC2 词库) |
 | rime-easy-en(英文单词) | 提交 `54a4a07` | `data/easy_en.schema.yaml`、`data/easy_en.dict.yaml` |
 | libhangul | 提交 `23d2cd9` | `hanja.txt`(韩文汉字词库) |
+| librime-predict 的联想数据 `predict.txt` | 发布 `data-1.0` | `predict/hant.txt`、`predict/hans.txt`(繁体、简体两份联想表) |
+
+- 联想表由脚本生成(`scripts/predict-table.ts`)：`predict.txt` 每行为「上一个词、联想词、权重」，整理成一个词一行、联想词按权重从大到小最多 10 个、行按词的 UTF-8 字节排序，句首的联想不收。简体的一份先用 librime 依赖包里的 `opencc.exe`(配置 `t2s.json`，与 `rime.dll` 里的 OpenCC 同一版本)把整份文本转成简体，转换后写法相同的词合并，同一个联想词取最大的权重。`predict.txt` 本身不放进 `vendor/rime`。
 
 - 许可证放在 `vendor/rime/licenses/`：
-  - librime、rime-cloverpinyin、rime-prelude、OpenCC、THUOCL、rime-jaroomaji、mozc、rime-easy-en 各一个文件，另有 JMdict / KANJIDIC2 的说明(CC BY-SA 4.0)和从 `hanja.txt` 开头注释取出的 libhangul 许可证。
+  - librime、rime-cloverpinyin、rime-prelude、OpenCC、THUOCL、rime-jaroomaji、mozc、rime-easy-en、rime-essay、rime-octagram-data(后两个是联想数据的语料)各一个文件，另有 JMdict / KANJIDIC2 的说明(CC BY-SA 4.0)和从 `hanja.txt` 开头注释取出的 libhangul 许可证。
   - `rime.dll` 里静态带着的插件和库(插件的提交写在 librime 发布包的 `version-info.txt` 里，库的版本是依赖包里的)：librime-lua、librime-predict、glog、leveldb、marisa-trie、yaml-cpp、Boost 各一个文件；`darts-clone.txt` 取自 librime 的依赖包；`Lua.txt` 取自 Lua 5.4.8 的 `lua.h` 末尾的注释。
-  - `GPL-3.0.txt` 是 librime-octagram 的许可证文件(GPL 第 3 版全文)，LGPL-3.0 的三份数据引用的 GPL 也是这一份。
+  - `GPL-3.0.txt` 是 librime-octagram 的许可证文件(GPL 第 3 版全文)，LGPL-3.0 的几份数据引用的 GPL 也是这一份。
 - 方案和词库的单个文件按完整的提交号取。三个发布包和这些文件下载后核对脚本里记着的字节数和 sha256，许可证核对 sha256，不一致时报错退出(许可证的报错里有下载到的值)。换版本时把新的字节数和 sha256 写进脚本。
 - 三个发布包和方案、词库的下载不限总时长，30 秒没有回应或数据时算中断，从断点续传(与程序下载模型所用的代码相同，`components/_shared/download.ts`)。
 - 压缩包用 Windows 自带的 `tar.exe` 解(能解 7z 和 zip)。
@@ -440,7 +443,7 @@ SDK 的版本就是宿主接口的版本：组件在清单的 `sdk` 里写它的
 | 连接主窗口、键盘面板 | 两个页面都出现，分别接入调试协议；面板页面只有键盘一块。媒体页面要有带 `media` 入口的组件开着才有，预装的(语音输入、语音合成)都关着 |
 | 输入法部署期间键盘面板显示部署提示，提示文字随界面语言切换 | 部署提示盖着；在主窗口换两次界面语言，提示上的字跟着换(三种语言各不相同)；最后改回去。若部署在检查完成前结束，关掉再打开输入法组件让它重新部署，继续检查，最多 3 次 |
 | 输入法部署完，键盘面板画出键区 | 部署提示收起(最多等 120 秒)，没有「输入引擎无法使用」的提示，键区里有键，页面上没有「缺少…组件」之类的提示 |
-| 键盘面板打字选词 | 用鼠标事件依次点 n、i、h、a、o，候选第一个是「你好」；点空格后「你好」进输入框、候选清空；点清空按钮后输入框变空 |
+| 键盘面板打字选词 | 用鼠标事件依次点 n、i、h、a、o，候选第一个是「你好」；点空格后「你好」进输入框、候选栏改列联想词(均不高亮)；点第一个联想词后它接在「你好」后面；点清空按钮后输入框和候选栏均为空 |
 | 换界面语言，键盘面板的文字和键盘状态跟着换 | 键盘面板文档和根元素的 `lang`、键盘状态里的界面语言都是当前的界面语言；在主窗口换两次界面语言，这三处和部件上的文字(日夜切换按钮的说明)跟着换，页面不重载；最后改回去 |
 | 按日夜切换按钮，键盘面板的深色跟着换 | 点侧栏的日夜切换按钮，根元素和弹层的深色、设置里面板的深色一起换；再点一次换回来 |
 | 关掉语言组件后键盘的语言列表少一项，再打开后恢复 | 在主窗口关掉日文语言组件，键盘状态里的语言列表少了它；再打开后它回来 |

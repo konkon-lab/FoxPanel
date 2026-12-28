@@ -47,7 +47,7 @@
 - 64 位的 Windows 10 或 11。
 - Node.js 24：脚本和测试是 TypeScript，由 Node 直接运行。
 - Git：`npm install` 在克隆下来的仓库里把提交钩子指到 `.githooks`
-- 除 npm 仓库外要能连 GitHub：`npm run vendor:rime` 从 github.com 和 raw.githubusercontent.com 下载输入法引擎和词库(约 140 MB)；Electron 的程序文件在第一次 `npm start` 或 `npm run smoke` 时才下载。连不上时可以设 `ELECTRON_MIRROR` 换 Electron 的下载地址，设 `NODE_USE_ENV_PROXY=1` 加 `HTTPS_PROXY` 让 `vendor:rime` 走代理。
+- 除 npm 仓库外要能连 GitHub：`npm run vendor:rime` 从 github.com 和 raw.githubusercontent.com 下载输入法引擎、词库和联想数据(约 150 MB)；Electron 的程序文件在第一次 `npm start` 或 `npm run smoke` 时才下载。连不上时可以设 `ELECTRON_MIRROR` 换 Electron 的下载地址，设 `NODE_USE_ENV_PROXY=1` 加 `HTTPS_PROXY` 让 `vendor:rime` 走代理。
 
 ```bash
 git clone https://github.com/konkon-lab/FoxPanel.git
@@ -134,7 +134,7 @@ feat/fix/ui：简短标题
 |---|---|
 | `npm start` | 打包并启动 |
 | `npm run build` | 打包到 `dist/` |
-| `npm run vendor:rime` | 下载输入法引擎和词库到 `vendor/rime/` |
+| `npm run vendor:rime` | 下载输入法引擎、词库和联想数据到 `vendor/rime/` |
 | `npm run vendor:tts` | 从源码构建本地合成服务的引擎到 `vendor/tts/` |
 | `npm run vendor:ocr` | 下载截图翻译识别文字用的运行库和字典到 `vendor/ocr/` |
 | `npm run vendor:vbcable` | 下载虚拟麦克风的驱动包 VB-CABLE 到 `vendor/vbcable/` |

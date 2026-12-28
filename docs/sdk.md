@@ -985,12 +985,13 @@ ctx.on('kb/change', state => { … });
 | `spellings` `spelling` | 输入串里第一个读法未固定的音节可选的读法(九宫格拼音按 6、4 时是 `['ni', 'mi']`)，和输入串正在使用的是其中第几个(均不是时为 `null`)；当前语言不给出时为空数组 |
 | `candidates` | 候选 `{ index, text }[]`；`index` 是选它时交回去的标识 |
 | `candidatesNext` | 候选没给全时，往后续取(`candidateSlice`)传的位置；`null` 是给全了。状态里的候选是开头一段，rime 的语言最多 200 个 |
+| `predictions` | 联想词 `string[]`：光标前的文字之后常接的词，按常用程度排列。只在刚上屏、不在输入中时有(当前模式写了 `predict`、键盘设置 `predict` 开着)，下一次操作时清除；与 `candidates` 分开，不算未完成的输入 |
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
 | `pack` `mode` | 当前语言、它当前的模式。模式的 `key` 是模式键上的字，写法同名字，用 `ctx.i18n.text` 取；`lang` 是输入的文字的语言(BCP 47)，用来选字体。两项都有值，清单里没写时由输入法组件补全 |
 | `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入是否可用(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
 | `idleKey` | 输入框空着时最近一次按下的退格或方向键 `{ seq, key, repeat }`(`IdleKeyNotice`)，一次都没按过是 `null`；用法见[输入框空着时的按键](#输入框空着时的按键) |
 | `outputs` | 装着的发送目标(清单 `provides` 里有 `output` 的组件) `{ id, name, on }[]`，`on` 是组件的开关；和它登记没登记无关 |
-| `settings` | 键盘设置(正在输入、自动送出、PIN、选中的语言、各语言的模式；没选过语言时 `settings.lang` 是空串，当前语言读 `lang`)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度由显示方管理 |
+| `settings` | 键盘设置(正在输入、自动送出、PIN、联想词、选中的语言、各语言的模式；没选过语言时 `settings.lang` 是空串，当前语言读 `lang`)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度由显示方管理 |
 | `uiLang` | 界面语言(页面组件的文案用 `ctx.i18n.locale`) |
 
 ## 操作
@@ -1003,6 +1004,7 @@ ctx.on('kb/change', state => { … });
 | `text` | `text` | 直接插入文字 |
 | `select` | `index` | 选候选 |
 | `spell` | `index` | 选用状态里 `spellings` 的第几个读法：该音节固定为此读法，候选只保留读音相符的；序号不在其中、当前语言不给读法时没有变化 |
+| `predict` | `text` | 选联想词：`text` 插入输入框，并按新的文字再给一组联想词；不在状态的 `predictions` 里的不处理 |
 | `caret` | `position` | 放光标 |
 | `range` | `start`, `end` | 选中一段 |
 | `paste` / `copy` / `clear` | | 粘贴、复制、清空输入框 |

@@ -34,6 +34,9 @@
 | rime-emoji | 随四叶草的发布包分发 | https://github.com/rime/rime-emoji |
 | rime-symbols | 随四叶草的发布包分发 | https://github.com/fkxxyz/rime-symbols |
 | rime-prelude | LGPL-3.0 | https://github.com/rime/rime-prelude |
+| librime-predict 的联想数据(由 rime-essay 和 rime-octagram-data 的语料生成) | LGPL-3.0 | https://github.com/rime/librime-predict/releases/tag/data-1.0 |
+| rime-essay | LGPL-3.0 | https://github.com/rime/rime-essay |
+| rime-octagram-data | LGPL-3.0 | https://github.com/lotem/rime-octagram-data |
 | rime-jaroomaji | Apache-2.0 | https://github.com/lazyfoxchan/rime-jaroomaji |
 | Mozc 词库 | BSD-3-Clause，另含 IPAdic 的条款 | https://github.com/google/mozc |
 | JMdict / KANJIDIC2 | CC BY-SA 4.0 | https://www.edrdg.org/ |
