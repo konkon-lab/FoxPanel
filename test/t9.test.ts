@@ -35,6 +35,8 @@ class FakeElement {
   hidden = false;
   disabled = false;
   clientHeight = 0;
+  scrollHeight = 0;
+  scrollTop = 0;
   ariaLabel: string | null = null;
   ariaPressed: string | null = null;
   readonly style: Record<string, string> = {};
@@ -157,6 +159,7 @@ interface Board {
   main(): FakeElement[];                      // 中间九个键
   punct(): FakeElement[];                     // 左边一列的标点
   press(e: FakeElement): Action[];            // 按一下，返回这一下发出的操作
+  tap(e: FakeElement): Action[];              // 点一下左边一列里的键(按下、松开、click)，返回发出的操作
   unload(): Promise<void>;
 }
 
@@ -204,6 +207,13 @@ async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promi
       doc.fire('mouseup');
       return acts.slice(before);
     },
+    tap: e => {
+      const before = acts.length;
+      e.fire('mousedown');
+      doc.fire('mouseup');
+      e.fire('click');
+      return acts.slice(before);
+    },
     unload,
   };
 }
@@ -240,9 +250,9 @@ test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入
   assert.deepEqual([layoutPage.name, layoutPage.inject], ['yanuo.layout-t9', ['kb', 'i18n', 'keys']]);
 });
 
-test('九宫格的键：中间九个为分词键和八组字母键、右上角标注 1–9，各发送本组的第一个字母；标点和 0 直接插入；空格、回车、退格发送键位', async t => {
+test('九宫格的键：中间九个为分词键和八组字母键、右上角标注 1–9，各发送本组的第一个字母；0 直接插入；空格、回车、退格发送键位', async t => {
   const b = await mountBoard(t, [PINYIN, T9], T9.id);
-  assert.equal(b.slot.all().filter(e => e.tag === 'button').length, 21);
+  assert.equal(b.slot.all().filter(e => e.tag === 'button').length, 37);
   assert.deepEqual(labels(b), ['分词', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']);
   assert.deepEqual(b.main().map(k => k.children[1]?.textContent), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
   // 字母键放在第 1–3 行、第 2–4 列
@@ -254,8 +264,6 @@ test('九宫格的键：中间九个为分词键和八组字母键、右上角�
   assert.deepEqual([...b.press(sep), ...b.press(b.key('t9-reset'))], []);
   b.state.composition = 'ni';
   assert.deepEqual([...b.press(sep), ...b.press(b.key('t9-reset'))], [{ kind: 'key', code: 'Quote', shift: false }, { kind: 'key', code: 'Delete', shift: false }]);
-  assert.deepEqual(b.punct().map(k => k.textContent), ['，', '。', '？', '！']);
-  assert.deepEqual(b.punct().flatMap(k => b.press(k)), ['，', '。', '？', '！'].map(text => ({ kind: 'text', text })));
   assert.deepEqual(b.press(b.key('t9-zero')), [{ kind: 'text', text: '0' }]);
   assert.deepEqual(
     ['t9-space', 't9-enter', 't9-back'].flatMap(name => b.press(b.key(name))),
@@ -263,6 +271,30 @@ test('九宫格的键：中间九个为分词键和八组字母键、右上角�
   );
   // 图标键和文字随状态变化的键有读屏名字
   assert.deepEqual(['t9-back', 't9-space', 't9-enter', 't9-lang', 't9-mode'].map(name => b.key(name).ariaLabel), ['退格', '空格', '回车', '切换语言', '切换模式']);
+});
+
+test('九宫格左边一列的标点：共 20 个，最前是「，。？！」；点一下直接插入，仅按下不插入；细条标出滚动到的位置，内容不超过一屏时隐藏', async t => {
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
+  const marks = ['，', '。', '？', '！', '、', '：', '；', '……', '“', '”', '（', '）', '～', '——', '《', '》', '@', '#', '&', '*'];
+  assert.deepEqual(b.punct().map(k => k.textContent), marks);
+  assert.deepEqual(b.punct().flatMap(k => b.tap(k)), marks.map(text => ({ kind: 'text', text })));
+  // 按下后拖动：页面宿主拦截随后的 click，键收不到，不插入
+  assert.deepEqual(b.punct().flatMap(k => b.press(k)), []);
+
+  const column = b.slot.all().find(e => e.className === 't9-punct') ?? assert.fail('没有标点列');
+  const bar = b.slot.all().find(e => e.className === 't9-bar') ?? assert.fail('没有细条');
+  column.fire('scroll');
+  assert.equal(bar.hidden, true);
+  Object.assign(column, { clientHeight: 100, scrollHeight: 500, scrollTop: 100 });
+  column.fire('scroll');
+  assert.deepEqual([bar.hidden, bar.style['top'], bar.style['height']], [false, '20%', '20%']);
+  // 高度变化时重画
+  Object.assign(column, { clientHeight: 250, scrollTop: 0 });
+  FakeResizeObserver.fire();
+  assert.deepEqual([bar.style['top'], bar.style['height']], ['0%', '50%']);
+  Object.assign(column, { clientHeight: 500 });
+  column.fire('scroll');
+  assert.equal(bar.hidden, true);
 });
 
 test('九宫格的数字页：按 123 后中间九个键印 1–9、直接插入数字，开关键印「返回」；再按一下回到字母', async t => {

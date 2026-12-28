@@ -1,4 +1,4 @@
-// 九宫格键盘：自己画键的布局组件。中间三行三列是分词键和八个字母键，左边一列四个标点，右边一列退格、重输、0，
+// 九宫格键盘：自己画键的布局组件。中间三行三列是分词键和八个字母键，左边一列是标点(一屏四个，按住上下拖动显示其余的)，右边一列退格、重输、0，
 // 最下面一行是语言键、数字页的开关、空格、模式键、回车。配色用面板公共的 .card 和 .key(与全键盘相同，随皮肤和深色模式变化)。
 // 键区的宽高比是固定的：按插槽高度计算宽度并上报根组件(ctx.slot.prefer)，根组件未采纳时在插槽内居中。
 
@@ -15,8 +15,9 @@ const MAIN: readonly (readonly [label: string, digit: string, code: KeyCode])[] 
   ['分词', '1', 'Quote'],
   ...T9_DIGITS.map(digit => [T9_GROUPS[digit].letters, digit, T9_GROUPS[digit].code] as const),
 ];
-// 左边一列的标点：直接插入
-const PUNCT = ['，', '。', '？', '！'];
+// 左边一列的标点：直接插入，自上而下每 SIDE_ROWS 个一屏
+const PUNCT = ['，', '。', '？', '！', '、', '：', '；', '……', '“', '”', '（', '）', '～', '——', '《', '》', '@', '#', '&', '*'];
+const SIDE_ROWS = 4;   // 左边一列一屏显示的键数
 
 // 回车键的读屏名字，其余各键取自 KEY_NAMES
 const ENTER_NAME: Text = { 'zh-Hans': '回车', 'zh-Hant': 'Enter', ja: 'Enter', en: 'Enter', ko: 'Enter' };
@@ -75,15 +76,30 @@ const CSS = `
   width: calc(var(--u) * 8.5);
   height: calc(var(--u) * 8.5);
 }
-.t9 .t9-punct {
+.t9 .t9-side {
   grid-area: 1 / 1 / span 3 / auto;
+  position: relative;
   min-height: 0;
+}
+.t9 .t9-punct {
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   gap: var(--gap);
 }
 .t9 .t9-punct .t9-key {
-  flex: 1;
+  flex: 0 0 calc((100% - var(--gap) * ${SIDE_ROWS - 1}) / ${SIDE_ROWS});
+}
+.t9 .t9-bar {
+  position: absolute;
+  right: -4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0.55;
+  pointer-events: none;
 }
 .t9 .t9-bottom {
   grid-area: 4 / 1 / auto / -1;
@@ -139,9 +155,9 @@ export default {
     ctx.effect(() => ctx.slot.mount(el => {
       // 按住连发，松开或移出键区时停
       const { press: hold, release } = keyHold();
-      // 一个键：公共的 key 类提供底色、圆角和按下样式；own 是该键自己的类，标点键没有
-      const key = (own: string | null, press: () => void, text?: string): HTMLButtonElement => {
-        const b = make('button', own === null ? 'key t9-key' : `key t9-key ${own}`, text);
+      // 一个键：公共的 key 类提供底色、圆角和按下样式；own 是该键自己的类
+      const key = (own: string, press: () => void, text?: string): HTMLButtonElement => {
+        const b = make('button', `key t9-key ${own}`, text);
         b.type = 'button';
         b.addEventListener('mousedown', press);
         return b;
@@ -178,8 +194,26 @@ export default {
         page.ariaPressed = String(digits);
       };
 
+      // 左边一列能滚动，其中的键在 click 时响应：拖动结束时的 click 由页面宿主拦截，拖动不会插入标点
+      const side = make('div', 't9-side');
       const punct = make('div', 't9-punct');
-      for (const mark of PUNCT) punct.append(key(null, () => insert(mark), mark));
+      for (const mark of PUNCT) {
+        const b = make('button', 'key t9-key', mark);
+        b.type = 'button';
+        b.addEventListener('click', () => insert(mark));
+        punct.append(b);
+      }
+      // 右侧的细条：这一列滚动到的位置；内容不超过一屏、尚未取得高度时隐藏
+      const bar = make('div', 't9-bar');
+      const drawBar = (): void => {
+        const { scrollTop, scrollHeight, clientHeight } = punct;
+        bar.hidden = scrollHeight <= clientHeight;
+        if (bar.hidden) return;
+        bar.style.top = `${scrollTop / scrollHeight * 100}%`;
+        bar.style.height = `${clientHeight / scrollHeight * 100}%`;
+      };
+      punct.addEventListener('scroll', drawBar);
+      side.append(punct, bar);
 
       const back = at(key('t9-back', () => hold(repeat => typeKey('Backspace', repeat))), 1, 5);
       back.innerHTML = BACK_ICON;
@@ -204,16 +238,17 @@ export default {
       const bottom = make('div', 't9-bottom');
       bottom.append(lang, page, space, mode, enter);
 
-      board.append(punct, ...main.map(k => k.button), back, reset, zero, bottom);
+      board.append(side, ...main.map(k => k.button), back, reset, zero, bottom);
       root.append(style, board);
       el.append(root);
       drawMain();
       board.addEventListener('mouseleave', release);
       document.addEventListener('mouseup', release);
 
-      // 期望宽度：插槽高度 × 宽高比，高度变化时重新上报
+      // 期望宽度：插槽高度 × 宽高比，高度变化时重新上报；左边一列的细条随高度重画
       const sizer = new ResizeObserver(() => {
         if (root.clientHeight > 0) ctx.slot.prefer({ width: Math.ceil(root.clientHeight * BOARD_WIDTH / 100) });
+        drawBar();
       });
       sizer.observe(root);
 
