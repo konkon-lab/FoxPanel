@@ -23,7 +23,7 @@ test('发布包、方案和词库：记着字节数和 sha256；单个文件按 
   assert.equal(new Set(Object.values(FILES).map(f => f.sha256)).size, 15);
 });
 
-test('联想数据：取自发布页，记着字节数和 sha256；两份语料的许可证都带；两份联想表的文件名不同', () => {
+test('联想数据：取自发布页，登记了字节数和 sha256；两份语料的许可证均在名单里；两份联想表的文件名不同', () => {
   assert.match(PREDICT.url, /^https:\/\/github\.com\/rime\/librime-predict\/releases\/download\/[\w.-]+\/predict\.txt$/);
   assert.ok(Number.isInteger(PREDICT.bytes) && PREDICT.bytes > 0);
   assert.match(PREDICT.sha256, SHA256);

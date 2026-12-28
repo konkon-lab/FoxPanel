@@ -50,7 +50,7 @@ test('输入框：选中一段后插入是替换，退格删除选区；光标�
   assert.equal(b.caret, 1);
 });
 
-test('设置：键盘设置只有自动发送、当前语言、各语言的模式、定时重发和显示输入中五项', () => {
+test('设置：键盘设置只有自动发送、当前语言、各语言的模式、定时重发、联想词和显示输入中六项', () => {
   assert.deepEqual(Object.keys(DEFAULT_KEYBOARD).sort(), ['autoSend', 'lang', 'modes', 'pinMessage', 'predict', 'showTyping']);
 });
 

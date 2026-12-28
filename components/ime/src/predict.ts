@@ -41,7 +41,7 @@ export class PredictTable {
     return [];
   }
 
-  // text 之后常接的词：取 text 末尾在表里的最长的一段(最多 CONTEXT 个字)查；哪一段都不在表里时为空
+  // text 之后常接的词：取 text 末尾在表里的最长的一段(最多 CONTEXT 个字)查；各段均不在表里时为空
   next(text: string): string[] {
     const tail = [...text].slice(-CONTEXT);
     for (let from = 0; from < tail.length; from++) {

@@ -21,12 +21,12 @@ test('整理：写法相同的词并成一行，同一个联想词取最大的�
   assert.deepEqual(kept, Array.from({ length: PREDICT_WORDS }, (_, i) => `词${String(i)}`));
 });
 
-test('整理：Windows 换行和空行照常读；缺列、多列、权重不是数字的行报错', () => {
+test('整理：Windows 换行的文本同样读出，空行忽略；缺列、多列、权重不是数字的行报错', () => {
   assert.equal(predictTable('甲\t乙\t1\r\n\r\n丙\t丁\t2\r\n'), rows('丙\t丁', '甲\t乙'));
   for (const bad of ['甲\t乙', '甲\t乙\t1\t2', '甲\t乙\t多', '\t乙\t1', '甲\t\t1']) assert.throws(() => predictTable(`${bad}\n`), /predict\.txt/, bad);
 });
 
-test('查表：表里的每个词都查得到，第一行、最后一行、只有一行的表均可；没有的词、空串为空', () => {
+test('查表：表里的每个词均可查到，第一行、最后一行、只有一行的表均可；没有的词、空串为空', () => {
   const source = rows('你好\t吗\t8', '你好\t的\t5', '你\t好\t9', '你好吗\t我\t1', '一\t个\t3', '龟\t的\t1', '𠀀\t字\t1');
   const table = new PredictTable(Buffer.from(predictTable(source)));
   assert.deepEqual(table.after('一'), ['个']);
@@ -48,7 +48,7 @@ test('查表：几千个词的表里逐个查，结果与整理前一致', () =>
   unique.forEach((w, i) => assert.deepEqual(table.after(w), [`接${String(i)}`], w));
 });
 
-test('按文字查：取文字末尾在表里的最长的一段，最多看 9 个字；哪一段都不在表里时为空', () => {
+test('按文字查：取文字末尾在表里的最长的一段，最多看 9 个字；各段均不在表里时为空', () => {
   const table = new PredictTable(Buffer.from(predictTable(rows('好\t的\t1', '你好\t吗\t1', '三四五六七八九十好\t长\t1', '二三四五六七八九十好\t过长\t1'))));
   assert.deepEqual(table.next('你好'), ['吗']);
   assert.deepEqual(table.next('他说你好'), ['吗']);

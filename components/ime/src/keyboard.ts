@@ -238,7 +238,7 @@ export class KeyboardService {
 
   // ---------- 联想 ----------
 
-  // 清除显示着的联想词，并且不再记着之前上屏过
+  // 清除显示着的联想词和「本次操作有文字上屏」的标记
   private forget(): void {
     if (this.predictions.length) this.touch();
     this.predictions = [];

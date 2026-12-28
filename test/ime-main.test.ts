@@ -264,7 +264,7 @@ function langs(h: Host): Record<'zh' | 'en' | 'ja' | 'ko' | 'own', Lang> {
     en: h.lang('test.en', { schema: 'easy_en', latin: true, modes: [{ id: 'word', label: 'Words' }, { id: 'letter', label: 'Letters', direct: true }] }),
     ja: h.lang('test.ja', { schema: 'jaroomaji', enter: 'rime', modes: [{ id: 'kanji', label: '漢字' }, { id: 'hiragana', label: 'ひらがな', output: 'composition' }] }),
     ko: h.lang('test.ko', { engine: 'hangul' }),
-    // 自带方案、词库用拼音的那一份
+    // 自带方案，词库与拼音相同
     own: h.lang('test.own', { schema: 'own' }, { 'own.schema.yaml': 'schema:\n  schema_id: own\n\ntranslator:\n  # 拼写不同，词库相同\n  dictionary: clover\n  prism: own\n', 'own.dict.yaml': 'words\n' }),
   };
 }
