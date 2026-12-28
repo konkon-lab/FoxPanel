@@ -60,6 +60,8 @@ export const market = {
 };
 // 查看密钥明文(fox.compSecretReveal)的下一次答复
 export const verified: { next: SecretReveal } = { next: { ok: false, error: 'canceled' } };
+// 打开过的数据文件夹里的路径(fox.openDataDir)，空串 = 数据文件夹
+export const openedDirs: string[] = [];
 export const fox = {
   compSet(patch: ComponentPatch): Promise<ComponentResult> {
     patches.push(patch);
@@ -81,6 +83,10 @@ export const fox = {
   marketInfo: async (name: string, version?: string): Promise<{ ok: true; pkg: MarketPackage } | { ok: false; error: string }> =>
     (market.info ? { ok: true, pkg: await market.info(name, version) } : { ok: false, error: 'not found' }),
   compSecretReveal: (): Promise<SecretReveal> => Promise.resolve(verified.next),
+  openDataDir(rel?: string): Promise<void> {
+    openedDirs.push(rel ?? '');
+    return Promise.resolve();
+  },
 };
 
 // 改一项设置：和宿主的一样交给 fox.compSet
