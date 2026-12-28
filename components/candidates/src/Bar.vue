@@ -1,11 +1,11 @@
-<!-- 候选栏：一行放得下的候选，第一个高亮；右边的按钮展开 / 收起全部候选。字形跟输入语言(lang) -->
+<!-- 候选栏：一行放得下的候选，第一个高亮；没有候选时列联想词，均不高亮(空格不选它们)；右边的按钮展开 / 收起全部候选。字形跟输入语言(lang) -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useCtx, useWords } from '../../_shared/vue.ts';
 import { TEXT } from './words.ts';
 import KbIcon from '../../_shared/Icon.vue';
 import type { CandidateBook } from './book.ts';
-import { countFit, fontKey, ui } from './ui.ts';
+import { countFit, fontKey, pick, predicting, ui } from './ui.ts';
 
 // currentBook = 这一刻的候选目录
 const props = defineProps<{ currentBook: () => CandidateBook }>();
@@ -44,8 +44,8 @@ onBeforeUnmount(() => {
   <div class="bar card" :lang="kb.mode.lang">
     <div ref="row" class="row">
       <button
-        v-for="(c, i) in shown" :key="c.index" type="button" class="cand" :class="{ first: !book.row.turned && i === 0, hidden: i >= book.row.fit }"
-        @mousedown="ctx.kb.act({ kind: 'select', index: c.index })"
+        v-for="(c, i) in shown" :key="c.index" type="button" class="cand" :class="{ first: !book.row.turned && i === 0 && !predicting(kb), hidden: i >= book.row.fit }"
+        @mousedown="pick(ctx.kb, c)"
       >{{ c.text }}</button>
     </div>
     <button

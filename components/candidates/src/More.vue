@@ -4,8 +4,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useCtx, useWords } from '../../_shared/vue.ts';
 import { TEXT } from './words.ts';
 import KbIcon from '../../_shared/Icon.vue';
+import type { CandidateItem } from '@konkon-lab/foxpanel-sdk';
 import type { CandidateBook } from './book.ts';
-import { countFit, fontKey, ui } from './ui.ts';
+import { countFit, fontKey, pick, ui } from './ui.ts';
 
 // currentBook = 这一刻的候选目录
 const props = defineProps<{ currentBook: () => CandidateBook }>();
@@ -57,8 +58,8 @@ function turn(dir: -1 | 1): void {
   void book.value.turn(book.value.page, dir);
 }
 
-function pick(index: number): void {
-  ctx.kb.act({ kind: 'select', index });
+function choose(item: CandidateItem): void {
+  pick(ctx.kb, item);
   ui.expanded = false;
 }
 </script>
@@ -68,7 +69,7 @@ function pick(index: number): void {
     <div ref="grid" class="grid">
       <button
         v-for="(c, i) in shown" :key="c.index" type="button" class="cand" :class="{ hidden: i >= book.page.fit }"
-        @mousedown="pick(c.index)"
+        @mousedown="choose(c)"
       >{{ c.text }}</button>
     </div>
     <div class="pager">

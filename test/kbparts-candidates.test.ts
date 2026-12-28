@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { nextTick, reactive, watch } from 'vue';
 import type { CandidateItem, ImePack, KeyboardState, OverlayOptions, PageServices } from '@konkon-lab/foxpanel-sdk';
 import { CandidateBook, type ReadCandidates } from '../components/candidates/src/book.ts';
-import { bookOf, countFit, fontKey } from '../components/candidates/src/ui.ts';
+import { bookOf, countFit, fontKey, predicting } from '../components/candidates/src/ui.ts';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { applySnapshot } from '../src/panel/relay.ts';
 import { loadPage, type Parts } from './component-context.ts';
@@ -198,4 +198,43 @@ test('输入框：输入串在光标前后各一段，其中读法已固定的�
   middle.state.compositionFixed = 0;
   await nextTick();
   assert.deepEqual(middle.shown(), [['m', []], ['i han', []]]);
+});
+
+test('联想词：没有候选时候选栏列联想词，均不高亮，点选发出按文字选的操作；有候选时列候选、第一个高亮、按标识选；联想词变化时更换目录', async t => {
+  const pack = { ...EMPTY_KEYBOARD.pack, id: 'zh', lang: 'zh-Hans' };
+  const state = reactive<KeyboardState>({
+    ...EMPTY_KEYBOARD, lang: 'zh', packs: [pack], pack, mode: { id: 'simplified', label: '简体', key: '简', lang: 'zh-Hans' }, predictions: ['好', '们'],
+  });
+  const acts: unknown[] = [];
+  const bar = new FakeElement('div');
+  const provided: Parts<PageServices> = {
+    kb: { state, act: a => { acts.push(a); } },
+    i18n: { locale: 'zh-Hans' },
+    overlay: { open: () => () => undefined },
+  };
+  await loadPage(t, candidates, { slot: { mount: render => render(bar as unknown as HTMLElement) ?? (() => undefined) } }, { provided });
+  const shown = (): [string, boolean][] => bar.byClass('cand').map(el => [el.textContent, el.classes.includes('first')]);
+  assert.equal(predicting(state), true);
+  assert.deepEqual(shown(), [['好', false], ['们', false]]);
+  bar.byClass('cand')[1]?.fire('mousedown');
+  assert.deepEqual(acts, [{ kind: 'predict', text: '们' }]);
+  state.predictions = ['吗'];
+  await nextTick();
+  assert.deepEqual(shown(), [['吗', false]]);
+  // 开始新的输入：候选替换联想词
+  state.predictions = [];
+  state.candidates = [{ index: 4, text: '你' }, { index: 7, text: '尼' }];
+  await nextTick();
+  assert.equal(predicting(state), false);
+  assert.deepEqual(shown(), [['你', true], ['尼', false]]);
+  bar.byClass('cand')[1]?.fire('mousedown');
+  assert.deepEqual(acts.at(-1), { kind: 'select', index: 7 });
+  // 两者并存时列候选
+  state.predictions = ['好'];
+  await nextTick();
+  assert.deepEqual(shown(), [['你', true], ['尼', false]]);
+  state.candidates = [];
+  state.predictions = [];
+  await nextTick();
+  assert.deepEqual(shown(), []);
 });
