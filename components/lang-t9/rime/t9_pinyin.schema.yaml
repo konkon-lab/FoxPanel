@@ -48,7 +48,8 @@ speller:
   alphabet: adgjmptwABCDEFGHIJKLMNOPQRSTUVWXYZ
   delimiter: " '"
   algebra:
-    - derive/^([a-z]+)$/\U$1/             # 读法已固定的音节：整个音节的大写
+    - derive/^([nl])ue$/$1ve/             # 词库里写作 lue、nue 的音节：ü 写作 v，与音节表一致
+    - derive/^([a-z]+)$/\U$1/            # 读法已固定的音节：整个音节的大写
     - abbrev/^([a-z]).+$/$1/              # 只打声母
     - abbrev/^([zcs]h).+$/$1/
     - xlit/abcdefghijklmnopqrstuvwxyz/aaadddgggjjjmmmpppptttwwww/

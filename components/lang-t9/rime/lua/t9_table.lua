@@ -1,6 +1,9 @@
--- 九宫格拼音的键位和音节表：字母所在的键、各键位串能拼出的音节。过滤器(t9_pinyin.lua)和按键处理(t9_unfix.lua)共用。
+-- 九宫格拼音的键位和音节表：字母所在的键、各键位串能拼出的音节，和写可选读法的会话属性的名字。过滤器(t9_pinyin.lua)和按键处理(t9_unfix.lua)共用。
 
 local M = {}
+
+-- 会话属性的名字：过滤器把可选读法写在其中，由输入法组件读取
+M.PROPERTY = "spellings"
 
 -- 键 → 该键上的字母；键以本组的第一个字母表示，与方案 speller/algebra 的 xlit 一致
 local GROUPS = { a = "abc", d = "def", g = "ghi", j = "jkl", m = "mno", p = "pqrs", t = "tuv", w = "wxyz" }

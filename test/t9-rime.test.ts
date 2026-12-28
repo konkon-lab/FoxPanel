@@ -22,6 +22,8 @@ const skip = fs.existsSync(DLL) ? false : '没有 vendor/rime/rime.dll';
 const WORDS = [
   '你好\tni hao\t900', '你\tni\t800', '米\tmi\t700', '密函\tmi han\t600', '米糕\tmi gao\t500', '蜜柑\tmi gan\t400',
   '好\thao\t300', '糕\tgao\t200', '函\than\t100', '柑\tgan\t90', '女\tnv\t80', '西安\txi an\t70', '先\txian\t60',
+  // 读音写作 nue 的词(ü 未写作 v)；读音与按下的键字母相同的词(rime 不给这样的候选写注释)
+  '甜虐\ttian nue\t50', '虐\tnue\t40', '天女\ttian nv\t30', '打\tda\t20', '发\tfa\t10', '大妈\tda ma\t9', '妈\tma\t8',
 ];
 
 const CLOVER_SCHEMA = [
@@ -106,6 +108,63 @@ test('九宫格拼音：固定读法后继续按键，输入串接在已固定�
   assert.deepEqual(shown(await back()), ['ni', 0, ['ni', 'mi'], 0]);
   assert.deepEqual(shown(await back()).slice(0, 2), ['n', 0]);
   assert.equal((await back()).composition, '');
+});
+
+test('九宫格拼音：词库里读音写作 nue 的词，输入串显示为 nüe、读法为 nve；固定为 nve 后仍在候选中', { skip }, async t => {
+  const ime = await start(t);
+  const r = await type(ime, 'tgammtd');
+  assert.deepEqual([r.composition, texts(r)[0]], ['tian nüe', '甜虐']);
+  const tian = await ime.request({ kind: 'spell', index: r.spellings.indexOf('tian') });
+  assert.deepEqual(shown(tian), ['tian nüe', 4, ['nve'], 0]);
+  const nve = await ime.request({ kind: 'spell', index: 0 });
+  assert.deepEqual(shown(nve), ['tian nüe', 8, [], null]);
+  assert.equal(texts(nve)[0], '甜虐');
+});
+
+test('九宫格拼音：首选的读音与按下的键字母相同时，该读法仍标为正在使用', { skip }, async t => {
+  const ime = await start(t);
+  const da = await type(ime, 'da');
+  assert.deepEqual([shown(da), texts(da)[0]], [['da', 0, ['da', 'fa'], 0], '打']);
+  const dama = await type(ime, 'ma');
+  assert.deepEqual([shown(dama), texts(dama)[0]], [['da ma', 0, ['da', 'fa'], 0], '大妈']);
+  // 固定后的输入串同样显示，已固定的长度照常给出
+  assert.deepEqual(shown(await ime.request({ kind: 'spell', index: 0 })).slice(0, 2), ['da ma', 2]);
+});
+
+test('九宫格拼音：选过一个候选后退格撤销，读法不保留后一段的；已固定的音节前面有未固定的音节时，已固定的长度为 0', { skip }, async t => {
+  const ime = await start(t);
+  const pick = (r: ImeResult, text: string): Promise<ImeResult> => ime.request({ kind: 'select', index: r.candidates.find(c => c.text === text)?.index ?? assert.fail(`没有 ${text}`) });
+  const back = (): Promise<ImeResult> => ime.request({ kind: 'key', name: 'BackSpace' });
+  const second = await pick(await type(ime, 'mggam'), '你');
+  assert.deepEqual([second.composition, second.spellings], ['你hao', ['hao', 'gan', 'gao', 'han']]);
+  // 撤销后候选回到整串的，读法不是第二个音节的
+  const undone = await back();
+  assert.equal(texts(undone)[0], '你好');
+  assert.notDeepEqual(undone.spellings, second.spellings);
+  assert.ok(undone.spellings.length === 0 || undone.spellings.includes('ni'), undone.spellings.join(' '));
+  await ime.request({ kind: 'clear' });
+
+  // 选「你」后固定第二个音节，再撤销选词：mi 未固定，已固定的长度为 0
+  const fixed = await pick(await type(ime, 'mggam'), '你');
+  const han = await ime.request({ kind: 'spell', index: fixed.spellings.indexOf('han') });
+  assert.deepEqual([han.composition, han.compositionFixed], ['你han', 4]);
+  assert.equal((await back()).compositionFixed, 0);
+});
+
+test('九宫格拼音：输入串末尾的音节已固定时，分词键不上屏、不改变输入，随后的按键接在其后', { skip }, async t => {
+  const ime = await start(t);
+  await type(ime, 'mg');
+  const mi = await ime.request({ kind: 'spell', index: 1 });
+  assert.deepEqual(shown(mi).slice(0, 2), ['mi', 2]);
+  const kept = await ime.request({ kind: 'char', char: "'" });
+  assert.deepEqual([kept.handled, kept.commit, kept.composition, kept.compositionFixed], [true, null, 'mi', 2]);
+  const han = await type(ime, 'gam');
+  assert.deepEqual([shown(han), texts(han)[0]], [['mi han', 2, ['han', 'gan', 'gao', 'hao'], 0], '密函']);
+  // 未固定时分词键仍分开音节
+  await ime.request({ kind: 'clear' });
+  await type(ime, 'mg');
+  const split = await ime.request({ kind: 'char', char: "'" });
+  assert.deepEqual([split.handled, split.commit, split.composition], [true, null, "ni'"]);
 });
 
 test('九宫格拼音：分词键分开的音节各自列读法，选用时分词键并入固定的音节；nv 显示成 nü', { skip }, async t => {

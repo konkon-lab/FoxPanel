@@ -1,12 +1,12 @@
 -- 九宫格拼音的过滤器。
--- 输入串：每个音节的按键替换为候选读音中对应的字母(mg gam → ni hao)。候选的注释是它的读音(方案里的 spelling_hints)；
--- 无读音或音节数与输入串不一致的候选保持不变。
+-- 输入串：每个音节的按键替换为候选读音中对应的字母(mg gam → ni hao)。候选的注释是它的读音(方案里的 spelling_hints)，
+-- 读音与输入串相同时没有注释；音节数与输入串不一致的候选保持不变。
 -- 可选读法：第一个候选里第一个读法未固定的音节，其按键能拼出的全部音节，连同选用后的输入串写进会话属性 spellings，由输入法组件读取。
 -- 读法已固定的音节在输入里是大写字母，后接分隔符 '。
 
 local t9 = require("t9_table")
 
-local PROPERTY = "spellings"
+local PROPERTY = t9.PROPERTY
 
 -- 候选的输入串分成音节：keys = 该音节的字母，at = 它在候选对应的输入里的位置(从 0 数)，gap = 它前面的分隔(自动加的空格不在输入里)。
 -- 另返回最后一个音节之后的部分
@@ -30,26 +30,39 @@ local function fixed(run)
   return run.keys == run.keys:upper()
 end
 
--- 读音里的各音节；个数不是 count 时为 nil
+-- 读音里的各音节；个数不是 count 时为 nil。词库里写作 lue、nue 的音节按 lve、nve 计，与音节表一致
 local function syllables(spelling, count)
   local list = {}
   for s in spelling:gmatch("%a+") do
-    list[#list + 1] = s
+    list[#list + 1] = s:gsub("^([nl])ue$", "%1ve")
   end
   return #list == count and list or nil
 end
 
--- 显示用的输入串和其中已固定部分的字数：各音节显示成读音里对应的字母，已固定的音节后面的分隔符显示成空格(在末尾时不显示)
+-- 候选的读音。读音与候选的输入串相同时 rime 不写注释：各音节的读音即输入串里的字母
+local function readings_of(comment, runs)
+  if comment ~= "" then
+    return syllables(comment, #runs)
+  end
+  local list = {}
+  for i, run in ipairs(runs) do
+    list[i] = run.keys:lower()
+  end
+  return list
+end
+
+-- 显示用的输入串和其中开头连续已固定部分的字数：各音节显示为读音里对应的字母，已固定的音节后面的分隔符显示为空格(在末尾时不显示)
 local function shown(runs, tail, readings)
-  local text, done = "", 0
+  local text, done, open = "", 0, false
   for i, run in ipairs(runs) do
     local before = runs[i - 1]
     local gap = (before and fixed(before) and run.gap == "'") and " " or run.gap
     local s = readings[i]
     text = text .. gap .. (#s >= #run.keys and s:sub(1, #run.keys) or run.keys:lower())
-    -- nv、lv 显示成 nü、lü
+    -- nv、lv 显示为 nü、lü
     text = text:gsub("([nl])v", "%1ü")
-    if fixed(run) then
+    open = open or not fixed(run)
+    if not open then
       done = utf8.len(text)
     end
   end
@@ -96,7 +109,7 @@ local function filter(input, env)
   for cand in input:iter() do
     local genuine = cand:get_genuine()
     local runs, tail = parse(genuine.preedit)
-    local readings = syllables(genuine.comment, #runs)
+    local readings = readings_of(genuine.comment, runs)
     local text, done = genuine.preedit, 0
     if readings then
       text, done = shown(runs, tail, readings)

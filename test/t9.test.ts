@@ -221,7 +221,7 @@ async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promi
 // 中间九个键上的字(不含右上角的数字)
 const labels = (b: Board): string[] => b.main().map(k => k.children[0]?.textContent ?? '');
 
-test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 文件都在', () => {
+test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 文件均存在', () => {
   const m = manifestOf(LANG);
   assert.deepEqual([m.id, shapeOf(m), m.page, m.main], ['yanuo.lang-t9', { form: 'data', of: 'keyboard' }, undefined, undefined]);
   const ime = parseIme(m.contributes['keyboard'], m.name);
@@ -234,7 +234,7 @@ test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin
   const text = schemaText();
   assert.match(text, new RegExp(`^  schema_id: ${SCHEMA}$`, 'm'));
   assert.match(text, /^  dictionary: clover$/m);
-  // 方案引用的 Lua(过滤器、按键处理)和它们共用的键位表都在
+  // 方案引用的 Lua(过滤器、按键处理)和它们共用的键位表均存在
   const lua = [...text.matchAll(/^ {4}- lua_(?:filter|processor)@\*(\w+)$/gm)].map(m => m[1]);
   assert.deepEqual(lua, ['t9_unfix', 't9_pinyin']);
   for (const name of [...lua, 't9_table']) assert.ok(fs.existsSync(path.join(LANG, 'rime', 'lua', `${name}.lua`)), name);
@@ -327,6 +327,10 @@ test('九宫格左边一列的读法：输入法给出可选读法时列出这�
   await nextTick();
   assert.deepEqual([shown(), column.scrollTop], [[['ni', 'mi'], ['ni']], 0]);
   assert.deepEqual(b.punct().flatMap(k => b.tap(k)), [{ kind: 'spell', index: 0 }, { kind: 'spell', index: 1 }]);
+  // 选用一个读法时回到最前：下一个音节的读法与这一批完全相同时这一列不重建
+  column.scrollTop = 30;
+  b.tap(b.punct()[1] ?? assert.fail('没有读法'));
+  assert.equal(column.scrollTop, 0);
   // 同一批读法、正在使用的换了一个：只换加亮，滚动到的位置保持不变
   column.scrollTop = 30;
   b.state.spelling = 1;
@@ -454,7 +458,9 @@ test('布局名 t9-keys 的键位与方案一致：方案的字母表为八组�
   assert.equal(fixed, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
   // 已固定读法的音节：整个音节的大写，排在只打声母的规则之前(大写的不再缩成声母)
   const rules = [...text.matchAll(/^ {4}- (\w+)\//gm)].map(m => m[1]);
-  assert.deepEqual(rules, ['derive', 'abbrev', 'abbrev', 'xlit']);
+  assert.deepEqual(rules, ['derive', 'derive', 'abbrev', 'abbrev', 'xlit']);
+  // 词库里写作 lue、nue 的音节另有 lve、nve 的拼写，排在最前，大写的拼写由此得到 LVE、NVE
+  assert.match(text, /^ {4}- derive\/\^\(\[nl\]\)ue\$\/\$1ve\/ .*\n {4}- derive\/\^\(\[a-z\]\+\)\$\/\\U\$1\/ /m);
   assert.match(text, /^ {4}- derive\/\^\(\[a-z\]\+\)\$\/\\U\$1\/ /m);
   const lua = fs.readFileSync(path.join(LANG, 'rime', 'lua', 't9_table.lua'), 'utf8');
   const groups = [...(/^local GROUPS = \{(.+)\}$/m.exec(lua)?.[1] ?? assert.fail('Lua 里没有键位')).matchAll(/(\w) = "(\w+)"/g)].map(m => [m[1], m[2]]);

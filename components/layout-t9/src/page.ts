@@ -283,6 +283,16 @@ export default {
         mode.ariaLabel = ctx.i18n.text(KEY_NAMES.mode);
       });
 
+      // 回到这一列的最前
+      const toTop = (): void => {
+        list.scrollTop = 0;
+        drawBar();
+      };
+      // 选用第 index 个读法；下一个音节的读法可能与这一批完全相同，这一列不重建，在此回到最前
+      const spell = (index: number): void => {
+        toTop();
+        act({ kind: 'spell', index });
+      };
       // 左边一列的内容：输入法给出可选读法时是这些读法(输入串正在使用的加亮，点一下选用)，否则是标点。
       // 列出的读法变化、读法和标点互换时回到最前；其余的状态变化保持滚动到的位置
       let listed = '';   // 这一列列出的读法，空串为标点
@@ -291,8 +301,8 @@ export default {
         const next = spellings.join(' ');
         if (next !== listed) {
           listed = next;
-          list.replaceChildren(...(spellings.length ? spellings.map((text, index) => tap('t9-spell', () => act({ kind: 'spell', index }), text)) : marks));
-          list.scrollTop = 0;
+          list.replaceChildren(...(spellings.length ? spellings.map((text, index) => tap('t9-spell', () => spell(index), text)) : marks));
+          toTop();
         }
         if (spellings.length) [...list.children].forEach((b, index) => { b.className = `key t9-key t9-spell${index === spelling ? ' on' : ''}`; });
         drawBar();
