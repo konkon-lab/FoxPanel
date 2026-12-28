@@ -1,6 +1,6 @@
 <!-- 预装组件用到的线框图标(24 视框) -->
 <script setup lang="ts">
-export type IconName = 'x' | 'copy' | 'mic' | 'send' | 'back' | 'shift' | 'shiftLock' | 'chevron' | 'up' | 'clip' | 'moon' | 'sun' | 'broom' | 'typing' | 'bolt' | 'pin';
+export type IconName = 'x' | 'copy' | 'mic' | 'send' | 'back' | 'shift' | 'shiftLock' | 'chevron' | 'up' | 'clip' | 'moon' | 'sun' | 'broom' | 'typing' | 'bolt' | 'pin' | 'link';
 defineProps<{ name: IconName; size?: number }>();
 </script>
 
@@ -24,6 +24,7 @@ defineProps<{ name: IconName; size?: number }>();
     <template v-else-if="name === 'typing'"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 10h.01M12 10h.01M16 10h.01" /></template>
     <path v-else-if="name === 'bolt'" d="M13 2 4 14h7l-1 8 9-12h-7z" />
     <path v-else-if="name === 'pin'" d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z" transform="rotate(40 12 12)" />
+    <path v-else-if="name === 'link'" d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
     <path v-else-if="name === 'broom'" d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
   </svg>
 </template>
