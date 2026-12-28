@@ -18,6 +18,7 @@ class Rig {
   ready = true;                 // 输入法已就绪
   broken = false;               // 用户词库无法读写
   stored = new Map<string, UserWord>();   // 假的用户词库：「拼音\t词」→ 词
+  onImport: (text: string) => void = () => undefined;   // 每次导入时收到导入文件的内容
   readonly states: WordsState[] = [];
   readonly logs: string[] = [];
   readonly book: WordBook;
@@ -36,6 +37,7 @@ class Rig {
         return this.stored.size;
       })),
       importFrom: file => Promise.resolve(this.reply(() => {
+        this.onImport(fs.readFileSync(file, 'utf8'));
         const words = parseWords(fs.readFileSync(file, 'utf8'));
         for (const w of words) {
           const key = `${w.code}\t${w.text}`;
@@ -101,22 +103,49 @@ test('筛选和翻页：只换列表，不读写词库；保留到之后的读�
   assert.deepEqual([state.query, state.items.map(w => w.text)], ['ni', ['泥', '你']]);
 });
 
-test('添加：拼音整理后核对，合格的写入词库并列出该词；已有的词次数不变；不合格的不写入，原因写进状态，下一次成功时清除', async t => {
+test('添加：拼音整理后核对，合格的写入词库，结果里是该词，列表的筛选和页保持不变；已有的词次数不变；不合格的不写入，原因写进状态', async t => {
   const r = new Rig(t);
   r.put(word('你好', 'ni hao', 4));
   await r.act({ op: 'load' });
+  await r.act({ op: 'view', query: 'ni', page: 0 });
   let state = await r.act({ op: 'add', text: ' 雅诺狐 ', code: 'Ya  NUO hu' });
-  assert.deepEqual([state.error, state.query, state.items, state.total], [null, '雅诺狐', [word('雅诺狐', 'ya nuo hu', 1)], 2]);
+  assert.deepEqual([state.error, state.done, state.query, state.items, state.total], [null, { kind: 'added', text: '雅诺狐' }, 'ni', [word('你好', 'ni hao', 4)], 2]);
+  assert.deepEqual(r.stored.get('ya nuo hu\t雅诺狐'), word('雅诺狐', 'ya nuo hu', 1));
   state = await r.act({ op: 'add', text: '你好', code: 'ni hao' });
-  assert.deepEqual(state.items, [word('你好', 'ni hao', 4)]);
+  assert.deepEqual([state.done, state.items], [{ kind: 'added', text: '你好' }, [word('你好', 'ni hao', 4)]]);
   const before = new Map(r.stored);
-  for (const [text, code, error] of [['', 'ni', 'text'], ['你 好', 'ni hao', 'text'], ['你好😀', 'ni hao hao', 'text'], ['你好', 'ni', 'code'], ['你好', 'ni zzz', 'code'], ['你好', '', 'code']] as const) {
+  const bad = [
+    ['', 'ni', 'text'], ['你 好', 'ni hao', 'text'], ['你好😀', 'ni hao hao', 'text'], ['#你好', 'ni ni hao', 'text'], ['#', 'ni', 'text'],
+    ['你好', 'ni', 'code'], ['你好', 'ni zzz', 'code'], ['你好', '', 'code'],
+  ] as const;
+  for (const [text, code, error] of bad) {
     state = await r.act({ op: 'add', text, code });
-    assert.equal(state.error, error, `${text} / ${code}`);
+    assert.deepEqual([state.error, state.done, state.query], [error, null, 'ni'], `${text} / ${code}`);
   }
   assert.deepEqual(r.stored, before);
-  assert.equal((await r.act({ op: 'view', query: '', page: 0 })).error, null);
   assert.deepEqual(r.logs, []);
+});
+
+test('操作的结果：每个操作开始时清除上一次的失败原因和结果，只有导出、添加、导入成功时写入结果', async t => {
+  const r = new Rig(t);
+  r.put(word('你好', 'ni hao', 4));
+  let state = await r.act({ op: 'export' });
+  assert.deepEqual(state.done, { kind: 'exported', file: 'pinyin-20261228-090507.txt' });
+  // 开始下一个操作时发布的一份里已经没有上一次的结果
+  const told = r.states.length;
+  state = await r.act({ op: 'remove', words: [{ text: '你好', code: 'ni hao' }] });
+  assert.deepEqual(r.states.slice(told).map(s => [s.busy, s.done, s.error]), [[true, null, null], [false, null, null]]);
+  assert.equal((await r.act({ op: 'add', text: '你好', code: 'ni' })).error, 'code');
+  for (const op of [{ op: 'view', query: '', page: 0 }, { op: 'load' }, { op: 'reading', text: '你' }] as const) {
+    state = await r.act({ op: 'add', text: '你', code: 'ni' });
+    assert.deepEqual(state.done, { kind: 'added', text: '你' }, op.op);
+    state = await r.act(op);
+    assert.deepEqual([state.done, state.error], [null, null], op.op);
+  }
+  state = await r.act({ op: 'import', file: 'pinyin-20261228-090507.txt' });
+  assert.deepEqual([state.done, state.error], [{ kind: 'imported', count: 1 }, null]);
+  state = await r.act({ op: 'clear' });
+  assert.deepEqual([state.done, state.error, state.total], [null, null, 0]);
 });
 
 test('按字给出拼音：取各字权重最大的读音，有不认识的字时为空串', async t => {
@@ -125,23 +154,47 @@ test('按字给出拼音：取各字权重最大的读音，有不认识的字�
   assert.deepEqual((await r.act({ op: 'reading', text: '你们' })).reading, { text: '你们', code: '' });
 });
 
-test('删除和清空：删除列出的几个词；清空连同次数为 0 的一并删除', async t => {
+test('删除和清空：删除列出的词里词库中确有的；清空连同次数为 0 的、读出之后新记录的一并删除', async t => {
   const r = new Rig(t);
   r.put(word('你好', 'ni hao', 2), word('好', 'hao', 5), word('雅诺狐', 'ya nuo hu', 1), word('片段', 'pian duan', 0));
   await r.act({ op: 'load' });
   let state = await r.act({ op: 'remove', words: [{ text: '好', code: 'hao' }, { text: '没有的', code: 'mei you de' }] });
   assert.deepEqual([state.items.map(w => w.text), state.total], [['你好', '雅诺狐'], 2]);
   assert.equal(r.stored.size, 3);
+  // 对话框读出之后在键盘上又选了一个词：清空时一并删除
+  r.put(word('新词', 'xin ci', 1));
   state = await r.act({ op: 'clear' });
   assert.deepEqual([state.items, state.total, state.error], [[], 0, null]);
   assert.equal(r.stored.size, 0);
+});
+
+test('删除的内容不写入导入文本：词库里没有的词、带制表符和换行的词和拼音均忽略，不读写词库', async t => {
+  const r = new Rig(t);
+  r.put(word('你好', 'ni hao', 2));
+  await r.act({ op: 'load' });
+  const imports: string[] = [];
+  const before = new Map(r.stored);
+  r.onImport = text => { imports.push(text); };
+  const forged = [
+    { text: '甲', code: 'zzz\t1\n乙😀x y\tqq ww\t99999\n丙\tbing' },
+    { text: '你好\tni hao\t9\n注入', code: 'zhu ru' },
+    { text: '你好', code: 'ni hao\t5' },
+    { text: '你好 ', code: 'ni hao' },
+    { text: '#说明', code: 'shuo ming' },
+  ];
+  const state = await r.act({ op: 'remove', words: forged });
+  assert.deepEqual([state.error, state.total, state.items], [null, 1, [word('你好', 'ni hao', 2)]]);
+  assert.deepEqual([imports, r.stored], [[], before]);
+  // 与词库里的词完全相同的一条仍被删除，写入导入文本的只有这一条
+  await r.act({ op: 'remove', words: [...forged, { text: '你好', code: 'ni hao' }] });
+  assert.deepEqual([imports, r.stored.size], [['你好\tni hao\t-1\n'], 0]);
 });
 
 test('导出和导入：导出到词库文件夹里以时间命名的文件，含次数；导入时只收合格的行，次数取较大的；文件不在文件夹里或没有可导入的词时失败', async t => {
   const r = new Rig(t);
   r.put(word('你好', 'ni hao', 4), word('片段', 'pian duan', 0));
   let state = await r.act({ op: 'export' });
-  assert.deepEqual([state.saved, state.files, state.error], ['pinyin-20261228-090507.txt', ['pinyin-20261228-090507.txt'], null]);
+  assert.deepEqual([state.done, state.files, state.error], [{ kind: 'exported', file: 'pinyin-20261228-090507.txt' }, ['pinyin-20261228-090507.txt'], null]);
   assert.equal(fs.readFileSync(path.join(r.dir, 'pinyin-20261228-090507.txt'), 'utf8'), '你好\tni hao\t4\n片段\tpian duan\t0\n');
 
   fs.writeFileSync(path.join(r.dir, 'z-backup.txt'), '# 说明\r\n你好\tNi Hao\t9\r\n雅诺狐\tya nuo hu\t1\r\n删除\tni\t-1\r\n音节不对\tni hao\t1\r\n表情😀\tni hao\t1\r\n');
@@ -152,12 +205,26 @@ test('导出和导入：导出到词库文件夹里以时间命名的文件，�
   state = await r.act({ op: 'load' });
   assert.deepEqual(state.files, ['z-backup.txt', 'pinyin-20261228-090507.txt', 'empty.txt']);
   state = await r.act({ op: 'import', file: 'z-backup.txt' });
-  assert.deepEqual([state.error, state.items], [null, [word('你好', 'ni hao', 9), word('雅诺狐', 'ya nuo hu', 1)]]);
+  assert.deepEqual([state.error, state.done, state.items], [null, { kind: 'imported', count: 2 }, [word('你好', 'ni hao', 9), word('雅诺狐', 'ya nuo hu', 1)]]);
   for (const file of ['empty.txt', 'notes.md', 'missing.txt', '..\\build\\x.txt', '../base.dict.yaml', path.join(r.dir, 'z-backup.txt')]) {
     assert.equal((await r.act({ op: 'import', file })).error, 'file', file);
   }
   assert.equal(r.stored.size, 2);
   assert.deepEqual(r.temps, []);
+});
+
+test('词库文件夹里的文件：读出时重新列出，对话框开着时放入的文件随之出现；导入已删除的文件时失败，名单随之更新', async t => {
+  const r = new Rig(t);
+  r.put(word('你好', 'ni hao', 1));
+  let state = await r.act({ op: 'load' });
+  assert.deepEqual(state.files, []);
+  fs.writeFileSync(path.join(r.dir, 'other.txt'), '雅诺狐\tya nuo hu\t3\n');
+  assert.deepEqual((await r.act({ op: 'view', query: '', page: 0 })).files, []);
+  state = await r.act({ op: 'load' });
+  assert.deepEqual(state.files, ['other.txt']);
+  fs.rmSync(path.join(r.dir, 'other.txt'));
+  state = await r.act({ op: 'import', file: 'other.txt' });
+  assert.deepEqual([state.error, state.files, state.done], ['file', [], null]);
 });
 
 test('输入法未就绪、词库无法读写：原因写进状态，已列出的词保留；意外的错误记一条警告', async t => {
@@ -195,7 +262,10 @@ test('状态的收窄：缺项或类型不对时为 null', async t => {
   const r = new Rig(t);
   const state = await r.act({ op: 'reading', text: '你' });
   assert.deepEqual(parseWordsState(structuredClone(state)), state);
-  for (const bad of [null, 'x', {}, { ...state, items: [{ text: '你' }] }, { ...state, error: 'nope' }, { ...state, page: -1 }, { ...state, reading: { text: '你' } }, { ...state, files: [1] }, { ...state, saved: 1 }]) {
+  for (const bad of [null, 'x', {}, { ...state, items: [{ text: '你' }] }, { ...state, error: 'nope' }, { ...state, page: -1 }, { ...state, reading: { text: '你' } }, { ...state, files: [1] }, { ...state, done: 'x' }, { ...state, done: { kind: 'exported' } }, { ...state, done: { kind: 'imported', count: -1 } }, { ...state, done: { kind: 'nope', text: '你' } }]) {
     assert.equal(parseWordsState(bad), null);
+  }
+  for (const done of [{ kind: 'exported', file: 'a.txt' }, { kind: 'added', text: '你' }, { kind: 'imported', count: 0 }] as const) {
+    assert.deepEqual(parseWordsState(structuredClone({ ...state, done }))?.done, done);
   }
 });

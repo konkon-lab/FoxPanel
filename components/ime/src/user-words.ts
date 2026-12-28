@@ -29,10 +29,11 @@ export const wordLines = (words: readonly UserWord[]): string => words.map(w => 
 // 输入的拼音整理成编码：小写，音节之间一个空格，ü 写成 v
 export const normalizeCode = (code: string): string => code.trim().toLowerCase().replace(/ü/g, 'v').split(/[\s']+/).filter(Boolean).join(' ');
 
-// 一个要添加的词不合格的地方：text = 词为空、过长、含空白或 emoji；code = 拼音的音节数与字数不同，或有不认识的音节。合格时为 null
+// 一个要添加的词不合格的地方：text = 词为空、过长、含空白或 emoji、以 # 开头(导入的文本里 # 开头的行是说明)；
+// code = 拼音的音节数与字数不同，或有不认识的音节。合格时为 null
 export function wordFault(text: string, code: string, syllables: ReadonlySet<string>): 'text' | 'code' | null {
   const chars = [...text];
-  if (!chars.length || chars.length > WORD_MAX || /\s/.test(text) || hasEmoji(text)) return 'text';
+  if (!chars.length || chars.length > WORD_MAX || /\s/.test(text) || text.startsWith('#') || hasEmoji(text)) return 'text';
   const parts = code.split(' ');
   return parts.length === chars.length && parts.every(part => syllables.has(part)) ? null : 'code';
 }

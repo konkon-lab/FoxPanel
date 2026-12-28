@@ -26,11 +26,13 @@ test('拼音的整理：小写，音节之间一个空格，隔音符号当作�
   assert.equal(normalizeCode(''), '');
 });
 
-test('添加前的核对：词不能为空、过长、含空白或 emoji；拼音的音节数与字数相同且均为认识的音节', () => {
+test('添加前的核对：词不能为空、过长、含空白或 emoji、以 # 开头；拼音的音节数与字数相同且均为认识的音节', () => {
   const { syllables } = new Readings(DICT);
   assert.equal(wordFault('你好', 'ni hao', syllables), null);
   assert.equal(wordFault('𠮷好', 'ni hao', syllables), null);
-  for (const bad of ['', '你 好', '你\t好', '你好😀', '好'.repeat(WORD_MAX + 1)]) assert.equal(wordFault(bad, 'ni hao', syllables), 'text', bad);
+  for (const bad of ['', '你 好', '你\t好', '你\n好', '你好😀', '#好', '好'.repeat(WORD_MAX + 1)]) assert.equal(wordFault(bad, 'ni hao', syllables), 'text', bad);
+  // # 只在开头时是说明行的标记
+  assert.equal(wordFault('你#', 'ni hao', syllables), null);
   assert.equal(wordFault('好'.repeat(WORD_MAX), Array(WORD_MAX).fill('hao').join(' '), syllables), null);
   for (const bad of ['', 'ni', 'ni hao hao', 'nihao', 'ni haoo', 'ni  hao', 'Ni hao']) assert.equal(wordFault('你好', bad, syllables), 'code', bad);
 });

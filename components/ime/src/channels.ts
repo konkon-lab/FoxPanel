@@ -31,6 +31,9 @@ export type WordsOp =
 export type WordsError = 'notReady' | 'failed' | 'text' | 'code' | 'file';
 const WORDS_ERRORS: readonly unknown[] = ['notReady', 'failed', 'text', 'code', 'file'] satisfies WordsError[];
 
+// 个人词库最近一次操作做成的事：导出的文件名、添加的词、导入的条数
+export type WordsDone = { kind: 'exported'; file: string } | { kind: 'added'; text: string } | { kind: 'imported'; count: number };
+
 // 个人词库的情况
 export interface WordsState {
   loaded: boolean;            // 已读出过词库
@@ -42,12 +45,12 @@ export interface WordsState {
   items: UserWord[];          // 这一页的词
   reading: { text: string; code: string } | null;   // 最近一次查询的词和按字给出的拼音(有不认识的字时为空串)
   files: string[];            // 词库文件夹里可导入的文件名，新的在前
-  saved: string | null;       // 最近一次导出的文件名
-  error: WordsError | null;   // 最近一次操作失败的原因；成功时为 null
+  done: WordsDone | null;     // 最近一次操作是导出、添加或导入且成功时为其结果；其余操作开始时为 null
+  error: WordsError | null;   // 最近一次操作失败的原因；操作开始时和成功时为 null
 }
 
 export const NO_WORDS: WordsState = {
-  loaded: false, busy: false, total: 0, query: '', page: 0, matched: 0, items: [], reading: null, files: [], saved: null, error: null,
+  loaded: false, busy: false, total: 0, query: '', page: 0, matched: 0, items: [], reading: null, files: [], done: null, error: null,
 };
 
 // 词库文件夹在数据文件夹里的位置(/ 分隔)
@@ -70,16 +73,25 @@ const isSogou = (v: unknown): v is SogouState =>
   isObject(v) && typeof v['words'] === 'number' && typeof v['importing'] === 'boolean' && (v['error'] === null || typeof v['error'] === 'string');
 const isWord = (v: unknown): v is UserWord => isObject(v) && typeof v['text'] === 'string' && typeof v['code'] === 'string' && typeof v['count'] === 'number';
 const isReading = (v: unknown): v is NonNullable<WordsState['reading']> => isObject(v) && typeof v['text'] === 'string' && typeof v['code'] === 'string';
+function isDone(v: unknown): v is WordsDone {
+  if (!isObject(v)) return false;
+  switch (v['kind']) {
+    case 'exported': return typeof v['file'] === 'string';
+    case 'added': return typeof v['text'] === 'string';
+    case 'imported': return isCount(v['count']);
+    default: return false;
+  }
+}
 
 // 个人词库的情况；格式不正确时返回 null
 export function parseWordsState(v: unknown): WordsState | null {
   if (!isObject(v)) return null;
-  const { loaded, busy, total, query, page, matched, items, reading, files, saved, error } = v;
+  const { loaded, busy, total, query, page, matched, items, reading, files, done, error } = v;
   if (typeof loaded !== 'boolean' || typeof busy !== 'boolean' || !isCount(total) || typeof query !== 'string' || !isCount(page) || !isCount(matched)) return null;
   if (!Array.isArray(items) || !items.every(isWord) || !(reading === null || isReading(reading))) return null;
-  if (!Array.isArray(files) || !files.every(f => typeof f === 'string') || !(saved === null || typeof saved === 'string')) return null;
+  if (!Array.isArray(files) || !files.every(f => typeof f === 'string') || !(done === null || isDone(done))) return null;
   if (!(error === null || WORDS_ERRORS.includes(error))) return null;
-  return { loaded, busy, total, query, page, matched, items, reading, files, saved, error: error as WordsError | null };
+  return { loaded, busy, total, query, page, matched, items, reading, files, done, error: error as WordsError | null };
 }
 
 // 主进程部分发布的语言信息；格式不正确时返回 null
