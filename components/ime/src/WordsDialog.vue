@@ -24,9 +24,11 @@ const asking = ref(false);      // 正在确认清空
 
 const pages = computed(() => Math.max(1, Math.ceil(words.value.matched / PAGE_SIZE)));
 const files = computed(() => words.value.files.map(name => ({ value: name, label: name })));
-// 最近一次操作的结果：失败的原因，或导出、添加、导入做成的事；主进程部分在每个操作开始时清除，执行中不显示
+const fresh = ref(false);       // 这次打开后主进程部分已开始读出：之前状态里的结果属于上一次打开，不显示
+
+// 最近一次读写操作的结果：失败的原因，或导出、添加、导入做成的事；主进程部分在这类操作开始时清除，执行中不显示
 const message = computed(() => {
-  if (wordsBusy.value) return null;
+  if (!fresh.value || wordsBusy.value) return null;
   const { error, done } = words.value;
   if (error) return { text: t(`ime.wordsErr.${error}`), bad: true };
   switch (done?.kind) {
@@ -44,9 +46,12 @@ watch(show, open => {
   text.value = '';
   code.value = '';
   codeEdited.value = false;
+  fresh.value = false;
   wordsOp({ op: 'view', query: '', page: 0 });
   wordsOp({ op: 'load' });
 });
+// 打开时发出的 load 开始执行(状态变为忙碌)之后，状态里的结果才属于这次打开
+watch(wordsBusy, busy => { if (busy) fresh.value = true; });
 
 // 重新读出词库和词库文件夹里的文件：读取失败之后、往文件夹里放入文件之后、键盘上又选过词之后使用
 const reload = (): void => wordsOp({ op: 'load' });

@@ -113,6 +113,12 @@ test('个人词库：打开对话框时读出词库；搜索、翻页、添加�
   await flush();
   assert.deepEqual(ops(), [{ op: 'view', query: '', page: 0 }, { op: 'load' }]);
 
+  // 状态里上一次打开时的结果：这次打开发出的 load 开始执行之前不显示
+  value.value = { ...INFO, words: { ...NO_WORDS, loaded: true, done: { kind: 'exported', file: 'old.txt' } } };
+  await flush();
+  assert.deepEqual(messages(), []);
+  value.value = { ...INFO, words: { ...NO_WORDS, busy: true } };
+  await flush();
   // 打开时的读出失败：原因直接显示，列表不写「还没有记录的词」；点重新读取再发一次 load
   value.value = { ...INFO, words: { ...NO_WORDS, error: 'notReady' } };
   await flush();
@@ -144,7 +150,7 @@ test('个人词库：打开对话框时读出词库；搜索、翻页、添加�
   await publish({ reading: { text: '银行', code: 'yin xing' }, total: 1 });
   assert.equal(byTag(root, 'n-input')[1]?.props['value'], 'yin hang');
   assert.deepEqual(messages(), []);
-  // 添加失败：搜索框保持原来的筛选文字，之后翻页用的仍是它
+  // 添加失败：搜索框的筛选文字保持不变，之后翻页用的仍是它
   fire(button('ime.wordsAdd'), 'onClick');
   assert.deepEqual(ops(), [{ op: 'add', text: '银行', code: 'yin hang' }]);
   await publish({ error: 'code', query: '好', page: 1, total: 120, matched: 120, items: [{ text: '你好', code: 'ni hao', count: 3 }], files: ['b.txt', 'a.txt'] });
