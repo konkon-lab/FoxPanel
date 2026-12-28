@@ -1,4 +1,4 @@
-// librime 1.17 的 C 接口绑定(koffi)：初始化并部署词库、一个会话；模拟按键，取上屏文字 / 输入串 / 原始输入 / 候选，选候选；
+// librime 1.17 的 C 接口绑定(koffi)：初始化并部署词库、一个会话；模拟按键，取上屏文字 / 输入串 / 原始输入 / 候选 / 会话属性，选候选，替换原始输入；
 // 经 levers 模块导入用户词库、从中删除词。只在输入法工作线程里用(部署会阻塞数秒)。
 
 import fs from 'node:fs';
@@ -39,6 +39,8 @@ const PROTOS = {
   get_context: 'int __cdecl rimeGetContext(uintptr_t s, void *c)',
   free_context: 'int __cdecl rimeFreeContext(void *c)',
   set_option: 'void __cdecl rimeSetOption(uintptr_t s, const char *name, int on)',
+  get_property: 'int __cdecl rimeGetProperty(uintptr_t s, const char *name, void *value, size_t size)',
+  set_input: 'int __cdecl rimeSetInput(uintptr_t s, const char *input)',
   select_schema: 'int __cdecl rimeSelectSchema(uintptr_t s, const char *id)',
   simulate_key_sequence: 'int __cdecl rimeSimulate(uintptr_t s, const char *seq)',
   find_module: 'void * __cdecl rimeFindModule(const char *name)',
@@ -55,6 +57,7 @@ const PTR_SIZE = 8;   // 指针的字节数(仅 64 位)；工作线程不能导�
 const tableOffset = (index: number): number => PTR_SIZE + PTR_SIZE * index;
 const MODULE_GET_API = PTR_SIZE * RIME_MODULE_FIELDS.indexOf('get_api');   // RimeModule 里 get_api 的偏移
 const USER_DB = '.userdb';   // 用户目录里一个用户词库是一个文件夹：<词库名>.userdb
+const PROPERTY_BYTES = 4096; // 读取会话属性的缓冲区字节数(含结尾的 0)；更长的属性 rime 截断
 
 export interface RimePaths {
   dll: string;
@@ -228,17 +231,31 @@ export class Rime {
     }
   }
 
-  // 显示用的输入串(拼音之间带空格)和其中的光标位置(UTF-16)；不在输入中为空
-  composition(): { text: string; caret: number } {
+  // 显示用的输入串(拼音之间带空格)、其中的光标位置和未确认部分里当前一段的开头(均为 UTF-16 位置)；不在输入中为空
+  composition(): { text: string; caret: number; start: number } {
     const shown = this.shown();
     const text = shown?.preedit ?? '';
-    const caret = Buffer.from(text, 'utf8').subarray(0, Math.max(0, shown?.cursor_pos ?? 0)).toString('utf8').length;
-    return { text, caret };
+    const bytes = Buffer.from(text, 'utf8');
+    const position = (byte: number): number => bytes.subarray(0, Math.max(0, byte)).toString('utf8').length;
+    return { text, caret: position(shown?.cursor_pos ?? 0), start: position(shown?.sel_start ?? 0) };
   }
 
   // 原始输入(按下的字母)
   input(): string {
     return (this.call('get_input', this.session.id) as string | null) ?? '';
+  }
+
+  // 把原始输入替换为 text，光标在末尾；rime 按新的输入重新给出输入串和候选
+  setInput(text: string): void {
+    this.call('set_input', this.session.id, text);
+  }
+
+  // 会话的一个属性(方案里的组件写入的文字)；没有时为空串
+  property(name: string): string {
+    const value = Buffer.alloc(PROPERTY_BYTES);
+    if (!this.call('get_property', this.session.id, name, value, value.length)) return '';
+    const end = value.indexOf(0);
+    return value.toString('utf8', 0, end < 0 ? value.length : end);
   }
 
   // 序号从 from 起的 limit 个候选(不分页，index 是在全部候选里的序号)；rime 按需生成，仅获取部分候选可显著提高速度。

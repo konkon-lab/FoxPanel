@@ -9,7 +9,7 @@ import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import type { ImePort } from './client.ts';
 import { hasEmoji } from './emoji.ts';
-import type { EngineHost, InputEngine } from './engine.ts';
+import { NO_READINGS, type EngineHost, type InputEngine, type Readings } from './engine.ts';
 import { DirectEngine } from './engine-direct.ts';
 import { ExternalEngine, type EngineRemote } from './engine-external.ts';
 import { HangulEngine } from './engine-hangul.ts';
@@ -58,6 +58,7 @@ export class KeyboardService {
   private compositionCaret = 0;
   private candidates: CandidateItem[] = [];
   private candidatesNext: number | null = null;   // 候选没给全时往后续取的位置
+  private readings: Readings = NO_READINGS;       // 输入串的读法
   private dictating = false;
   private dictation = '';
   private heldOutside = false;                // 本次按住的退格或方向键始于输入框为空时
@@ -124,7 +125,8 @@ export class KeyboardService {
     return {
       status: this.active.status, lang: this.lang, uiLang: this.deps.uiLang(), packs: [...this.deps.packs()], pack: this.pack, mode: this.mode,
       text: this.buf.text, caret: this.buf.caret, selStart: this.buf.selStart, selEnd: this.buf.selEnd,
-      composition: this.composition, compositionCaret: this.compositionCaret, candidates: this.candidates, candidatesNext: this.candidatesNext,
+      composition: this.composition, compositionCaret: this.compositionCaret, compositionFixed: this.readings.fixed,
+      candidates: this.candidates, candidatesNext: this.candidatesNext, spellings: this.readings.options, spelling: this.readings.current,
       dictating: this.dictating, dictation: this.dictation, idleKey: this.idleKey,
       canDictate: this.deps.canDictate(), outputs: this.deps.outputs(),
       settings: this.deps.settings(),
@@ -173,11 +175,12 @@ export class KeyboardService {
       get composition() { return kb().composition; },
       get candidates() { return kb().candidates; },
       get composing() { return kb().composing; },
-      show: (composition, caret, candidates, next = null) => {
+      show: (composition, caret, candidates, next = null, readings = NO_READINGS) => {
         this.composition = composition;
         this.compositionCaret = caret;
         this.candidates = candidates.filter(c => !hasEmoji(c.text));
         this.candidatesNext = next;
+        this.readings = readings;
         this.touch();
       },
       insert: text => this.insert(text),
@@ -270,6 +273,7 @@ export class KeyboardService {
         return this.key(a.code, a.shift);
       case 'text': return this.typeText(a.text);
       case 'select': return this.active.select(a.index);
+      case 'spell': return this.active.spell(a.index);
       case 'caret':
         this.buf.moveTo(a.position);
         return this.touch();

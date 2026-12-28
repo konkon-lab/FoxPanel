@@ -981,6 +981,8 @@ ctx.on('kb/change', state => { … });
 | `status` | 当前语言和模式的输入引擎能否使用(`KeyboardStatus`)：`deploying` 是 rime 正在部署词库，完成后可用；`ready` 是能用；`failed` 是 rime 无法使用，切换到不用 rime 的语言或模式后仍可输入。直接打字母的模式、韩文、外接输入引擎的语言始终为 `ready` |
 | `text` `caret` `selStart` `selEnd` | 输入框文字、光标、选区(UTF-16 位置) |
 | `composition` `compositionCaret` | 没上屏的输入串和其中的光标 |
+| `compositionFixed` | 输入串开头到读法已固定的音节为止的长度(UTF-16)；没有已固定的音节时为 0 |
+| `spellings` `spelling` | 输入串里第一个读法未固定的音节可选的读法(九宫格拼音按 6、4 时是 `['ni', 'mi']`)，和输入串正在使用的是其中第几个(均不是时为 `null`)；当前语言不给出时为空数组 |
 | `candidates` | 候选 `{ index, text }[]`；`index` 是选它时交回去的标识 |
 | `candidatesNext` | 候选没给全时，往后续取(`candidateSlice`)传的位置；`null` 是给全了。状态里的候选是开头一段，rime 的语言最多 200 个 |
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
@@ -1000,6 +1002,7 @@ ctx.on('kb/change', state => { … });
 | `key` | `code`, `shift`, `repeat?` | 按一个键(键位同 `KeyboardEvent.code`)，交给当前语言处理。`repeat` 为真 = 按住连发的，由发按键的组件标明：自己画键、自己做连发的组件在第一次按下时不写，之后连发的每一次写 `repeat: true`。未写时视为新的按下，见[输入框空着时的按键](#输入框空着时的按键) |
 | `text` | `text` | 直接插入文字 |
 | `select` | `index` | 选候选 |
+| `spell` | `index` | 选用状态里 `spellings` 的第几个读法：该音节固定为此读法，候选只保留读音相符的；序号不在其中、当前语言不给读法时没有变化 |
 | `caret` | `position` | 放光标 |
 | `range` | `start`, `end` | 选中一段 |
 | `paste` / `copy` / `clear` | | 粘贴、复制、清空输入框 |

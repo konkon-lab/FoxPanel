@@ -96,6 +96,10 @@ export class ExternalEngine implements InputEngine {
     await this.ask(input => this.remote.call('select', input, index));
   }
 
+  spell(): void {
+    // 外接输入引擎不给出可选的读法
+  }
+
   // 以空格结束输入；提供方的空格不结束输入时，剩余的输入照显示的样子上屏
   commit(): Promise<void> {
     return commitBySpace(this.host, async () => (await this.press('Space'))?.handled === true, () => this.discard());

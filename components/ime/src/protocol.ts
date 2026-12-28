@@ -9,7 +9,8 @@ export type SessionRequest =
   | { kind: 'key'; name: string }                        // name 为 keysym 名
   | { kind: 'char'; char: string }                       // 符号键；rime 不处理时由键盘自己插入
   | { kind: 'select'; index: number }
-  | { kind: 'raw' }                                      // 取出原始输入并结束输入
+  | { kind: 'spell'; index: number }                     // 选用第 index 个可选读法；序号不在当前的读法里时不改变输入
+  | { kind: 'raw' }                                     // 取出原始输入并结束输入
   | { kind: 'clear' };
 
 // init、deploy、importDict、dropEmoji 之后是新会话，尚未选择方案
@@ -27,6 +28,9 @@ export interface ImeResult {
   compositionCaret: number;   // 输入串里的光标位置
   candidates: CandidateItem[];   // 候选的开头一段，index = 在全部候选里的序号
   next: number | null;        // 第一个未取的候选的序号；null = 候选已给全
+  spellings: string[];        // 输入串里第一个读法未固定的音节可选的读法；方案不给出时为空
+  spelling: number | null;    // 输入串正在使用的是其中第几个；均不是时为 null
+  compositionFixed: number;   // 输入串开头到读法已固定的音节为止的长度；没有已固定的音节时为 0
 }
 
 // 各种请求的回复
@@ -35,6 +39,7 @@ export interface ImeReplies {
   key: ImeResult;
   char: ImeResult & { handled: boolean };   // handled = rime 处理了这个键
   select: ImeResult;
+  spell: ImeResult;
   raw: ImeResult;
   clear: ImeResult;
   slice: CandidateSlice;                    // next = 第一个未取的候选的序号

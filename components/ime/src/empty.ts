@@ -8,6 +8,6 @@ const NO_PACK: ImePack = { id: '', name: '', short: '', lang: 'und', engine: 'ri
 // 部署中，各项均为空
 export const EMPTY_KEYBOARD: KeyboardState = {
   status: 'deploying', lang: '', uiLang: 'zh-Hans', packs: [], pack: NO_PACK, mode: NO_PACK.modes[0]!, text: '', caret: 0, selStart: 0, selEnd: 0,
-  composition: '', compositionCaret: 0, candidates: [], candidatesNext: null, dictating: false, dictation: '', idleKey: null, canDictate: false, outputs: [],
+  composition: '', compositionCaret: 0, compositionFixed: 0, candidates: [], candidatesNext: null, spellings: [], spelling: null, dictating: false, dictation: '', idleKey: null, canDictate: false, outputs: [],
   settings: { showTyping: false, autoSend: false, pinMessage: false, lang: '', modes: {} },
 };

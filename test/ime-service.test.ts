@@ -19,6 +19,8 @@ import { until } from './wait.ts';
 class FakeIme implements ImePort {
   input = '';                  // 尚未确认的字母
   spaceWorks = true;           // 为假时空格不改变输入状态
+  readings: readonly string[] = [];   // 有候选时给出的可选读法，第一个是输入串正在使用的
+  private fixed = 0;           // 选用过读法的次数，每次算输入串里的一个字符
   readonly keys: string[] = [];   // 收到的 key 请求的键名，按先后，含报错的
   private done = '';           // 已确认、尚未上屏的文字，显示在输入串开头
   private doneRaw = '';        // done 对应的字母
@@ -63,10 +65,12 @@ class FakeIme implements ImePort {
     return {
       commit, composition: this.done + this.input, compositionCaret: this.done.length + this.caret,
       candidates, next: head && this.rest.length ? candidates.length : null,
+      spellings: head ? [...this.readings] : [], spelling: head && this.readings.length ? 0 : null, compositionFixed: head ? this.fixed : 0,
     };
   }
 
   private reset(): void {
+    this.fixed = 0;
     this.input = '';
     this.done = '';
     this.doneRaw = '';
@@ -138,6 +142,9 @@ class FakeIme implements ImePort {
         return { ...(handled ? this.confirm(`${this.head ? `[${this.head}]` : ''}，`) : this.state()), handled };
       }
       case 'select': return this.confirm(`[${this.head}]${req.index ? req.index + 1 : ''}`);
+      case 'spell':
+        if (req.index < this.readings.length) this.fixed++;
+        return this.state();
       case 'raw': return this.take(this.doneRaw + this.input);
       case 'slice': {
         const items = this.rest.map((text, i) => ({ index: 3 + i, text })).filter(c => c.index >= req.from);
@@ -159,7 +166,7 @@ class FakeIme implements ImePort {
 
   // 线程意外终止：之后的请求均失败
   crash(): void {
-    for (const kind of ['init', 'schema', 'deploy', 'importDict', 'dropEmoji', 'clear', 'key', 'char', 'select', 'raw', 'slice'] as const) this.failing.add(kind);
+    for (const kind of ['init', 'schema', 'deploy', 'importDict', 'dropEmoji', 'clear', 'key', 'char', 'select', 'spell', 'raw', 'slice'] as const) this.failing.add(kind);
     this.notifyDown();
   }
 
@@ -271,6 +278,27 @@ class Rig {
     return this.kb.act({ kind: 'caret', position: Number.MAX_SAFE_INTEGER });
   }
 }
+
+test('读法：rime 给出的可选读法、正在使用的一个和已固定的长度写进键盘状态；spell 操作交给 rime，未在输入时不发；输入结束后和不经过 rime 的模式没有读法', async () => {
+  const r = await ready('zh');
+  const readings = (): [string[], number | null, number] => [r.last.spellings, r.last.spelling, r.last.compositionFixed];
+  assert.deepEqual(readings(), [[], null, 0]);
+  r.ime.readings = ['ni', 'mi'];
+  await r.kb.act({ kind: 'spell', index: 1 });
+  assert.ok(!r.ime.kinds.includes('spell'));
+  await r.type('mg');
+  assert.deepEqual(readings(), [['ni', 'mi'], 0, 0]);
+  await r.kb.act({ kind: 'spell', index: 1 });
+  assert.deepEqual([r.ime.kinds.at(-1), ...readings()], ['spell', ['ni', 'mi'], 0, 1]);
+  await r.key('Space');
+  assert.deepEqual([r.last.text, ...readings()], ['[mg]', [], null, 0]);
+  // 直接打字母的模式
+  await r.kb.act({ kind: 'lang', lang: 'en', mode: 'letter' });
+  await r.type('mg');
+  await r.kb.act({ kind: 'spell', index: 0 });
+  assert.deepEqual([r.last.text, ...readings()], ['[mg]mg', [], null, 0]);
+  await r.kb.stop();
+});
 
 test('外接输入引擎：按候选的标识点选和数字键选词，候选里没有 emoji；面板收起时结束会话，此后延迟到达的变化不予采用；切换回内置拼音', async () => {
   const r = await ready('zh');

@@ -24,6 +24,10 @@ export class DirectEngine implements InputEngine {
     // 没有候选
   }
 
+  spell(): void {
+    // 没有可选的读法
+  }
+
   commit(): void {
     // 没有未完成的输入
   }

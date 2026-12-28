@@ -87,6 +87,9 @@ const startJapanese = (t: TestContext): ReturnType<typeof startWith> => startWit
   for (const [f, text] of Object.entries(RIME_FILES)) fs.writeFileSync(path.join(user, f), text);
 });
 
+// 不在输入中的输入状态(不含上屏文字)
+const IDLE = { composition: '', compositionCaret: 0, candidates: [], next: null, spellings: [], spelling: null, compositionFixed: 0 };
+
 // 打一串键后的候选
 async function type(ime: ImeClient, keys: string): Promise<string[]> {
   let texts: string[] = [];
@@ -153,7 +156,7 @@ test('rime：候选的开头 200 个随输入状态给出，其余按序号续�
   assert.deepEqual(await slice(230, LONG.length - 230), { items: LONG.slice(230).map((text, i) => ({ index: 230 + i, text })), next: null });
   assert.deepEqual(await slice(LONG.length, 30), { items: [], next: null });
   const picked = await ime.request({ kind: 'select', index: 240 });
-  assert.deepEqual(picked, { commit: LONG[240], composition: '', compositionCaret: 0, candidates: [], next: null });
+  assert.deepEqual(picked, { commit: LONG[240], ...IDLE });
   assert.deepEqual(await slice(200, 30), { items: [], next: null });
 });
 
@@ -182,7 +185,7 @@ test('日文方案：光标在输入串中间时，空格确认光标之前的�
   assert.equal((await typed()).candidates[0]?.text, 'また');
   const first = await key('space');
   assert.deepEqual([first.commit, first.composition, first.candidates[0]?.text], [null, 'またね', 'ね']);
-  assert.deepEqual(await key('space'), { commit: 'またね', composition: '', compositionCaret: 0, candidates: [], next: null });
+  assert.deepEqual(await key('space'), { commit: 'またね', ...IDLE });
 
   await typed();
   assert.equal((await key('End')).candidates[0]?.text, 'またね');
@@ -199,7 +202,7 @@ test('日文方案：光标在输入串中间时，回车只上屏光标之前�
     await key('Left');
   };
   await typed();
-  assert.deepEqual(await key('Return'), { commit: 'また', composition: '', compositionCaret: 0, candidates: [], next: null });
+  assert.deepEqual(await key('Return'), { commit: 'また', ...IDLE });
   await typed();
   await key('End');
   assert.equal((await key('Return')).commit, 'またね');
@@ -209,7 +212,7 @@ test('日文方案：光标在输入串中间时，回车只上屏光标之前�
   assert.deepEqual([symbol.handled, symbol.commit, symbol.composition, symbol.candidates[0]?.text], [false, 'また', 'ね', 'ね']);
   assert.equal((await key('space')).commit, 'ね');
   // 光标在末尾或开头：全部上屏一次，没有剩余的输入串
-  const all = { commit: 'またね', composition: '', compositionCaret: 0, candidates: [], next: null, handled: false };
+  const all = { commit: 'またね', ...IDLE, handled: false };
   await type(ime, 'matane');
   assert.deepEqual(await ime.request({ kind: 'char', char: '=' }), all);
   await type(ime, 'matane');
@@ -231,7 +234,7 @@ test('日文方案：确认过一部分候选后，光标在未确认部分的�
   };
   await confirmed();
   assert.equal((await key('Home')).compositionCaret, 2);
-  assert.deepEqual(await ime.request({ kind: 'char', char: '=' }), { commit: 'またねね', composition: '', compositionCaret: 0, candidates: [], next: null, handled: false });
+  assert.deepEqual(await ime.request({ kind: 'char', char: '=' }), { commit: 'またねね', ...IDLE, handled: false });
 
   await confirmed();
   await key('Left');

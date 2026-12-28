@@ -150,7 +150,8 @@ export class RimeEngine implements InputEngine {
   private apply(r: ImeResult): void {
     const katakana = this.katakana;
     const [candidates, next] = this.kana ? [[], null] : [r.candidates, r.next];
-    this.host.show(katakana ? toKatakana(r.composition) : r.composition, r.compositionCaret, candidates, next);
+    const readings = { options: r.spellings, current: r.spelling, fixed: r.compositionFixed };
+    this.host.show(katakana ? toKatakana(r.composition) : r.composition, r.compositionCaret, candidates, next, readings);
     if (r.commit) this.host.insert(katakana ? toKatakana(r.commit) : r.commit);
   }
 
@@ -183,6 +184,10 @@ export class RimeEngine implements InputEngine {
 
   async select(index: number): Promise<void> {
     await this.ask({ kind: 'select', index });
+  }
+
+  async spell(index: number): Promise<void> {
+    if (this.host.composing) await this.ask({ kind: 'spell', index });
   }
 
   // 光标移到输入串末尾：此后第一个候选对应整个输入串，显示的输入串、回车上屏的文字包含光标之后的部分

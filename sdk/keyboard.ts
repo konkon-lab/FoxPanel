@@ -92,9 +92,13 @@ export interface KeyboardState {
   selEnd: number;
   composition: string;         // 输入串(拼音、假名、韩文)；没有输入串、也没有候选 = 不在输入中
   compositionCaret: number;    // 输入串里的光标位置(UTF-16)
+  compositionFixed: number;    // 输入串开头到读法已固定的音节为止的长度(UTF-16)；没有已固定的音节时为 0
   candidates: CandidateItem[];
   candidatesNext: number | null;   // 候选没给全时，往后续取(candidateSlice)传的位置；null = 给全了
-  dictating: boolean;          // 语音输入中
+  // 输入串里第一个读法未固定的音节可选的读法(一种按键对应几种读法的语言：九宫格拼音的按键 6、4 可以是 ni、mi)；当前语言不给出时为空
+  spellings: string[];
+  spelling: number | null;     // 输入串正在使用的是 spellings 里的第几个；均不是时为 null
+  dictating: boolean;         // 语音输入中
   dictation: string;           // 语音输入中还没说完的一句
   idleKey: IdleKeyNotice | null;   // 输入框为空时最近一次按下的退格键或方向键；一次都没按过是 null
   canDictate: boolean;        // 语音输入可用(远程服务 dictation 有提供方)
@@ -114,6 +118,7 @@ export type KeyboardAction =
   | { kind: 'key'; code: KeyCode; shift: boolean; repeat?: boolean }   // shift：字母已按大写锁定换算；repeat：按住连发的，由画键的组件在连发的那几次标上，第一次按下不标
   | { kind: 'text'; text: string }                    // 小键盘、特殊符号：直接插入
   | { kind: 'select'; index: number }                 // 选候选
+  | { kind: 'spell'; index: number }                  // 选用 spellings 里的第 index 个读法：该音节固定为此读法，候选只保留读音相符的
   | { kind: 'caret'; position: number }
   | { kind: 'range'; start: number; end: number }     // 选中一段文字
   | { kind: 'paste' }

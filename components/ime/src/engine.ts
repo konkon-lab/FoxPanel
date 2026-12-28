@@ -4,6 +4,16 @@
 import type { CandidateItem, CandidateSlice, ImePack, KeyboardStatus, KeyCode, MainContext, PackMode } from '@konkon-lab/foxpanel-sdk';
 import type { KeyMeaning } from './keys.ts';
 
+// 输入串的读法(一种按键对应几种读法的语言)
+export interface Readings {
+  options: string[];        // 输入串里第一个读法未固定的音节可选的读法
+  current: number | null;   // 输入串正在使用的是其中第几个；均不是时为 null
+  fixed: number;            // 输入串开头到读法已固定的音节为止的长度(UTF-16)；没有已固定的音节时为 0
+}
+
+// 不区分读法的引擎和语言
+export const NO_READINGS: Readings = { options: [], current: null, fixed: 0 };
+
 // 键盘流程给引擎用的部分。引擎只改状态，一个操作结束时由操作队列统一发布
 export interface EngineHost {
   readonly pack: ImePack;                          // 当前语言
@@ -11,8 +21,8 @@ export interface EngineHost {
   readonly composition: string;                    // 显示着的输入串
   readonly candidates: readonly CandidateItem[];   // 显示着的候选
   readonly composing: boolean;                     // 存在未完成的输入
-  // 替换显示的输入串和候选；next = 候选未完整提供时继续获取的起始位置
-  show(composition: string, caret: number, candidates: CandidateItem[], next?: number | null): void;
+  // 替换显示的输入串、候选和读法；next = 候选未完整提供时继续获取的起始位置；不给读法时为 NO_READINGS
+  show(composition: string, caret: number, candidates: CandidateItem[], next?: number | null, readings?: Readings): void;
   insert(text: string): void;                      // 文字插入输入框
   editKey(code: KeyCode): Promise<void> | void;    // 输入框里的编辑键
   log: MainContext['log'];
@@ -24,6 +34,7 @@ export interface InputEngine {
   // 一个键(Tab 除外)；m = 可打字的键打出的字符，功能键为 null
   key(code: KeyCode, shift: boolean, m: KeyMeaning | null): Promise<void> | void;
   select(index: number): Promise<void> | void;     // 选候选
+  spell(index: number): Promise<void> | void;      // 选用第 index 个可选读法；不给读法的引擎不处理
   commit(): Promise<void> | void;                  // 结束输入：未完成的内容全部上屏，返回后没有未完成的输入
   discard(): Promise<void> | void;                 // 丢弃没打完的输入
   release(): Promise<void> | void;                 // 键盘暂不使用该引擎(面板收起、更换引擎或语言)时释放其占用的资源

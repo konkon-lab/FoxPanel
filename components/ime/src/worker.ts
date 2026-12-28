@@ -1,4 +1,4 @@
-// 输入法工作线程：独占 librime，一次处理一个请求，回传上屏文字、输入串和候选；收到关闭请求时结束 rime 并退出。
+// 输入法工作线程：独占 librime，一次处理一个请求，回传上屏文字、输入串、候选和可选读法；收到关闭请求时结束 rime 并退出。
 
 import { parentPort } from 'node:worker_threads';
 import { errorText } from '../../_shared/util.ts';
@@ -7,6 +7,7 @@ import { codePages, lostPath } from './code-page.ts';
 import { hasEmoji } from './emoji.ts';
 import { Rime } from './rime.ts';
 import type { ImeMessage, ImeReply, ImeRequest, ImeResult, ToWorker } from './protocol.ts';
+import { NO_SPELLINGS, parseSpellings, SPELLINGS_PROPERTY, type Spellings } from './spellings.ts';
 
 const port = parentPort;
 if (!port) throw new Error('worker.ts 只能在工作线程里运行');
@@ -18,9 +19,18 @@ let rime: Rime | null = null;
 
 // 输入状态和这次上屏的文字 commit。r.commit() 取走 rime 待上屏的文字，由调用处决定是否取
 function state(r: Rime, commit: string | null): ImeResult {
-  const { text, caret } = r.composition();
+  const { text, caret, start } = r.composition();
   const { items, next } = text ? r.candidates(0, FIRST_CANDIDATES) : { items: [], next: null };
-  return { commit, composition: text, compositionCaret: caret, candidates: items, next };
+  const { options, current, fixed } = text ? spellings(r) : NO_SPELLINGS;
+  return {
+    commit, composition: text, compositionCaret: caret, candidates: items, next,
+    spellings: options.map(o => o.text), spelling: current, compositionFixed: fixed ? start + fixed : 0,
+  };
+}
+
+// 方案为当前输入给出的可选读法；方案在生成候选时写入，须在取候选之后读取
+function spellings(r: Rime): Spellings {
+  return parseSpellings(r.property(SPELLINGS_PROPERTY), r.input());
 }
 
 function handle(req: ImeRequest): ImeReply {
@@ -54,6 +64,11 @@ function handle(req: ImeRequest): ImeReply {
     case 'select':
       r.select(req.index);
       return state(r, r.commit());
+    case 'spell': {
+      const option = spellings(r).options[req.index];
+      if (option) r.setInput(option.input);
+      return state(r, r.commit());
+    }
     case 'raw': {
       const raw = r.input();
       r.clear();

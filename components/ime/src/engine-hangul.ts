@@ -69,6 +69,10 @@ export class HangulEngine implements InputEngine {
     this.host.insert(text);
   }
 
+  spell(): void {
+    // 没有可选的读法
+  }
+
   // 上屏整个输入串
   commit(): void {
     if (this.host.composing) this.host.insert(this.flush());

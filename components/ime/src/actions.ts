@@ -17,7 +17,7 @@ export function parseAction(raw: unknown): KeyboardAction | null {
       if (!isKeyCode(code) || typeof shift !== 'boolean') return null;
       return raw['repeat'] === true ? { kind, code, shift, repeat: true } : { kind, code, shift };
     case 'text': return typeof text === 'string' ? { kind, text } : null;
-    case 'select': return isCount(index) ? { kind, index } : null;
+    case 'select': case 'spell': return isCount(index) ? { kind, index } : null;
     case 'caret': return isPosition(position) ? { kind, position } : null;
     case 'range': return isPosition(start) && isPosition(end) ? { kind, start, end } : null;
     case 'paste': case 'copy': case 'clear': case 'hidden': case 'send': case 'dictate': case 'clearOutputs': return { kind };

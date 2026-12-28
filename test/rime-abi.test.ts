@@ -82,8 +82,10 @@ async function everyOperation(): Promise<[string, Call[]][]> {
   step('按键', () => { rime.key('Return'); });
   assert.equal(step('字符', () => rime.char('a')), true);
   assert.equal(step('取上屏文字', () => rime.commit()), '');
-  assert.deepEqual(step('取输入串', () => rime.composition()), { text: '', caret: 0 });
+  assert.deepEqual(step('取输入串', () => rime.composition()), { text: '', caret: 0, start: 0 });
   assert.equal(step('取原始输入', () => rime.input()), 'ni');
+  step('替换原始输入', () => { rime.setInput("MI'gam"); });
+  assert.equal(step('取属性', () => rime.property('spellings')), '');
   words = 2;
   assert.equal(step('取候选', () => rime.candidates(5, 9)).items.length, 2);
   assert.equal(step('选候选', () => rime.select(3)), true);
@@ -118,6 +120,8 @@ test('rime.ts 的各操作依次调用的函数，和传入的会话、序号、
     ['取上屏文字', 'get_commit 7 (内存)', 'free_commit (内存)'],
     ['取输入串', 'get_context 7 (内存)', 'free_context (内存)'],
     ['取原始输入', 'get_input 7'],
+    ['替换原始输入', "set_input 7 MI'gam"],
+    ['取属性', 'get_property 7 spellings (内存) 4096'],
     ['取候选', 'candidate_list_from_index 7 (内存) 5', 'candidate_list_next (内存)', 'candidate_list_next (内存)', 'candidate_list_next (内存)', 'candidate_list_end (内存)'],
     ['选候选', 'select_candidate 7 3'],
     ['导入词库', 'cleanup_all_sessions', 'find_module levers', 'module.get_api', 'import_user_dict dict file', 'create_session'],
