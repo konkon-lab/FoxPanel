@@ -127,7 +127,7 @@ test('九宫格拼音：首选的读音与按下的键字母相同时，该读�
   assert.deepEqual([shown(da), texts(da)[0]], [['da', 0, ['da', 'fa'], 0], '打']);
   const dama = await type(ime, 'ma');
   assert.deepEqual([shown(dama), texts(dama)[0]], [['da ma', 0, ['da', 'fa'], 0], '大妈']);
-  // 固定后的输入串同样显示，已固定的长度照常给出
+  // 固定后的输入串同样显示，已固定的长度仍给出
   assert.deepEqual(shown(await ime.request({ kind: 'spell', index: 0 })).slice(0, 2), ['da ma', 2]);
 });
 
