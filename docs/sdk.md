@@ -237,6 +237,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 |---|---|
 | `state` | 输入状态(Vue 响应式，见「输入状态」)，始终是同一个对象；每次推送只有内容变了的字段被赋值，`packs`、`pack`、`mode`、`candidates`、`outputs`、`settings` 内容没变时还是同一个对象；输入法进程未运行时内容是空状态(`status` 为 `deploying`、没有语言)；每次推送都发 `kb/change` 事件 |
 | `pack` / `mode` | 当前语言和模式(输入法组件算好放在状态里)。语言包的 `layout` 是这种语言用的键盘布局(布局组件的 id)，`layoutName` 是它用的布局名(清单 `requires` 里写的、由该布局提供的名字，如 `full-keys`)，要认出某一类键盘的语言时按它找；一种语言都没有时两项都是空串 |
+| `voice` | 语音输入的音量和自动结束的倒计时 `{ level, ending }`(Vue 响应式)：生效的 `dictation` 提供方状态里的两项，输入法组件收窄后的；没有提供方或不合约定时两项均为 `null`。画波形、倒计时的部件读它 |
 | `act(action)` | 发操作(见「操作」)；交给宿主后立即返回，同一页发的按先后送到 |
 | `page(dir)` | 候选翻页：发 `kb/page` 事件给候选栏，`dir` 为 `-1` / `1` |
 | `candidateSlice(after, limit?)` | 续取候选(Promise)：状态里的 `candidatesNext` 不是 `null` 时候选没给全，把它当 `after` 传，回 `{ items, next }`，`next` 是再往后取时传的位置，`null` 是取完了。`limit` 不写是 200，上限 200。候选已经换了一批时回空的一段 |
@@ -288,6 +289,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | `kb.tell('insert', text)` | 在光标处插入；输入中的拼写上屏后再插入 |
 | `kb.tell('dictated', text, final)` | 识别结果。`final = false` 是没说完的一句：只显示在光标处(空文字清除显示中的半句)，仅在语音输入中(状态的 `dictating` 为真)时接受。`true` 是说完的一句：清除显示中的半句，再和 `insert` 一样把输入中的拼写上屏、将文字原样插入光标处，停止语音输入之后到达的同样插入；空文字和只有空白的文字只清除半句。仅接受生效的 `dictation` 提供方发的，别的组件和页面发的被丢弃 |
 | `kb.tell('dictationEnded')` | 语音输入已由其他方停止。同样仅接受生效的 `dictation` 提供方发的 |
+| `kb.tell('dictationSettled')` | 停止的那一次语音输入的识别结果已到齐(含失败、取消)。同样仅接受生效的 `dictation` 提供方发的；状态里 `waits` 为 `true` 的提供方每次停止后都要调，键盘据此结束「正在识别」 |
 | `kb.call('candidateSlice', after, limit?)` | 续取候选(等结果)：状态的 `candidatesNext` 不是 `null` 时把它当 `after` 传，回 `{ items, next }`；`limit` 不写是 200，上限 200，参数不对时调用失败 |
 
 ```js
@@ -374,7 +376,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 | 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
 |---|---|---|---|
 | `output` 发送目标 | 登记均生效，所有已登记者均接收(输入法组件的清单写 `every`)；快捷设置里的「发送到」开关的是这些组件 | `OutputState`：`live` 也收自动送出和 PIN 的实时内容，`typing` 能显示「正在输入」，`clear` 能清除显示的内容。输入法组件仅采纳值为 `true` 的项；没发布、发布的不是对象的不视为可用，什么都不发给它 | `send({ text, spoken, notify })`：`text` 原文，`spoken` 译文(没翻译时等于原文)，`notify` 提示音；`typing(on)`、`clear()` 只在状态里对应的项为真时被调。都是不等结果的调用 |
-| `dictation` 语音输入 | 选用的那个生效，其余处于待命状态；它开着但没登记上时没有语音输入 | 空对象 | `start()` 语音输入按钮按下，`stop()` 再按一次(没在语音输入时也可能被调)。识别结果用 `ctx.relay.use('keyboard').tell('dictated', text, final)` 返回，不是按钮停下的用 `tell('dictationEnded')` 告诉；这两个调用输入法组件仅接受生效的提供方发的。没说完的一句(`final` 为假)仅在语音输入中接受；说完的一句(`final` 为真)停下之后才出的同样插入。已经开始新一次语音输入、上一次的一句才说完时，用 `tell('insert', text)` 交：`dictated(text, true)` 会清除新一次正在显示的半句。登记变成待命时、远程服务 `keyboard` 的状态变成 `null`(输入法组件关了、停了)时自行停止 |
+| `dictation` 语音输入 | 选用的那个生效，其余处于待命状态；它开着但没登记上时没有语音输入 | `DictationState`：`waits` 为 `true` = 每次停止后，结果到齐时调 `keyboard` 的 `dictationSettled`(键盘在此之前显示「正在识别」，最多等 60 秒)；`level` 是收音期间麦克风此刻的音量(0–1，键盘面板画波形)，不在收音或取不到时为 `null`；`ending` 是没有声音、即将自动结束时的倒计时 `{ left, span }`(毫秒)，其余时候为 `null`。输入法组件只认 `waits` 为 `true`，另两项收窄后给页面的 `kb.voice` | `start(hold)` 开始：`hold` 为真是按住按键开始、松开时结束，期间不应自动结束；`stop()` 结束(没在语音输入时也可能被调)。识别结果用 `ctx.relay.use('keyboard').tell('dictated', text, final)` 返回，不是按钮停下的用 `tell('dictationEnded')` 告诉；这两个调用输入法组件仅接受生效的提供方发的。没说完的一句(`final` 为假)仅在语音输入中接受；说完的一句(`final` 为真)停下之后才出的同样插入。已经开始新一次语音输入、上一次的一句才说完时，用 `tell('insert', text)` 交：`dictated(text, true)` 会清除新一次正在显示的半句。登记变成待命时、远程服务 `keyboard` 的状态变成 `null`(输入法组件关了、停了)时自行停止 |
 | `translation` 翻译 | 选用的那个生效，其余处于待命状态 | 空对象 | `translate(text)` 返回译文(可以是 Promise)。发送、自动送出、PIN 前输入法组件先调它；出错、超过 15 秒、返回的不是字符串时这一句用原文，输入法组件的日志里记 `translate failed: …`。发送目标拿到的 `spoken` 就是译文 |
 
 - **仅接受主进程组件的调用。**这三个接口的方法仅应由输入法组件来调。键盘面板的页面也可访问这三个名字(输入法组件的清单 `requires` 里写着)，页面发来的调用送得到提供方，所以实现需自行检查调用者：`caller.where` 不是 `'process'` 的，`send`、`typing`、`clear`、`start`、`stop` 忽略，`translate` 抛出异常(按失败回)。
@@ -998,6 +1000,7 @@ ctx.on('kb/change', state => { … });
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
 | `pack` `mode` | 当前语言、它当前的模式。模式的 `key` 是模式键上的字，写法同名字，用 `ctx.i18n.text` 取；`lang` 是输入的文字的语言(BCP 47)，用来选字体。两项都有值，清单里没写时由输入法组件补全 |
 | `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入是否可用(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
+| `dictationRun` | 这一次语音输入 `{ hold, said, waiting }`(`DictationRun`)，没有时是 `null`：`hold` 是否由按住按键开始，`said` 是这一次已说完、已插入输入框的文字，`waiting` 是已停止收音、在等余下的结果。提供方的状态里 `waits` 为 `true` 时保留到它调 `dictationSettled`，否则停止即为 `null` |
 | `idleKey` | 输入框空着时最近一次按下的退格或方向键 `{ seq, key, repeat }`(`IdleKeyNotice`)，一次都没按过是 `null`；用法见[输入框空着时的按键](#输入框空着时的按键) |
 | `outputs` | 装着的发送目标(清单 `provides` 里有 `output` 的组件) `{ id, name, on }[]`，`on` 是组件的开关；和它登记没登记无关 |
 | `settings` | 键盘设置(正在输入、自动送出、PIN、联想词、选中的语言、各语言的模式；没选过语言时 `settings.lang` 是空串，当前语言读 `lang`)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度由显示方管理 |
@@ -1020,6 +1023,7 @@ ctx.on('kb/change', state => { … });
 | `hidden` | | 键盘面板收起了(页面里的 `kb` 服务自己发)：当前语言的输入引擎释放所占资源 |
 | `send` | | 发送给各发送目标 |
 | `dictate` | | 开 / 关语音输入 |
+| `dictateHold` | `on` | 按住说话：`on` 为真是按下，不在语音输入中时开始；为假是松开，结束由按住开始的那一次(语音输入按钮开始的不受影响) |
 | `clearOutputs` | | 清除各发送目标显示的内容 |
 | `output` | `id`, `on` | 开关一个发送目标的组件；`id` 不是装着的发送目标时不处理 |
 | `lang` | `lang`, `mode?` | 切换语言(和模式) |
