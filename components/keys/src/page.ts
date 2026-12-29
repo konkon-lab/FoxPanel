@@ -1,6 +1,7 @@
 // 按键渲染(运行于键盘面板页面)：提供 keys 服务。mount 校验布局 JSON 并画进布局组件的插槽(不合格时插槽里显示原因并记日志)；
 // langKey 为语言键按下时的处理：已启用的语言有两种时切换到另一种，多于两种时开或关语言面板(弹层，从按下的那个键上方弹出)。
 // 语言面板整页只有一个，按布局 JSON 画的键盘和自己画键的布局组件的语言键都用它。
+// voiceFloat 在空格键的元素里挂上按住说话的浮窗，自己画键的布局组件的空格键用它。
 
 import { watch } from 'vue';
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
@@ -10,6 +11,7 @@ import { mountVue, overlayWhile } from '../../_shared/vue.ts';
 import { ui } from './ui.ts';
 import Keys from './Keys.vue';
 import LangPicker from './LangPicker.vue';
+import VoiceFloat from '../../_shared/VoiceFloat.vue';
 
 const PICKER_GAP_PX = 8;   // 语言面板底边到语言键上沿的距离(像素)
 
@@ -48,6 +50,16 @@ export default {
       const { left, top } = key.getBoundingClientRect();
       ui.langAnchor = { left, bottom: window.innerHeight - top + PICKER_GAP_PX };
     };
-    ctx.provide('keys', { mount: (part: PageContext, raw: unknown) => mount(ctx, langKey, part, raw), langKey });
+    // 按住说话的浮窗：挂在空格键里新建的元素上，卸载时连同该元素移除
+    const voiceFloat = (key: HTMLElement): (() => void) => {
+      const host = document.createElement('div');
+      key.append(host);
+      const unmount = mountVue(ctx, host, VoiceFloat);
+      return () => {
+        unmount();
+        host.remove();
+      };
+    };
+    ctx.provide('keys', { mount: (part: PageContext, raw: unknown) => mount(ctx, langKey, part, raw), langKey, voiceFloat });
   },
 };

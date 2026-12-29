@@ -8,6 +8,9 @@ export interface KeysService {
   // 语言键按下时做的事：开着的语言有两种时换成另一种；多于两种时开或关语言面板(从 key 上方弹出，左边对齐它，列出各种语言)；
   // 只有一种时不做。自己画键的布局组件的语言键也调它，和按布局 JSON 画的键盘一个行为；key = 按下的那个键的元素
   langKey(key: HTMLElement): void;
+  // 在空格键的元素 key 里挂上按住说话的浮窗(浮在它正上方，由按住按键开始的一次语音输入期间显示)，返回卸载函数。
+  // 自己画键的布局组件的空格键调它；key 的定位须为 relative
+  voiceFloat(key: HTMLElement): () => void;
 }
 
 declare module '../src/shared/public/page.ts' {

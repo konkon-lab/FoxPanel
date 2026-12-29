@@ -7,6 +7,7 @@ import { watchEffect } from 'vue';
 import type { KeyboardAction, KeyCode, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
 import { keyHold } from '../../_shared/key-hold.ts';
 import { KEY_NAMES } from '../../_shared/key-names.ts';
+import { spaceHold } from '../../_shared/space-hold.ts';
 import { T9_DIGITS, T9_GROUPS } from '../../_shared/t9-keys.ts';
 
 const BOARD_WIDTH = 167;   // 键区的宽(高是 100 时)
@@ -64,6 +65,11 @@ const CSS = `
 .t9 .t9-key.on {
   color: var(--accent);
   background: var(--accent-soft);
+}
+.t9 .t9-key.held {
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .t9 .t9-digit {
   position: absolute;
@@ -233,7 +239,14 @@ export default {
         digits = !digits;
         drawMain();
       });
-      const space = key('t9-space', () => typeKey('Space'));
+      // 空格：按住说话可用时按住满时限开始语音输入、松开结束，不满即松开是一个空格；期间保持按下的样子，正上方是语音浮窗
+      const voiceHold = spaceHold(kb, () => typeKey('Space'), on => { space.className = `key t9-key t9-space${on ? ' held' : ''}`; });
+      const space: HTMLButtonElement = key('t9-space', () => { if (!voiceHold.down()) typeKey('Space'); });
+      const unmountFloat = ctx.keys.voiceFloat(space);
+      const up = (): void => {
+        release();
+        voiceHold.up();
+      };
       const mode = key('t9-mode', () => {
         const { modes } = kb.pack;
         const next = modes[(modes.findIndex(m => m.id === kb.mode.id) + 1) % modes.length];
@@ -249,7 +262,7 @@ export default {
       el.append(root);
       drawMain();
       board.addEventListener('mouseleave', release);
-      document.addEventListener('mouseup', release);
+      document.addEventListener('mouseup', up);
 
       // 期望宽度：插槽高度 × 宽高比，高度变化时重新上报；左边一列的细条随高度重画
       const sizer = new ResizeObserver(() => {
@@ -314,7 +327,9 @@ export default {
         sizer.disconnect();
         ctx.slot.prefer(null);
         release();
-        document.removeEventListener('mouseup', release);
+        voiceHold.cancel();
+        unmountFloat();
+        document.removeEventListener('mouseup', up);
         root.remove();
       };
     }));

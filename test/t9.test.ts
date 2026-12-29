@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { nextTick, reactive } from 'vue';
 import type { ImePack, KeyboardState, PartSize } from '@konkon-lab/foxpanel-sdk';
+import { HOLD_MS } from '../components/_shared/space-hold.ts';
 import { T9_DIGITS, T9_GROUPS, T9_KEYS } from '../components/_shared/t9-keys.ts';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { layoutOf, parseIme, requiredOf, schemasOf } from '../components/ime/src/imepack.ts';
@@ -153,6 +154,7 @@ interface Board {
   acts: Action[];
   preferred: (PartSize | null)[];             // 向根组件报告的大小，按报告顺序
   langKeys: FakeElement[];                    // 交给按键渲染服务的语言键(ctx.keys.langKey)，按先后
+  floats: FakeElement[];                      // 挂着按住说话浮窗的键(ctx.keys.voiceFloat)，卸载后移除
   state: KeyboardState;
   current: { lang: string; mode: string };
   key(className: string): FakeElement;        // 类名中包含该词的键
@@ -171,6 +173,7 @@ async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promi
   const acts: Action[] = [];
   const preferred: Board['preferred'] = [];
   const langKeys: FakeElement[] = [];
+  const floats: FakeElement[] = [];
   const state = reactive<KeyboardState>({ ...EMPTY_KEYBOARD, packs });
   const current = reactive({ lang, mode: '' });
   const inUse = (): ImePack => state.packs.find(p => p.id === current.lang) ?? state.packs[0] ?? assert.fail('没有语言');
@@ -191,13 +194,19 @@ async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promi
           if (a.mode !== undefined) current.mode = a.mode;
         },
       },
-      keys: { langKey: key => { langKeys.push(key as unknown as FakeElement); } },
+      keys: {
+        langKey: key => { langKeys.push(key as unknown as FakeElement); },
+        voiceFloat: key => {
+          floats.push(key as unknown as FakeElement);
+          return () => { floats.splice(floats.indexOf(key as unknown as FakeElement), 1); };
+        },
+      },
       i18n: { text: text => textOf(text, 'zh-Hans') },
     },
   });
   const buttons = (): FakeElement[] => slot.all().filter(e => e.tag === 'button');
   return {
-    doc, slot, acts, preferred, langKeys, state, current,
+    doc, slot, acts, preferred, langKeys, floats, state, current,
     key: className => buttons().find(b => b.className.split(' ').includes(className)) ?? assert.fail(`没有 ${className}`),
     main: () => buttons().filter(b => b.className.split(' ').includes('t9-letter')),
     punct: () => slot.all().find(e => e.className === 't9-list')?.children ?? assert.fail('没有左边一列'),
@@ -415,6 +424,36 @@ test('九宫格的退格按住连发，松开停止；卸载后清空键区、�
   assert.deepEqual([b.slot.children.length, b.doc.listeners.get('mouseup')?.size], [0, 0]);
   t.mock.timers.tick(1000);
   assert.equal(b.acts.length, 6);
+});
+
+test('九宫格的空格：按住说话可用时按住满 0.4 秒开始语音输入并保持按下的样子，松开结束，不满即松开是一个空格；浮窗挂在空格键上，卸载时移除', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
+  const space = b.key('t9-space');
+  const typed = { kind: 'key', code: 'Space', shift: false };
+  assert.deepEqual(b.floats, [space]);
+  // 不可用(语音输入不可用)：按下即输入空格
+  assert.deepEqual(b.press(space), [typed]);
+
+  Object.assign(b.state, { canDictate: true, settings: { ...b.state.settings, holdToDictate: true } });
+  // 不满时限：松开时才输入空格
+  space.fire('mousedown');
+  t.mock.timers.tick(HOLD_MS - 1);
+  assert.equal(b.acts.length, 1);
+  b.doc.fire('mouseup');
+  assert.deepEqual(b.acts.slice(1), [typed]);
+
+  space.fire('mousedown');
+  t.mock.timers.tick(HOLD_MS);
+  assert.deepEqual([b.acts.slice(2), space.className.split(' ').includes('held')], [[{ kind: 'dictateHold', on: true }], true]);
+  b.doc.fire('mouseup');
+  assert.deepEqual([b.acts.slice(3), space.className.split(' ').includes('held')], [[{ kind: 'dictateHold', on: false }], false]);
+
+  // 有输入串时空格用于选词：按下即发
+  b.state.composition = 'ni';
+  assert.deepEqual(b.press(space), [typed]);
+  await b.unload();
+  assert.deepEqual(b.floats, []);
 });
 
 test('九宫格向根组件报告的宽度：插槽高度 × 1.67(向上取整)，高度变化时重新报告，尚未取得高度时不报告；卸载时撤回', async t => {

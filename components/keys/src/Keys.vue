@@ -1,6 +1,8 @@
 <!-- 键区渲染器：按布局 JSON 画键，宽度按 u 计(1u = 键距 − 间隙)，所有键同色；1u 按最宽一行和行数在插槽里放得下的最大值算。
      语言包提供键帽时，字母键中央显示其文字，左上角为拉丁字母，右上角为 Shift 的字；语言键按已启用的语言包数量显示：两种时显示「甲/乙」(当前的加深)，多于两种时显示当前的简称，仅有一种时禁用；按下交给属性 langKey(按键渲染服务的 langKey：换语言或开语言面板)；模式键显示各模式的字(当前的加深)，每按一次切换到下一个模式，仅有一种模式时禁用。
-     text 键直接插入文字(两个都是字母时跟字母一样受 Caps 影响)；Shift 按一次作用于一个字符，450 毫秒内连按两次锁定(箭头变实心)；Caps 只影响字母；repeat 的键按住连发 -->
+     text 键直接插入文字(两个都是字母时跟字母一样受 Caps 影响)；Shift 按一次作用于一个字符，450 毫秒内连按两次锁定(箭头变实心)；Caps 只影响字母；repeat 的键按住连发。
+     按住空格说话可用时(设置已开启、语音输入可用、不在输入中)，空格按住满 0.4 秒开始语音输入、期间不连发，松开结束，不满即松开是一个空格；
+     期间空格保持按下的样子，它的正上方浮出语音浮窗 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { KeyboardAction } from '@konkon-lab/foxpanel-sdk';
@@ -9,6 +11,8 @@ import { useCtx } from '../../_shared/vue.ts';
 import KbIcon from '../../_shared/Icon.vue';
 import { keyHold } from '../../_shared/key-hold.ts';
 import { KEY_NAMES } from '../../_shared/key-names.ts';
+import { spaceHold } from '../../_shared/space-hold.ts';
+import VoiceFloat from '../../_shared/VoiceFloat.vue';
 import { ui } from './ui.ts';
 
 const props = defineProps<{ layout: LayoutDef; langKey: (key: HTMLElement) => void }>();
@@ -115,21 +119,32 @@ function press(k: KeyDef, repeat = false): void {
 
 // 按住连发
 const { press: hold, release } = keyHold();
+// 按住空格说话：按住说话可用时空格不连发，松开(不论指针是否仍在空格上)时才输入空格或结束语音输入
+const speaking = ref(false);
+const space = computed(() => props.layout.rows.flat().find(k => k.code === 'Space'));
+const voiceHold = spaceHold(ctx.kb, () => { if (space.value) press(space.value); }, on => { speaking.value = on; });
 // key = 按下的那个键的元素
 function down(k: KeyDef, key: EventTarget | null): void {
   release();
   if (k.fn === 'lang') {
     if (key instanceof HTMLElement) props.langKey(key);
+  } else if (k.code === 'Space' && voiceHold.down()) {
+    return;
   } else if (k.repeat) {
     hold(repeat => press(k, repeat));
   } else {
     press(k);
   }
 }
-document.addEventListener('mouseup', release);
+function up(): void {
+  release();
+  voiceHold.up();
+}
+document.addEventListener('mouseup', up);
 onBeforeUnmount(() => {
   release();
-  document.removeEventListener('mouseup', release);
+  voiceHold.cancel();
+  document.removeEventListener('mouseup', up);
 });
 </script>
 
@@ -143,6 +158,7 @@ onBeforeUnmount(() => {
         :class="{
           on: (k.fn === 'shift' && shifted) || (k.fn === 'caps' && ui.caps), lock: k.fn === 'shift' && ui.shiftLock,
           'caps-on': k.fn === 'caps' && ui.caps, 'lang-open': k.fn === 'lang' && ui.langAnchor !== null,
+          held: k.code === 'Space' && speaking,
         }"
         :aria-label="ariaLabel(k)"
         :aria-pressed="k.fn === 'shift' ? shifted : k.fn === 'caps' ? ui.caps : undefined"
@@ -170,6 +186,7 @@ onBeforeUnmount(() => {
         </span>
         <span v-else-if="k.fn === 'lang'" class="lang" :lang="pack.lang">{{ pack.short }}<small v-if="kb.packs.length > 2">▴</small></span>
         <span v-else class="label" :class="{ arrow: k.label && k.label.length === 1 }">{{ k.label }}</span>
+        <voice-float v-if="k.code === 'Space'" />
       </button>
       </template>
     </div>
@@ -282,6 +299,12 @@ onBeforeUnmount(() => {
 .key.on,
 .key.lang-open {
   color: var(--accent);
+}
+/* 按住空格说话期间：空格保持按下的样子 */
+.key.held {
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 /* Shift 锁定 / Caps 启用时：键底同样使用浅主色 */
 .key.lock,
