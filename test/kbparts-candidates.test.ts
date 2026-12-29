@@ -2,9 +2,10 @@ import { FakeElement } from './vue-dom.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextTick, reactive, watch } from 'vue';
-import type { CandidateItem, ImePack, KeyboardState, OverlayOptions, PageServices } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, ImePack, KbService, KeyboardState, OverlayOptions, PageServices } from '@konkon-lab/foxpanel-sdk';
+import { barHeight, pushLevel, secondsLeft } from '../components/_shared/wave.ts';
 import { CandidateBook, type ReadCandidates } from '../components/candidates/src/book.ts';
-import { bookOf, countFit, fontKey, predicting } from '../components/candidates/src/ui.ts';
+import { bookOf, countFit, fontKey, predicting, speechOf } from '../components/candidates/src/ui.ts';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { applySnapshot } from '../src/panel/relay.ts';
 import { loadPage, type Parts } from './component-context.ts';
@@ -198,6 +199,83 @@ test('输入框：输入串在光标前后各一段，其中读法已固定的�
   middle.state.compositionFixed = 0;
   await nextTick();
   assert.deepEqual(middle.shown(), [['m', []], ['i han', []]]);
+});
+
+test('波形的竖条：音量换成高度，夹在 4–40 像素；加在右端并保持恰好若干根，不足时左边补平；倒计时的秒数向上取整、至少为 1', () => {
+  assert.deepEqual([0, 0.5, 1, -1, 2].map(barHeight), [4, 22, 40, 4, 40]);
+  assert.deepEqual(pushLevel([], null, 3), [0, 0, 0]);
+  assert.deepEqual(pushLevel([0, 0, 0], 0.5, 3), [0, 0, 0.5]);
+  assert.deepEqual(pushLevel([0.1, 0.2, 0.3], 0.4, 3), [0.2, 0.3, 0.4]);
+  // 宽度变化：变窄时保留最新的几根，变宽时左边补平
+  assert.deepEqual(pushLevel([0.1, 0.2, 0.3], null, 2), [0.2, 0.3]);
+  assert.deepEqual(pushLevel([0.1, 0.2], null, 4), [0, 0, 0.1, 0.2]);
+  assert.deepEqual(pushLevel([0.1], 0.2, 0), []);
+  assert.deepEqual([3000, 2001, 2000, 1, 0].map(secondsLeft), [3, 3, 2, 1, 1]);
+});
+
+test('语音条：由语音输入按钮开始的一次替换输入框、文字显示在候选栏；没有声音时显示剩余秒数和缩短的细线，等待结果时显示「正在识别」；按住开始的不替换', async t => {
+  const pack = { ...EMPTY_KEYBOARD.pack, id: 'zh', lang: 'zh-Hans' };
+  const state = reactive<KeyboardState>({
+    ...EMPTY_KEYBOARD, lang: 'zh', packs: [pack], pack, mode: { id: 'simplified', label: '简体', key: '简', lang: 'zh-Hans' },
+    text: '已有的文字', caret: 5, selStart: 5, selEnd: 5, canDictate: true, candidates: words(0, 2),
+  });
+  const voice = reactive<{ -readonly [K in keyof KbService['voice']]: KbService['voice'][K] }>({ level: null, ending: null });
+  const acts: unknown[] = [];
+  const bar = new FakeElement('div');
+  const field = new FakeElement('div');
+  const provided: Parts<PageServices> = {
+    kb: { state, voice, act: a => { acts.push(a); } },
+    i18n: { locale: 'zh-Hans' },
+    overlay: { open: () => () => undefined },
+  };
+  const slot = (el: FakeElement): Parts<PageServices> => ({ slot: { mount: render => render(el as unknown as HTMLElement) ?? (() => undefined) } });
+  await loadPage(t, candidates, slot(bar), { provided });
+  await loadPage(t, textField, slot(field), { provided });
+  // 输入框里的按钮数、是否为语音条、提示文字、细线的宽度
+  const shown = (): unknown[] => [
+    field.byClass('icon-btn').length, field.byClass('voice').length, field.byClass('tip').map(el => el.textContent), field.byClass('count').map(el => el.style['width']),
+  ];
+  const speech = (): unknown[] => [bar.byClass('cand').length, bar.byClass('said').map(el => el.children.map(c => c.textContent)), bar.byClass('hint').map(el => el.textContent)];
+  assert.deepEqual([shown(), speech()], [[4, 0, [], []], [2, [], []]]);
+  assert.equal(speechOf(state), null);
+
+  // 按住开始：输入框和候选栏不变
+  Object.assign(state, { dictating: true, dictation: '半句', dictationRun: { hold: true, said: '', waiting: false } });
+  await nextTick();
+  assert.deepEqual([shown(), speech(), field.byClass('dict').map(el => el.textContent)], [[4, 0, [], []], [2, [], []], ['半句']]);
+
+  // 语音输入按钮开始：语音条只留语音输入按钮(高亮)，候选栏显示已说完的和半句
+  Object.assign(state, { dictationRun: { hold: false, said: '今天好累。', waiting: false }, dictation: '明天' });
+  voice.level = 0.6;
+  await nextTick();
+  assert.deepEqual([shown(), speech()], [[1, 1, [], []], [0, [['今天好累。', '明天']], []]]);
+  assert.deepEqual([field.byClass('wave').length, field.byClass('calm').length, field.byClass('icon-btn')[0]?.classes.includes('on')], [1, 0, true]);
+  field.byClass('icon-btn')[0]?.fire('mousedown');
+  assert.deepEqual(acts, [{ kind: 'dictate' }]);
+
+  // 没有声音：灰色平线、剩余秒数、细线按剩余时间缩短
+  voice.ending = { left: 900, span: 1500 };
+  await nextTick();
+  assert.deepEqual(shown(), [1, 1, ['1 秒后结束'], ['60%']]);
+  assert.deepEqual([field.byClass('calm').length, field.byClass('flat').length], [1, 1]);
+  voice.ending = null;
+  await nextTick();
+  assert.deepEqual([shown(), field.byClass('flat').length], [[1, 1, [], []], 0]);
+
+  // 等待结果：三个圆点和「正在识别」，语音输入按钮不高亮；尚无文字时候选栏显示说明
+  Object.assign(state, { dictating: false, dictation: '', dictationRun: { hold: false, said: '', waiting: true } });
+  voice.level = null;
+  await nextTick();
+  assert.deepEqual([shown(), speech()], [[1, 1, ['正在识别'], []], [0, [], ['识别完成后文字进入输入框']]]);
+  assert.deepEqual([field.byClass('dots').length, field.byClass('wave').length, field.byClass('icon-btn')[0]?.classes.includes('on')], [1, 0, false]);
+  state.dictationRun = { hold: false, said: '停下之后的一句', waiting: true };
+  await nextTick();
+  assert.deepEqual(speech(), [0, [['停下之后的一句', '']], []]);
+
+  // 结果到齐：恢复输入框和候选
+  state.dictationRun = null;
+  await nextTick();
+  assert.deepEqual([shown(), speech(), field.byClass('ch').map(el => el.textContent).join('')], [[4, 0, [], []], [2, [], []], '已有的文字']);
 });
 
 test('联想词：没有候选时候选栏列联想词，均不高亮，点选发出按文字选的操作；有候选时列候选、第一个高亮、按标识选；联想词变化时更换目录', async t => {

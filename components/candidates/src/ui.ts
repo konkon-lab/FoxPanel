@@ -1,4 +1,4 @@
-// 候选栏和展开的候选共用的：展开开关、列候选还是联想词、点选、字体取决于哪几项、数一行(一页)放得下几个。
+// 候选栏和展开的候选共用的：展开开关、列候选还是联想词、语音输入期间显示的文字、点选、字体取决于哪几项、数一行(一页)放得下几个。
 
 import type { CandidateItem, KbService, KeyboardState } from '@konkon-lab/foxpanel-sdk';
 import { reactive } from 'vue';
@@ -17,6 +17,14 @@ export const predicting = (kb: Pick<KeyboardState, 'candidates' | 'predictions'>
 // 键盘状态里这一批候选的目录，没有候选时是联想词的(标识为它在联想词里的位置，不续取)；只读状态里候选和联想词的三项，别的项变了不重建
 export const bookOf = (kb: Pick<KeyboardState, 'candidates' | 'candidatesNext' | 'predictions'>, read: ReadCandidates): CandidateBook =>
   (predicting(kb) ? new CandidateBook(kb.predictions.map((text, index) => ({ index, text })), null, read) : new CandidateBook(kb.candidates, kb.candidatesNext, read));
+
+// 候选栏显示的这一次语音输入识别出的文字：said 是已说完的，partial 是正在说的半句；hint = 等待结果且尚无文字，显示一行说明。
+// 仅由语音输入按钮开始的一次显示(从开始到结果到齐)，其余时候为 null
+export function speechOf(kb: Pick<KeyboardState, 'dictationRun' | 'dictation'>): { said: string; partial: string; hint: boolean } | null {
+  const run = kb.dictationRun;
+  if (!run || run.hold) return null;
+  return { said: run.said, partial: kb.dictation, hint: run.waiting && !run.said };
+}
 
 // 点了目录里的一项：候选按标识选，联想词按文字选
 export function pick(kb: Pick<KbService, 'state' | 'act'>, item: CandidateItem): void {

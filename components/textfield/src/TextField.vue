@@ -1,16 +1,27 @@
 <!-- 输入框：文字按字素排开，光标处嵌入拼音输入串(读法已固定的部分加粗)和语音输入中的未完成语句；单击定位光标，拖动选择，双击选词。
-     右端是清空、复制、语音输入、发送四个同样式的按钮。字形随输入语言而定(lang：当前模式的文字语言) -->
+     右端是清空、复制、语音输入、发送四个同样式的按钮。字形随输入语言而定(lang：当前模式的文字语言)。
+     由语音输入按钮开始的一次语音输入期间(含停止后等待结果)，这一行替换为语音条：收音时是波形，没有声音、即将自动结束时波形变为灰色平线、
+     右边写剩余秒数、底边的细线随之缩短；等待结果时是三个圆点和「正在识别」。右端只保留语音输入按钮，输入框的文字在结束后恢复显示 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import type { KeyboardAction } from '@konkon-lab/foxpanel-sdk';
 import { useCtx, useWords } from '../../_shared/vue.ts';
+import { secondsLeft } from '../../_shared/wave.ts';
 import { TEXT } from './words.ts';
 import KbIcon from '../../_shared/Icon.vue';
+import Wave from '../../_shared/Wave.vue';
 
 const ctx = useCtx();
 const kb = ctx.kb.state;
+const voice = ctx.kb.voice;
 const t = useWords(TEXT);
 const act = (a: KeyboardAction): void => ctx.kb.act(a);
+
+// 语音条：由语音输入按钮开始的一次语音输入，从开始到结果到齐；按住按键开始的不替换输入框
+const bar = computed(() => kb.dictationRun !== null && !kb.dictationRun.hold);
+const waiting = computed(() => kb.dictationRun?.waiting === true);
+// 没有声音、即将自动结束时的倒计时；等待结果时没有
+const ending = computed(() => (waiting.value ? null : voice.ending));
 
 // 文字里的一个字素，start / end 是它在文字里的位置(UTF-16)
 interface Piece { text: string; start: number; end: number }
@@ -77,7 +88,23 @@ watch(() => [kb.caret, kb.text, kb.composition, kb.compositionCaret, kb.dictatio
 </script>
 
 <template>
-  <div class="field card" :lang="kb.mode.lang">
+  <div v-if="bar" class="field voice card" :class="{ calm: waiting || ending !== null }">
+    <template v-if="waiting">
+      <div class="dots" aria-hidden="true"><i /><i /><i /></div>
+      <span class="tip" role="status">{{ t.recognizing }}</span>
+    </template>
+    <template v-else>
+      <wave :level="voice.level" :flat="ending !== null" :label="ending ? t.silent : t.listening" />
+      <span v-if="ending" class="tip" role="status">{{ t.ending.replace('{n}', String(secondsLeft(ending.left))) }}</span>
+    </template>
+    <button
+      type="button" class="icon-btn" :class="{ on: kb.dictating }" :aria-label="t.dictate" :aria-pressed="kb.dictating"
+      :disabled="!kb.canDictate && !kb.dictating"
+      @mousedown="act({ kind: 'dictate' })"
+    ><kb-icon name="mic" :size="24" /></button>
+    <span v-if="ending" class="count" :style="{ width: `${ending.left / ending.span * 100}%` }" />
+  </div>
+  <div v-else class="field card" :lang="kb.mode.lang">
     <div class="text" @mousedown.self="down($event, null)" @mouseup="up" @mouseleave="up">
       <span
         v-for="p in before" :key="p.start" class="ch" :class="{ sel: selected(p) }"
@@ -159,6 +186,51 @@ watch(() => [kb.caret, kb.text, kb.composition, kb.compositionCaret, kb.dictatio
 }
 @keyframes blink {
   50% { opacity: 0; }
+}
+/* 语音条：与输入框同样大小，收音时边框为强调色，没有声音和等待结果时为灰色 */
+.field.voice {
+  position: relative;
+  gap: 14px;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.field.voice.calm {
+  border-color: var(--switch-off);
+  box-shadow: none;
+}
+.tip {
+  flex: 0 0 auto;
+  font-size: 15px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+/* 距自动结束的时间：底边的细线，从满宽缩到 0 */
+.count {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent);
+}
+.dots {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.dots i:nth-child(2) {
+  opacity: 0.6;
+}
+.dots i:nth-child(3) {
+  opacity: 0.3;
 }
 .icon-btn:disabled {
   opacity: 0.35;

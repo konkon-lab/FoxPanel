@@ -204,6 +204,11 @@ export class FakeElement extends Target {
     return this.tagName === tag ? this : this.parentElement?.closest(tag) ?? null;
   }
 
+  scrolledIntoView = 0;   // scrollIntoView 的调用次数
+  scrollIntoView(): void {
+    this.scrolledIntoView++;
+  }
+
   getBoundingClientRect(): FakeElement['rect'] {
     return this.rect;
   }
