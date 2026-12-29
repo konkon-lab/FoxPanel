@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Caller, KeyboardCalls, KeyboardState, OscArg, RecognizerCalls, RecognizerState } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
+import { AUTO_STOPS, autoStopMs, levelOf, Quiet, SOUND_LEVEL } from '../components/asr/src/level.ts';
 import asrPlugin from '../components/asr/src/main.ts';
 import { MODES, shape } from '../components/asr/src/punctuation.ts';
 import { readState, Results, textBefore, type Now, type Step } from '../components/asr/src/results.ts';
@@ -21,14 +22,19 @@ const MUTE = '/avatar/parameters/MuteSelf';
 // 要音频的识别服务发布的一份状态
 const st = (seq: number, session: number, text: string, final: boolean, failed = 0, done = 0) => ({ audio: true, seq, session, text, final, failed, done });
 const EMPTY = st(0, 0, '', false);
+// 语音输入组件不在收音时发布的状态
+const IDLE = { waits: true, level: null, ending: null };
+// 告知键盘语音输入在别处停止、这一次的结果已到齐
+const ENDED = [['dictationEnded'], ['dictationSettled']];
 
 test('语音输入的清单：选用识别服务为一个 provider 设置项，指向 recognizer；跟随静音键默认开启、说完自动发送默认关闭；提供 dictation，含媒体页部分，安装后默认停用', () => {
   const m = manifestOf('components/asr');
   const def = m.settings.find(d => d.key === 'provider');
   assert.deepEqual([def?.type, def?.type === 'provider' && def.service], ['provider', 'recognizer']);
-  assert.deepEqual(m.settings.map(d => d.key), ['provider', 'micDevice', 'followMute', 'autoSend', 'punctuation']);
+  assert.deepEqual(m.settings.map(d => d.key), ['provider', 'micDevice', 'followMute', 'autoSend', 'autoStop', 'punctuation']);
   assert.deepEqual(optionsOf('components/asr', 'punctuation'), [...MODES]);
-  assert.equal(configOf('components/asr')['punctuation'],'smart');
+  assert.deepEqual(optionsOf('components/asr', 'autoStop'), [...AUTO_STOPS]);
+  assert.deepEqual([configOf('components/asr')['punctuation'], configOf('components/asr')['autoStop']], ['smart', '3']);
   const followMute = m.settings.find(d => d.key === 'followMute');
   const autoSend = m.settings.find(d => d.key === 'autoSend');
   assert.deepEqual([followMute?.type, followMute?.type === 'toggle' && followMute.default], ['toggle', true]);
@@ -286,7 +292,7 @@ async function mount(t: TestContext, config: Record<string, unknown> = {}, first
     publish: (state: unknown): void => set('b.asr', state),
     keyboard: (state: Partial<KeyboardState> | null): void => kb.set('yanuo.ime', state),
     activate: (on: boolean): void => relay.activate('dictation', on),
-    call: (caller: Caller, method: string): Promise<unknown> => relay.call('dictation', caller, method),
+    call: (caller: Caller, method: string, ...args: unknown[]): Promise<unknown> => relay.call('dictation', caller, method, ...args),
     start: (): void => { void m.call(CALLER, 'start'); },
     stop: (): void => { void m.call(CALLER, 'stop'); },
     deliver: (channel: string, data: unknown): void => { for (const [c, fn] of listeners) if (c === channel) fn(data); },
@@ -351,7 +357,7 @@ test('语音输入：选用的识别服务生效且可用时才登记为语音�
   t.mock.timers.tick(SETTLE_MS);
   assert.deepEqual(asr.logs, ['warn b.asr is not running']);
   asr.publish(EMPTY);
-  assert.deepEqual([asr.relay.open, asr.relay.published, asr.relay.closed], [['dictation'], [['dictation', { waits: false, level: null, ending: null }]], 0]);
+  assert.deepEqual([asr.relay.open, asr.relay.published, asr.relay.closed], [['dictation'], [['dictation', IDLE]], 0]);
   // 所选识别服务重复发布时不重新登记；其退出时撤销登记，恢复后重新登记
   asr.publish(st(1, 5, 'x', true));
   asr.publish(st(2, 5, 'y', true));
@@ -422,7 +428,7 @@ test('语音输入：选用的识别服务不需要音频(audio 为假)——不
   asr.clear();
   asr.start();
   asr.publish({ ...own, seq: 1, session: FIRST, text: '停下之后的一句', final: true, failed: FIRST + 2 });
-  assert.deepEqual([asr.bus, asr.tells, asr.logs], [[[MIC, false]], [['dictationEnded']], ['warn b.asr stopped recognizing']]);
+  assert.deepEqual([asr.bus, asr.tells, asr.logs], [[[MIC, false]], ENDED, ['warn b.asr stopped recognizing']]);
 
   // 其状态变为需要音频后，下一次识别开启麦克风
   asr.clear();
@@ -438,7 +444,7 @@ test('语音输入：所选识别服务的状态不符合约定时收到开始�
   asr.clear();
   asr.start();
   asr.frame();
-  assert.deepEqual([asr.tells, asr.calls, asr.bus], [[['dictationEnded']], [], []]);
+  assert.deepEqual([asr.tells, asr.calls, asr.bus], [ENDED, [], []]);
   assert.deepEqual(asr.logs, ['warn b.asr: the published state does not follow the recognizer contract']);
 });
 
@@ -633,21 +639,135 @@ test('语音输入：识别服务自行停止(failed 为当前识别编号)—�
   asr.clear();
 
   asr.publish(st(1, FIRST, '半句', false, FIRST));
-  assert.deepEqual([asr.bus, asr.logs, asr.tells, asr.calls], [[[MIC, false]], ['warn b.asr stopped recognizing'], [['dictationEnded']], []]);
+  assert.deepEqual([asr.bus, asr.logs, asr.tells, asr.calls], [[[MIC, false]], ['warn b.asr stopped recognizing'], ENDED, []]);
   // 此后的帧不再传送，同一份状态重复到达时不重复处理，停止时也不发送 end
   asr.frame();
   asr.publish(st(1, FIRST, '半句', false, FIRST));
   asr.stop();
-  assert.deepEqual([asr.bus.length, asr.tells.length, asr.calls], [1, 1, []]);
+  assert.deepEqual([asr.bus.length, asr.tells.length, asr.calls], [1, 2, []]);
   // 其后产生的整句仍正常插入
   asr.publish(st(2, FIRST, '最后一句', true, FIRST));
-  assert.deepEqual(asr.tells.slice(1), [said('最后一句')]);
+  assert.deepEqual(asr.tells.slice(2), [said('最后一句')]);
 
   // 未填写密钥等导致无法开始的情况：下一次仍可正常开始
   asr.clear();
   asr.start();
   asr.publish(st(2, FIRST, '最后一句', true, FIRST + 1));
-  assert.deepEqual([asr.calls, asr.bus, asr.tells], [[['b.asr', 'begin', FIRST + 1]], [[MIC, true], [MIC, false]], [['dictationEnded']]]);
+  assert.deepEqual([asr.calls, asr.bus, asr.tells], [[['b.asr', 'begin', FIRST + 1]], [[MIC, true], [MIC, false]], ENDED]);
+});
+
+// 一帧 100 毫秒的音频：各采样的幅度为满幅的 amplitude 倍(方波)
+function tone(amplitude: number): ArrayBuffer {
+  const pcm = new Int16Array(FRAME_BYTES / 2);
+  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(amplitude * 0x7fff) * (i % 2 ? -1 : 1);
+  return pcm.buffer;
+}
+const LOUD = tone(0.2);     // 有声音的一帧
+const SILENT = tone(0);     // 没有声音的一帧
+
+test('音量：均方根换成分贝后映射到 0–1，静音为 0，越响越大；界线以上的一帧算有声音', () => {
+  const level = (amplitude: number): number => levelOf(new Uint8Array(tone(amplitude)));
+  assert.deepEqual([level(0), levelOf(new Uint8Array(0)), levelOf(new Uint8Array(1))], [0, 0, 0]);
+  assert.equal(level(1), 1);
+  assert.ok(level(0.001) < SOUND_LEVEL && level(0.003) < SOUND_LEVEL, '底噪不算声音');
+  assert.ok(level(0.02) > SOUND_LEVEL && level(0.2) > level(0.02), '说话算声音');
+  // 视图仅取其自身范围
+  const padded = new Uint8Array(FRAME_BYTES * 3);
+  padded.set(new Uint8Array(LOUD), FRAME_BYTES);
+  assert.equal(levelOf(padded.subarray(FRAME_BYTES, FRAME_BYTES * 2)), level(0.2));
+  assert.deepEqual(AUTO_STOPS.map(autoStopMs), [null, 3000, 5000, 10000]);
+});
+
+test('没有声音的计时：满一半起给出倒计时，满时限时结束；有声音的一帧使计时归零', () => {
+  const q = new Quiet(1000);
+  const feed = (level: number, frames: number): boolean[] => Array.from({ length: frames }, () => q.frame(level, 100));
+  assert.deepEqual([feed(0, 4), q.ending], [[false, false, false, false], null]);
+  feed(0, 1);
+  assert.deepEqual(q.ending, { left: 500, span: 500 });
+  feed(0, 3);
+  assert.deepEqual(q.ending, { left: 200, span: 500 });
+  feed(1, 1);
+  assert.equal(q.ending, null);
+  assert.deepEqual(feed(0, 10), [false, false, false, false, false, false, false, false, false, true]);
+  assert.deepEqual(q.ending, { left: 0, span: 500 });
+});
+
+test('语音输入：收音期间每帧发布音量，说话结束后音量归为 null；连续没有声音满自动结束的时间时按说话结束处理并通知键盘，满一半起发布倒计时', async t => {
+  const asr = await ready(t);
+  const voice = (): unknown => asr.relay.published.at(-1)?.[1];
+  asr.start();
+  asr.deliver(PCM, LOUD);
+  assert.deepEqual(voice(), { waits: true, level: levelOf(new Uint8Array(LOUD)), ending: null });
+  // 默认 3 秒：1.4 秒时尚无倒计时，1.5 秒起有
+  for (let i = 0; i < 14; i++) asr.deliver(PCM, SILENT);
+  assert.deepEqual(voice(), { waits: true, level: 0, ending: null });
+  asr.deliver(PCM, SILENT);
+  assert.deepEqual(voice(), { waits: true, level: 0, ending: { left: 1500, span: 1500 } });
+  // 再有声音：倒计时取消，重新计时
+  asr.deliver(PCM, LOUD);
+  assert.deepEqual((voice() as { ending: unknown }).ending, null);
+  asr.clear();
+  for (let i = 0; i < 29; i++) asr.deliver(PCM, SILENT);
+  assert.deepEqual([asr.tells, (voice() as { ending: unknown }).ending], [[], { left: 100, span: 1500 }]);
+  asr.deliver(PCM, SILENT);
+  assert.deepEqual([asr.tells, asr.bus, asr.calls.at(-1), asr.logs], [[['dictationEnded']], [[MIC, false]], ['b.asr', 'end', FIRST], ['no sound: stopped listening']]);
+  assert.deepEqual(voice(), IDLE);
+  // 结束之后的帧不再发布音量
+  const published = asr.relay.published.length;
+  asr.deliver(PCM, LOUD);
+  assert.equal(asr.relay.published.length, published);
+});
+
+test('语音输入：按住开始的一次和设置为不自动结束时，没有声音也不结束', async t => {
+  const held = await ready(t);
+  await held.call(CALLER, 'start', true);
+  for (let i = 0; i < 80; i++) held.deliver(PCM, SILENT);
+  assert.deepEqual([held.tells, held.relay.published.at(-1)?.[1]], [[], { waits: true, level: 0, ending: null }]);
+  held.stop();
+  assert.deepEqual(held.calls.at(-1), ['b.asr', 'end', FIRST]);
+
+  const off = await ready(t, { autoStop: 'off' });
+  off.start();
+  for (let i = 0; i < 150; i++) off.deliver(PCM, SILENT);
+  assert.deepEqual([off.tells, off.bus], [[], [[MIC, true]]]);
+
+  // 10 秒：9.9 秒时仍在收音
+  const long = await ready(t, { autoStop: '10' });
+  long.start();
+  for (let i = 0; i < 99; i++) long.deliver(PCM, SILENT);
+  assert.deepEqual(long.tells, []);
+  long.deliver(PCM, SILENT);
+  assert.deepEqual(long.tells, [['dictationEnded']]);
+});
+
+test('语音输入：说话结束后，这一次的结果出完(done)或失败(failed)时告知键盘一次；其他识别的编号、再次开始之后的不告知', async t => {
+  const asr = await ready(t);
+  asr.start();
+  asr.stop();
+  asr.publish(st(1, FIRST, '停下之后的一句', true));
+  asr.publish(st(1, FIRST, '停下之后的一句', true, 0, LOADED_AT));
+  assert.deepEqual(asr.tells, [said('停下之后的一句')]);
+  asr.publish(st(1, FIRST, '停下之后的一句', true, 0, FIRST));
+  asr.publish(st(1, FIRST, '停下之后的一句', true, 0, FIRST));
+  assert.deepEqual(asr.tells.slice(1), [['dictationSettled']]);
+
+  // 等待结果时识别失败
+  asr.clear();
+  asr.start();
+  asr.stop();
+  asr.publish(st(1, FIRST, '停下之后的一句', true, FIRST + 1, FIRST));
+  assert.deepEqual(asr.tells, [['dictationSettled']]);
+
+  // 等待结果期间再次开始：前一次出完时不告知，由新的一次告知
+  asr.clear();
+  asr.start();
+  asr.stop();
+  asr.start();
+  asr.publish(st(1, FIRST, '停下之后的一句', true, FIRST + 1, FIRST + 2));
+  assert.deepEqual(asr.tells, []);
+  asr.stop();
+  asr.publish(st(1, FIRST, '停下之后的一句', true, FIRST + 1, FIRST + 3));
+  assert.deepEqual(asr.tells, [['dictationSettled']]);
 });
 
 test('语音输入：麦克风无法打开——记录错误，语音输入期间关闭麦克风、发送 end 并通知键盘语音输入结束', async t => {
@@ -682,12 +802,13 @@ test('语音输入：键盘状态消失(输入法组件停用或停止运行)—
   asr.keyboard(null);
   assert.deepEqual([asr.bus, asr.calls], [[[MIC, false], [MIC, false]], [['b.asr', 'cancel', FIRST + 1]]]);
   asr.publish(st(2, FIRST + 1, '键盘没了之后才出的', true));
-  assert.deepEqual(asr.tells, []);
+  // 等待结果的那一次被取消：告知一次结果已到齐，取消的结果不采用
+  assert.deepEqual(asr.tells, [['dictationSettled']]);
   // 键盘恢复后，下一次识别正常进行
   asr.keyboard({ dictating: false });
   asr.start();
   asr.publish(st(3, FIRST + 2, '新的', true));
-  assert.deepEqual(asr.tells, [said('新的')]);
+  assert.deepEqual(asr.tells.slice(1), [said('新的')]);
 });
 
 test('语音输入：语音输入期间键盘状态显示未处于语音输入——按说话结束处理(关闭麦克风、发送 end)，继续等待结果；键盘状态显示处于语音输入而本组件未处于语音输入时不作处理', async t => {

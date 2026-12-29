@@ -97,6 +97,48 @@
           "default": false
         }
       },
+      "autoStop": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "off",
+            "meta": { "description": { "zh-Hans": "关闭", "zh-Hant": "關閉", "ja": "オフ", "en": "Off", "ko": "끄기" } }
+          },
+          {
+            "type": "const",
+            "value": "3",
+            "meta": { "description": { "zh-Hans": "3 秒", "zh-Hant": "3 秒", "ja": "3 秒", "en": "3 seconds", "ko": "3초" } }
+          },
+          {
+            "type": "const",
+            "value": "5",
+            "meta": { "description": { "zh-Hans": "5 秒", "zh-Hant": "5 秒", "ja": "5 秒", "en": "5 seconds", "ko": "5초" } }
+          },
+          {
+            "type": "const",
+            "value": "10",
+            "meta": { "description": { "zh-Hans": "10 秒", "zh-Hant": "10 秒", "ja": "10 秒", "en": "10 seconds", "ko": "10초" } }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "自动结束",
+            "zh-Hant": "自動結束",
+            "ja": "自動終了",
+            "en": "Stop automatically",
+            "ko": "자동 종료"
+          },
+          "hint": {
+            "zh-Hans": "连续没有声音达到所选时间后结束语音输入；仅对点击麦克风按钮或跟随静音键开始的语音输入生效，按住空格说话时以松开为准",
+            "zh-Hant": "連續沒有聲音達到所選時間後結束語音輸入；僅對點擊麥克風按鈕或跟隨靜音鍵開始的語音輸入生效，按住空格說話時以鬆開為準",
+            "ja": "無音が選択した時間続くと音声入力を終了します。マイクボタンまたはミュート連動で開始した音声入力にのみ適用され、スペース長押しの場合は離したときに終了します",
+            "en": "Voice input stops after no sound for the chosen time. Applies only when it was started with the microphone button or by following mute; holding space stops when you release it",
+            "ko": "선택한 시간 동안 소리가 없으면 음성 입력을 종료합니다. 마이크 버튼이나 음소거 연동으로 시작한 음성 입력에만 적용되며, 스페이스를 길게 눌러 말할 때는 손을 뗄 때 종료합니다"
+          },
+          "default": "3"
+        }
+      },
       "punctuation": {
         "type": "union",
         "list": [
