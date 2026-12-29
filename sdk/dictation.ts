@@ -1,5 +1,5 @@
 // 识别服务的约定(平台的能力约定，任何功能均可使用)：远程服务 recognizer，由负责语音识别的组件实现。
-// 实现的组件清单写 provides: { "recognizer": {} }，主进程代码里用 ctx.relay.serve 登记并发布状态(发布后视为可用；还没出过结果时 seq、session、failed 是 0，text 是空串，final 是 false，audio 一直写着要不要音频)。
+// 实现的组件清单写 provides: { "recognizer": {} }，主进程代码里用 ctx.relay.serve 登记并发布状态(发布后视为可用；还没出过结果时 seq、session、failed、done 是 0，text 是空串，final 是 false，audio 一直写着要不要音频)。
 // 使用方负责取得声音，将音频逐帧发送给全程序选用的识别服务；识别结果写在该识别服务发布的状态中：每产生一条结果发布一次。
 // 预装的使用方是语音输入组件，麦克风、跟随静音键、说完自动发送由其负责。
 // 状态中 audio 为假的识别服务自行获取音频：使用方不开启麦克风、不发送音频，其余不变。
@@ -19,13 +19,14 @@ export interface RecognizerState {
   text: string;      // 那条结果的文字；不应发布空结果：说完的空结果使用方不用，未完成的空结果会清除使用方显示的未完成语句
   final: boolean;    // true = 说完的一句；false = 这一句到目前的内容，后面的结果会替换它
   failed: number;    // 识别方自己停下、或没法开始的最近那一次的编号(连不上服务、没填密钥)；没有时为 0
+  done: number;      // end 之后结果已全部发布的最近那一次的编号；没有时为 0。取消的、失败的各次不写在这里
 }
 
 // 远程服务 recognizer 能调的方法。session 是这一次识别的编号(正整数，后一次比前一次大)
 export interface RecognizerCalls {
   begin(session: number): void;                    // 开始一次识别
   audio(session: number, pcm: Uint8Array): void;   // 这一次的一帧音频；编号不是最近一次 begin 的编号时忽略。状态的 audio 为假时不调
-  end(session: number): void;                      // 说完了，音频到此为止；停下之后才出结果的实现这时把结果出完
+  end(session: number): void;                      // 说完了，音频到此为止；停下之后才出结果的实现这时把结果出完，出完后状态的 done 写这一次的编号
   cancel(session: number): void;                   // 取消本次及之前的所有识别：其结果不再发布
 }
 

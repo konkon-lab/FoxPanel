@@ -34,9 +34,10 @@ export type Step =
 // 别的组件发布的状态收窄；不合约定的为 null
 export function readState(raw: unknown): RecognizerState | null {
   if (!isObject(raw)) return null;
-  const { audio, seq, session, text, final, failed } = raw;
-  if (typeof audio !== 'boolean' || !isCount(seq) || !isCount(session) || !isCount(failed) || typeof text !== 'string' || typeof final !== 'boolean') return null;
-  return { audio, seq, session, text, final, failed };
+  const { audio, seq, session, text, final, failed, done } = raw;
+  if (typeof audio !== 'boolean' || !isCount(seq) || !isCount(session) || !isCount(failed) || !isCount(done)) return null;
+  if (typeof text !== 'string' || typeof final !== 'boolean') return null;
+  return { audio, seq, session, text, final, failed, done };
 }
 
 // 依次读取所选识别服务的状态。没有新结果的发布(如 failed 变化)序号不变，因此记录已处理到的序号

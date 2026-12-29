@@ -132,6 +132,13 @@ test('模型齐全时加载组件即启动工作线程(交给它数据文件夹�
   w.reply({ kind: 'text', run: 1, text: '你好', final: false });
   w.reply({ kind: 'text', run: 1, text: '你好。', final: true });
   assert.deepEqual(c.m.results(), [[1, 7, '你好', false], [2, 7, '你好。', true]]);
+  // 线程处理完这一次之后才写 done
+  assert.equal(c.m.states.at(-1)?.done, 0);
+  w.reply({ kind: 'done', run: 1 });
+  await until(() => c.m.states.at(-1)?.done === 7, '写入 done');
+  // 结束后尚未处理完的一次：卸载时不再向已关闭的线程发取消
+  c.m.begin(8);
+  c.m.end(8);
   let gone = false;
   const leaving = c.m.unload().then(() => { gone = true; });
   await new Promise(resolve => { setTimeout(resolve, 10); });

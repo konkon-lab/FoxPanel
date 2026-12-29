@@ -23,7 +23,15 @@ export interface EnginePort {
 // changed 在线程变为不可用时调用
 export function connect(link: Link, log: MainContext['log'], changed: () => void): EnginePort {
   const hearings = new Map<number, Hearing>();   // 还可能出结果的各次：编号 → hearing
+  const ending = new Map<number, () => void>();  // 已结束、线程尚未处理完的各次：编号 → 处理完时调用
   let next = 0;                                 // 最近用掉的编号
+
+  // 第 run 次不再有结果
+  const settle = (run: number): void => {
+    hearings.delete(run);
+    ending.get(run)?.();
+    ending.delete(run);
+  };
   let fault: string | null = null;               // 线程不可用的原因
   // 停止时线程处理完当前的加载或解码后自行退出
   const life = workerStop(link, {
@@ -32,8 +40,10 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
   });
 
   const drop = (): void => {
-    for (const hearing of hearings.values()) hearing.failed();
-    hearings.clear();
+    for (const [run, hearing] of [...hearings]) {
+      hearing.failed();
+      settle(run);
+    }
   };
   // 线程不可用：尚未返回全部结果的识别按失败返回；主动停止之后不算
   const fail = (text: string): void => {
@@ -47,7 +57,7 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
   link.onMessage(m => {
     if (m.kind === 'ready') log(`models loaded in ${m.ms} ms`);
     else if (m.kind === 'broken') fail(`cannot load models: ${m.error}`);
-    else if (m.kind === 'done') hearings.delete(m.run);
+    else if (m.kind === 'done') settle(m.run);
     else hearings.get(m.run)?.text(m.text, m.final);
   });
 
@@ -63,10 +73,15 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
       link.post({ kind: 'begin', run });
       return {
         audio: pcm => { if (fault === null) link.post({ kind: 'audio', run, pcm }); },
-        end: () => { if (fault === null) link.post({ kind: 'end', run }); },
+        // 线程处理完本次识别(结果已全部返回)时完成
+        end() {
+          if (fault !== null || !hearings.has(run)) return undefined;
+          link.post({ kind: 'end', run });
+          return new Promise<void>(resolve => { ending.set(run, resolve); });
+        },
         cancel() {
-          hearings.delete(run);
-          if (fault === null) link.post({ kind: 'cancel', run });
+          settle(run);
+          if (fault === null && !life.stopped) link.post({ kind: 'cancel', run });
         },
       };
     },

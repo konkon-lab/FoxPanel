@@ -233,7 +233,7 @@ test('识别连接：task-started 之后收到 task-failed 时报出原因，断
 
 // 组件自己的设置
 const CONFIG = { model: 'fun-asr-realtime', language: 'zh' };
-const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
+const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0, done: 0 };
 
 const mount = (t: TestContext, config: Record<string, unknown>, exposed = bailianExposed()) => mountRecognizer(t, asrPlugin, config, exposed);
 

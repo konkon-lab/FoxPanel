@@ -19,7 +19,7 @@ const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const MUTE = '/avatar/parameters/MuteSelf';
 
 // 要音频的识别服务发布的一份状态
-const st = (seq: number, session: number, text: string, final: boolean, failed = 0) => ({ audio: true, seq, session, text, final, failed });
+const st = (seq: number, session: number, text: string, final: boolean, failed = 0, done = 0) => ({ audio: true, seq, session, text, final, failed, done });
 const EMPTY = st(0, 0, '', false);
 
 test('语音输入的清单：选用识别服务为一个 provider 设置项，指向 recognizer；跟随静音键默认开启、说完自动发送默认关闭；提供 dictation，含媒体页部分，安装后默认停用', () => {
@@ -53,7 +53,7 @@ function seen(): Results {
   return r;
 }
 
-test('识别服务的状态收窄：六个字段均合规才有效；三个数值须为非负安全整数', () => {
+test('识别服务的状态收窄：七个字段均合规才有效；四个数值须为非负安全整数', () => {
   assert.deepEqual(readState({ ...st(3, 7, '好', true, 2), more: 1 }), st(3, 7, '好', true, 2));
   assert.deepEqual(readState(EMPTY), EMPTY);
   assert.deepEqual(readState({ ...EMPTY, audio: false }), { ...EMPTY, audio: false });
@@ -64,7 +64,8 @@ test('识别服务的状态收窄：六个字段均合规才有效；三个数�
     { ...st(1, 1, 'a', true), failed: Number.NaN }, { ...st(1, 1, 'a', true), failed: undefined },
     { ...st(1, 1, 'a', true), text: 5 }, { ...st(1, 1, 'a', true), text: null }, { ...st(1, 1, 'a', true), final: 'yes' }, { ...st(1, 1, 'a', true), final: 1 },
     { audio: true, seq: 1, session: 1, text: 'a', final: true }, { audio: true, seq: 1, session: 1, text: 'a', failed: 0 },
-    { seq: 1, session: 1, text: 'a', final: true, failed: 0 }, { ...st(1, 1, 'a', true), audio: 1 }, { ...st(1, 1, 'a', true), audio: 'no' },
+    { seq: 1, session: 1, text: 'a', final: true, failed: 0, done: 0 }, { audio: true, seq: 1, session: 1, text: 'a', final: true, failed: 0 },
+    { ...st(1, 1, 'a', true), done: -1 }, { ...st(1, 1, 'a', true), done: '1' }, { ...st(1, 1, 'a', true), audio: 1 }, { ...st(1, 1, 'a', true), audio: 'no' },
   ];
   for (const raw of bad) assert.equal(readState(raw), null, JSON.stringify(raw));
 });

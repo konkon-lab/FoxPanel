@@ -36,7 +36,7 @@ const sessionOf = (raw: unknown): number | null => (typeof raw === 'number' && N
 // 登记成要音频的识别服务(状态的 audio 为真)：每次识别调一次 listen，实现通过 hearing 提交结果，返回的 Listening 接收本次识别的音频、结束和取消。
 // 页面发的调用、编号非安全正整数的调用予以忽略；登记转为待命时取消正在接收音频的识别，组件卸载时连同等待结果的各次一并取消
 export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => Listening): Serving<RecognizerState> {
-  let state: RecognizerState = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
+  let state: RecognizerState = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0, done: 0 };
   let recording: Run | null = null;   // 正在接收音频的识别(已 begin、尚未 end)，同时最多一个
   const waiting = new Set<Run>();     // 等待结果的各次(已 end、实现的工作尚未结束)
   let latest = 0;                     // 最近一次 begin 的编号
@@ -73,6 +73,12 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
     if (run.session > dropped) publish({ ...state, failed: run.session });
   };
 
+  // 本次识别 end 之后的工作全部结束：与实现不再往来；没有作废的把编号写进状态的 done
+  const finish = (run: Run): void => {
+    release(run);
+    if (!run.over && run.session > dropped) publish({ ...state, done: run.session });
+  };
+
   // 等待实现完成本次识别余下的工作，期间仍可取消；工作出错按识别失败处理，已作废的一次出错时忽略
   const wait = async (run: Run, work: Promise<void>): Promise<void> => {
     waiting.add(run);
@@ -84,7 +90,7 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
         fail(run);
       }
     }
-    release(run);
+    finish(run);
   };
 
   const hearingOf = (run: Run): Hearing => ({
@@ -128,7 +134,7 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
       recording = null;
       const work = run.listening?.end();
       if (work) void wait(run, work);
-      else release(run);
+      else finish(run);
     },
     cancel(raw) {
       const session = sessionOf(raw);

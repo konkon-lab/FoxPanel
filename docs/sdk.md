@@ -488,6 +488,7 @@ ctx.relay.serve('translator', {
 | `text` | 那条结果的文字。不应发布空结果：说完的空结果语音输入组件不用，没说完的空结果会清除输入框里显示着的半句 |
 | `final` | `true` = 说完的一句；`false` = 这一句到目前的内容，后面的结果会替换它 |
 | `failed` | 识别方自己停下、或无法开始的最近那一次的编号(无法连接服务、没填密钥)；没有时为 0 |
+| `done` | `end` 之后结果已全部发布的最近那一次的编号；没有时为 0。取消的、失败的各次不写在这里 |
 
 一次识别先后是三种情形：
 
@@ -503,7 +504,8 @@ ctx.relay.serve('translator', {
 - **结果怎么用由语音输入组件决定**：当前这一次、还在语音输入时出的结果，没说完的显示在输入框光标处，说完的清除显示中的半句后插入；已经 `end` 的那一次只用说完的一句，直接插入。实时输出的实现两种都发布；整段识别的实现只发布说完的一句(`final` 为 `true`)，一般在 `end` 之后才出，录音分段送出的(预装的 DeepSeek 识别服务满 100 秒送一段)前面几段在 `end` 之前就发布，按当前这一次说完的一句用。
 - **序号只增。**语音输入组件按 `seq` 去重：`seq` 不大于已记录序号的状态不予采用。发布 `failed` 时别的字段保持，`seq` 不动。
 - **自行停止时须告知。**连不上服务、没填密钥、识别中途中止时，把状态的 `failed` 写成这一次的编号并发布：语音输入组件关麦克风、让键盘结束语音输入。若不发布，麦克风一直开着。
-- **状态不符合约定时无法开始。**六个字段缺一个、类型不对的状态，语音输入组件不用它的结果；所选识别服务这时的状态是这样的话，按下语音输入按钮不发 `begin`，记一行警告，直接让键盘结束语音输入。
+- **结果出完时须告知。**`end` 之后这一次的结果全部发布了(没有结果的也算)，把状态的 `done` 写成这一次的编号并发布，别的字段保持、`seq` 不动：语音输入组件据此得知不必再等待这一次的结果。实时输出、`end` 时即断开的实现在 `end` 里就写。
+- **状态不符合约定时无法开始。**七个字段缺一个、类型不对的状态，语音输入组件不用它的结果；所选识别服务这时的状态是这样的话，按下语音输入按钮不发 `begin`，记一行警告，直接让键盘结束语音输入。
 - **耗资源的加载时机由实现决定。**开着但没被选中的识别服务收不到调用，本地模型、长连接这类若在登记时加载，没被选用时也会占用资源；若首次 `begin` 时加载，第一次识别需额外等待。预装的本地识别服务在组件加载时就加载模型(见 [语音](voice.md#本地的识别服务))。
 - **登记转为待命时取消正在收音频的那一次。**用户改选别的识别服务之后，使用方的 `cancel` 送不到原来的一家：用把手的 `watch` 得知自己不再生效时，按收到 `cancel` 处理；已经 `end` 的照常出结果。
 - 选中的识别服务登记并发布了状态，语音输入组件才登记成 `dictation` 的提供方；其取消登记(组件关了、重载)时语音输入组件关麦克风、随之取消，就绪后重新登记。句子怎么断、计费由识别服务自行负责。
@@ -516,7 +518,7 @@ export default {
   name: 'me.recognizer',
   apply(ctx) {
     // audio: true = 要语音输入组件送音频；自行获取声音时设为 false，下方 audio 方法将不会被调用
-    let state = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
+    let state = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0, done: 0 };
     let recording = null;   // 收音频的那一次(begin 过、还没 end)，同时最多一个：{ session, over, frames, stream }
     let latest = 0;         // 最近一次 begin 的编号
     let dropped = 0;        // cancel 设定的界限：编号不大于它的各次作废
@@ -543,6 +545,12 @@ export default {
       run.over = true;
       if (recording === run) recording = null;
       fail(run.session);
+    };
+    // end 之后本次识别的结果已全部发布：作废的不写
+    const finished = run => {
+      if (dead(run)) return;
+      state = { ...state, done: run.session };
+      serving.publish(state);
     };
     // 本次识别作废：释放其占用的资源
     const discard = run => {
@@ -584,14 +592,15 @@ export default {
         const run = recording;
         if (!run || run.session !== sessionOf(caller, raw)) return;
         recording = null;                             // 这一次变成等结果：之后出的结果照常以它的编号发布
-        run.stream?.finish();                         // 流式：告诉识别服务说完了，最后一句出来后断开
+        // 流式：告诉识别服务说完了，最后一句出来、断开之后调用 finished(run)
+        run.stream?.finish(() => finished(run));
         // 整段：这时才识别，结果作为说完的一句发布；如需按录音顺序输出结果，应将请求排队处理
         const frames = run.frames;
         run.frames = [];
         myRecognize(frames).then(
           text => result(run, text, true),
           e => ctx.log(`recognize: ${e}`, 'warn'),
-        );
+        ).then(() => finished(run));
       },
       cancel(caller, raw) {
         const session = sessionOf(caller, raw);
