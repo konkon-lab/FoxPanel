@@ -1,4 +1,4 @@
-// 语音输入(主进程部分)：远程服务 dictation 的提供方。负责麦克风、跟随 VRChat 静音键、说完自动发送；
+// 语音输入(主进程部分)：远程服务 dictation 的提供方。负责麦克风、跟随 VRChat 静音键、说完自动发送、标点方式；
 // 媒体页部分采集的音频逐帧发送给所选识别服务(远程服务 recognizer 生效的提供方)，该服务发布在状态中的识别结果经远程服务 keyboard 交给输入法组件。
 // 所选识别服务状态中的 audio 为假(自行采集声音)时不打开麦克风、不发送音频。
 // 所选识别服务是本组件的设置 provider(组件 id，空 = 未选择)。所选服务可用(已登记并发布状态)时才登记为语音输入，未选择或不可用时注销登记。
@@ -8,9 +8,10 @@ import { followChosen } from '../../_shared/chosen.ts';
 import { followMute } from '../../_shared/follow-mute.ts';
 import { serveDictation } from '../../_shared/ime-services.ts';
 import { frameBytes } from '../../_shared/pcm.ts';
-import { textSetting, toggleSetting } from '../../_shared/settings.ts';
+import { choiceSetting, textSetting, toggleSetting } from '../../_shared/settings.ts';
 import { MIC, MIC_ERROR, PCM, READY } from './channels.ts';
-import { readState, Results } from './results.ts';
+import { MODES } from './punctuation.ts';
+import { readState, Results, textBefore } from './results.ts';
 
 export default {
   name: 'yanuo.asr',
@@ -18,6 +19,7 @@ export default {
     const provider = textSetting(ctx.config, 'provider');
     const autoSend = toggleSetting(ctx.config, 'autoSend');
     const follow = toggleSetting(ctx.config, 'followMute');
+    const mode = choiceSetting(ctx.config, 'punctuation', MODES);
     const kb = ctx.relay.use('keyboard');
     const recognizer = ctx.relay.use('recognizer');
     const results = new Results();
@@ -65,7 +67,8 @@ export default {
 
     // 读取所选识别服务的状态(不可用时为 null)，按计算出的步骤执行
     const look = (): void => {
-      for (const step of results.read(chosen.running() ? recognizer.state : null, { session, floor, on, autoSend })) {
+      const now = { session, floor, on, autoSend, mode, before: textBefore(kb.state) };
+      for (const step of results.read(chosen.running() ? recognizer.state : null, now)) {
         switch (step.kind) {
           case 'dictated': kb.tell('dictated', step.text, step.final); break;
           case 'insert': kb.tell('insert', step.text); break;

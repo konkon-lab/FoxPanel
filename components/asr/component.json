@@ -96,6 +96,80 @@
           },
           "default": false
         }
+      },
+      "punctuation": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "smart",
+            "meta": {
+              "description": {
+                "zh-Hans": "智能标点",
+                "zh-Hant": "智慧標點",
+                "ja": "スマート",
+                "en": "Smart",
+                "ko": "스마트"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "full",
+            "meta": {
+              "description": {
+                "zh-Hans": "完整标点",
+                "zh-Hant": "完整標點",
+                "ja": "すべて付ける",
+                "en": "Full",
+                "ko": "모두 표시"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "space",
+            "meta": {
+              "description": {
+                "zh-Hans": "空格代替标点",
+                "zh-Hant": "空格代替標點",
+                "ja": "スペースに置換",
+                "en": "Spaces instead",
+                "ko": "공백으로 대체"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "bare",
+            "meta": {
+              "description": {
+                "zh-Hans": "不显示句末标点",
+                "zh-Hant": "不顯示句末標點",
+                "ja": "文末は付けない",
+                "en": "None at the end",
+                "ko": "문장 끝 생략"
+              }
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "标点",
+            "zh-Hant": "標點",
+            "ja": "句読点",
+            "en": "Punctuation",
+            "ko": "문장 부호"
+          },
+          "hint": {
+            "zh-Hans": "智能标点：句末的句号不显示，其余标点保留。完整标点：句末没有标点时补上句号。空格代替标点：逗号、句号等替换为空格。不显示句末标点：句末的句号、问号、叹号均不显示。标点由识别服务给出，识别服务不提供标点时，仅「完整标点」会在句末补上句号",
+            "zh-Hant": "智慧標點：句末的句號不顯示，其餘標點保留。完整標點：句末沒有標點時補上句號。空格代替標點：逗號、句號等替換為空格。不顯示句末標點：句末的句號、問號、驚嘆號均不顯示。標點由辨識服務提供，辨識服務不提供標點時，僅「完整標點」會在句末補上句號",
+            "ja": "スマート：文末の句点を表示せず、その他の句読点は残します。すべて付ける：文末に句読点がない場合は句点を補います。スペースに置換：読点や句点などをスペースに置き換えます。文末は付けない：文末の句点、疑問符、感嘆符を表示しません。句読点は認識サービスが付けます。認識サービスが句読点を付けない場合は、「すべて付ける」のみ文末に句点を補います",
+            "en": "Smart: the period at the end of a sentence is left out and other punctuation is kept. Full: a period is added when a sentence ends without punctuation. Spaces instead: commas, periods and similar marks are replaced by spaces. None at the end: periods, question marks and exclamation marks at the end of a sentence are left out. Punctuation comes from the recognition provider; when it gives none, only Full adds a period at the end",
+            "ko": "스마트: 문장 끝의 마침표를 표시하지 않고 나머지 문장 부호는 유지합니다. 모두 표시: 문장 끝에 문장 부호가 없으면 마침표를 붙입니다. 공백으로 대체: 쉼표, 마침표 등을 공백으로 바꿉니다. 문장 끝 생략: 문장 끝의 마침표, 물음표, 느낌표를 표시하지 않습니다. 문장 부호는 인식 서비스가 제공합니다. 인식 서비스가 문장 부호를 제공하지 않으면 '모두 표시'만 문장 끝에 마침표를 붙입니다"
+          },
+          "default": "smart"
+        }
       }
     }
   }

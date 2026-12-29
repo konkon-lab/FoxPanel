@@ -4,9 +4,10 @@ import type { Caller, KeyboardCalls, KeyboardState, OscArg, RecognizerCalls, Rec
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
 import asrPlugin from '../components/asr/src/main.ts';
-import { readState, Results, type Now, type Step } from '../components/asr/src/results.ts';
+import { MODES, shape } from '../components/asr/src/punctuation.ts';
+import { readState, Results, textBefore, type Now, type Step } from '../components/asr/src/results.ts';
 import { shapeOf } from '../src/shared/manifest.ts';
-import { configOf, manifestOf } from './component-config.ts';
+import { configOf, manifestOf, optionsOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { ServedRelay } from './served-relay.ts';
@@ -25,7 +26,9 @@ test('语音输入的清单：选用识别服务为一个 provider 设置项，�
   const m = manifestOf('components/asr');
   const def = m.settings.find(d => d.key === 'provider');
   assert.deepEqual([def?.type, def?.type === 'provider' && def.service], ['provider', 'recognizer']);
-  assert.deepEqual(m.settings.map(d => d.key), ['provider', 'micDevice', 'followMute', 'autoSend']);
+  assert.deepEqual(m.settings.map(d => d.key), ['provider', 'micDevice', 'followMute', 'autoSend', 'punctuation']);
+  assert.deepEqual(optionsOf('components/asr', 'punctuation'), [...MODES]);
+  assert.equal(configOf('components/asr')['punctuation'],'smart');
   const followMute = m.settings.find(d => d.key === 'followMute');
   const autoSend = m.settings.find(d => d.key === 'autoSend');
   assert.deepEqual([followMute?.type, followMute?.type === 'toggle' && followMute.default], ['toggle', true]);
@@ -37,7 +40,7 @@ test('语音输入的清单：选用识别服务为一个 provider 设置项，�
 // ---------- 选用的识别服务的状态处理 ----------
 
 // 处于语音输入、当前为第 7 次、仅采用第 5 次及以后的结果
-const LIVE: Now = { session: 7, floor: 5, on: true, autoSend: false };
+const LIVE: Now = { session: 7, floor: 5, on: true, autoSend: false, mode: 'smart', before: null };
 const dictated = (text: string): Step => ({ kind: 'dictated', text, final: false });
 const insert = (text: string): Step => ({ kind: 'insert', text });
 // 当前识别的整句：仅此一步
@@ -69,7 +72,7 @@ test('识别服务的状态收窄：六个字段均合规才有效；三个数�
 test('状态中的结果：当前识别且处于语音输入时，半句和整句均交给键盘，整句标为说完，文字去除首尾空白；空半句照常发送，空整句视为无结果', () => {
   const r = seen();
   assert.deepEqual(r.read(st(1, 7, ' 你 ', false), LIVE), [dictated('你')]);
-  assert.deepEqual(r.read(st(2, 7, '你好。\n', true), LIVE), spoken('你好。'));
+  assert.deepEqual(r.read(st(2, 7, '你好？\n', true), LIVE), spoken('你好？'));
   assert.deepEqual(r.read(st(3, 7, '  ', false), LIVE), [dictated('')]);
   assert.deepEqual(r.read(st(4, 7, '', false), LIVE), [dictated('')]);
   assert.deepEqual(r.read(st(5, 7, ' \n ', true), LIVE), []);
@@ -108,13 +111,72 @@ test('状态中的结果：说完自动发送——采用的非空整句之后�
   const auto = { ...LIVE, autoSend: true };
   const r = seen();
   assert.deepEqual(r.read(st(1, 7, '半句', false), auto), [dictated('半句')]);
-  assert.deepEqual(r.read(st(2, 7, '一句。', true), auto), [...spoken('一句。'), { kind: 'send' }]);
+  assert.deepEqual(r.read(st(2, 7, '一句。', true), auto), [...spoken('一句'), { kind: 'send' }]);
   assert.deepEqual(r.read(st(3, 7, '  ', true), auto), []);
   assert.deepEqual(r.read(st(4, 7, '', false), auto), [dictated('')]);
   assert.deepEqual(r.read(st(5, 6, '停下之后才出的', true), auto), [insert('停下之后才出的'), { kind: 'send' }]);
   assert.deepEqual(r.read(st(6, 6, '停下之后的半句', false), auto), []);
   assert.deepEqual(r.read(st(7, 4, 'floor 以下的', true), auto), []);
   assert.deepEqual(r.read(st(8, 7, '停下之后', true), { ...auto, on: false }), [...spoken('停下之后'), { kind: 'send' }]);
+});
+
+test('标点方式：智能只移除句末单个句号；完整只给说完且句末没有标点的一句补句号；空格代替断句的标点、数字和单词里的保留；不显示句末标点移除句末连续的标点', () => {
+  const all = (text: string, final = true): string[] => MODES.map(mode => shape(text, mode, final).text);
+  //                                              smart             full              space           bare
+  assert.deepEqual(all('今天好累，明天再说。'), ['今天好累，明天再说', '今天好累，明天再说。', '今天好累 明天再说', '今天好累，明天再说']);
+  assert.deepEqual(all('今天好累。明天再说'), ['今天好累。明天再说', '今天好累。明天再说。', '今天好累 明天再说', '今天好累。明天再说']);
+  assert.deepEqual(all('真的吗？！'), ['真的吗？！', '真的吗？！', '真的吗', '真的吗']);
+  assert.deepEqual(all('等等...'), ['等等...', '等等...', '等等', '等等']);
+  assert.deepEqual(all('Hello, world.'), ['Hello, world', 'Hello, world.', 'Hello world', 'Hello, world']);
+  assert.deepEqual(all('Hello world'), ['Hello world', 'Hello world.', 'Hello world', 'Hello world']);
+  assert.deepEqual(all('3.5 米，10:30 到。'), ['3.5 米，10:30 到', '3.5 米，10:30 到。', '3.5 米 10:30 到', '3.5 米，10:30 到']);
+  assert.deepEqual(all('안녕하세요'), ['안녕하세요', '안녕하세요.', '안녕하세요', '안녕하세요']);
+  assert.deepEqual(all('。'), ['', '。', '', '']);
+  assert.deepEqual(all(''), ['', '', '', '']);
+  // 没说完的半句不补句号，其余相同
+  assert.deepEqual(all('你好，世界', false), ['你好，世界', '你好，世界', '你好 世界', '你好，世界']);
+  // 句末被移除的部分
+  assert.deepEqual(MODES.map(mode => shape('好吗？', mode, true).cut), ['', '', ' ', '？']);
+  assert.deepEqual(MODES.map(mode => shape('好。', mode, true).cut), ['。', '', ' ', '。']);
+  assert.deepEqual(MODES.map(mode => shape('好', mode, true).cut), ['', '', '', '']);
+});
+
+test('键盘状态里光标之前的文字：不合约定、有选区或有输入中的内容时为 null', () => {
+  const state = { text: '你好世界', caret: 2, selStart: 2, selEnd: 2, composition: '' };
+  assert.equal(textBefore(state), '你好');
+  for (const raw of [null, undefined, 'x', {}, { dictating: true }, { ...state, text: 5 }, { ...state, caret: -1 }, { ...state, selEnd: 4 }, { ...state, composition: 'ni' }]) {
+    assert.equal(textBefore(raw), null, JSON.stringify(raw));
+  }
+});
+
+test('状态中的结果：句末被移除的标点仅在输入框仍以该句结尾时补在下一句之前；自动发送、识别服务不可用之后不补；空半句不补', () => {
+  const at = (before: string | null, more: Partial<Now> = {}): Now => ({ ...LIVE, before, ...more });
+  const r = seen();
+  assert.deepEqual(r.read(st(1, 7, '第一句。', true), at('')), spoken('第一句'));
+  assert.deepEqual(r.read(st(2, 7, '', false), at('第一句')), [dictated('')]);
+  assert.deepEqual(r.read(st(3, 7, '第二', false), at('第一句')), [dictated('。第二')]);
+  assert.deepEqual(r.read(st(4, 7, '第二', false), at(null)), [dictated('第二')]);
+  assert.deepEqual(r.read(st(5, 7, '第二句', true), at('前面第一句')), spoken('。第二句'));
+  // 第二句没有移除标点：之后不补
+  assert.deepEqual(r.read(st(6, 7, '第三句。', true), at('前面第一句。第二句')), spoken('第三句'));
+  assert.deepEqual(r.read(st(7, 6, '更早的一句', true), at('第三句')), [insert('。更早的一句')]);
+
+  // 自动发送：每句各自发送，不补
+  const auto = seen();
+  assert.deepEqual(auto.read(st(1, 7, '第一句。', true), at('', { autoSend: true })), [...spoken('第一句'), { kind: 'send' }]);
+  assert.deepEqual(auto.read(st(2, 7, '第二句。', true), at('第一句', { autoSend: true })), [...spoken('第二句'), { kind: 'send' }]);
+
+  // 识别服务不可用之后不补
+  const gone = seen();
+  assert.deepEqual(gone.read(st(1, 7, '第一句。', true), at('')), spoken('第一句'));
+  gone.read(null, at('第一句'));
+  gone.read(EMPTY, at('第一句'));
+  assert.deepEqual(gone.read(st(1, 7, '第二句', true), at('第一句')), spoken('第二句'));
+
+  // 不显示句末标点：问号同样补回
+  const bare = seen();
+  assert.deepEqual(bare.read(st(1, 7, '好吗？', true), at('', { mode: 'bare' })), spoken('好吗'));
+  assert.deepEqual(bare.read(st(2, 7, '好。', true), at('好吗', { mode: 'bare' })), spoken('？好'));
 });
 
 test('状态中的结果：首次读取的状态仅记录序号，不采用其结果；重复序号不采用', () => {
@@ -221,7 +283,7 @@ async function mount(t: TestContext, config: Record<string, unknown> = {}, first
     logs: [] as string[],
     tells: [] as unknown[][],
     publish: (state: unknown): void => set('b.asr', state),
-    keyboard: (state: { dictating: boolean } | null): void => kb.set('yanuo.ime', state),
+    keyboard: (state: Partial<KeyboardState> | null): void => kb.set('yanuo.ime', state),
     activate: (on: boolean): void => relay.activate('dictation', on),
     call: (caller: Caller, method: string): Promise<unknown> => relay.call('dictation', caller, method),
     start: (): void => { void m.call(CALLER, 'start'); },
@@ -428,7 +490,7 @@ test('语音输入：当前识别的半句和整句以 dictated 交给键盘；�
   asr.publish(st(2, FIRST, '你好。', true));
   asr.publish(st(3, FIRST, '  ', false));
   asr.publish(st(4, FIRST, ' ', true));
-  assert.deepEqual(asr.tells, [['dictated', '你', false], said('你好。'), ['dictated', '', false]]);
+  assert.deepEqual(asr.tells, [['dictated', '你', false], said('你好'), ['dictated', '', false]]);
 
   asr.stop();
   asr.tells.length = 0;
@@ -459,14 +521,47 @@ test('语音输入：说完自动发送——每采用一句非空整句后随�
   asr.publish(st(4, FIRST, '半句', false));
   asr.publish(st(5, FIRST, '停下之后的一句', true));
   asr.publish(st(6, FIRST, '', true));
-  assert.deepEqual(asr.tells, [['dictated', '半句', false], said('一句。'), send, said('停下之后的一句'), send]);
+  assert.deepEqual(asr.tells, [['dictated', '半句', false], said('一句'), send, said('停下之后的一句'), send]);
 
   const plain = await ready(t);
   plain.start();
   plain.publish(st(1, FIRST, '一句。', true));
   plain.stop();
   plain.publish(st(2, FIRST, '又一句', true));
-  assert.deepEqual(plain.tells, [said('一句。'), said('又一句')]);
+  assert.deepEqual(plain.tells, [said('一句'), said('又一句')]);
+});
+
+// 输入框里只有 text、光标在末尾、不在输入中的键盘状态
+const box = (text: string, dictating = true) => ({ dictating, text, caret: text.length, selStart: text.length, selEnd: text.length, composition: '' });
+
+test('语音输入：标点方式取自设置；输入框仍以上一句结尾时，上一句句末被移除的标点补在下一句和它的半句之前，输入框变化后不补', async t => {
+  const asr = await ready(t);
+  asr.start();
+  asr.publish(st(1, FIRST, '今天好累。', true));
+  asr.keyboard(box('今天好累'));
+  asr.publish(st(2, FIRST, '明天', false));
+  asr.publish(st(3, FIRST, '明天再说。', true));
+  asr.keyboard(box('今天好累。明天再说'));
+  asr.publish(st(4, FIRST, '真的吗？', true));
+  // 输入框已被修改
+  asr.keyboard(box('别的'));
+  asr.publish(st(5, FIRST, '好。', true));
+  assert.deepEqual(asr.tells, [said('今天好累'), ['dictated', '。明天', false], said('。明天再说'), said('。真的吗？'), said('好')]);
+
+  const spaced = await ready(t, { punctuation: 'space' });
+  spaced.start();
+  spaced.publish(st(1, FIRST, '你好，世界。', true));
+  spaced.keyboard(box('你好 世界'));
+  spaced.publish(st(2, FIRST, '再见', true));
+  assert.deepEqual(spaced.tells, [said('你好 世界'), said(' 再见')]);
+
+  const full = await ready(t, { punctuation: 'full' });
+  full.start();
+  full.publish(st(1, FIRST, '你好', false));
+  full.publish(st(2, FIRST, '你好', true));
+  assert.deepEqual(full.tells, [['dictated', '你好', false], said('你好。')]);
+
+  await assert.rejects(mount(t, { punctuation: 'none' }), /setting "punctuation"/);
 });
 
 test('语音输入：加载时所选识别服务已有的结果不采用；重复序号不采用；不符合约定的状态予以忽略；序号跳增、减小各记录一条警告', async t => {

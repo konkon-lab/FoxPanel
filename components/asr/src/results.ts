@@ -3,6 +3,7 @@
 
 import type { RecognizerState } from '@konkon-lab/foxpanel-sdk';
 import { isCount, isObject } from '../../_shared/util.ts';
+import { shape, type Mode } from './punctuation.ts';
 
 // 读取状态时语音输入组件的当前情况
 export interface Now {
@@ -10,6 +11,16 @@ export interface Now {
   floor: number;       // 仅采用编号不小于该值的结果
   on: boolean;         // 在语音输入
   autoSend: boolean;   // 说完自动发送
+  mode: Mode;          // 标点方式
+  before: string | null;   // 输入框光标之前的文字；键盘没有状态、有选区或有输入中的内容时为 null
+}
+
+// 键盘状态里输入框光标之前的文字；状态不合约定、有选区或有输入中的内容时为 null
+export function textBefore(raw: unknown): string | null {
+  if (!isObject(raw)) return null;
+  const { text, caret, selStart, selEnd, composition } = raw;
+  if (typeof text !== 'string' || !isCount(caret) || selStart !== selEnd || composition !== '') return null;
+  return text.slice(0, caret);
 }
 
 // 读完一份状态要做的事，按先后做
@@ -34,12 +45,15 @@ export class Results {
   private first = true;     // 下一份状态是本次登记后的首份状态：仅记录序号，不采用其结果
   private skipped = false;  // 序号跳了不止 1 的警告记过了
   private back = false;     // 序号变小的警告记过了
+  // 最近插入的一句和它句末被移除的标点；该句没有移除标点或已发送时为 null
+  private last: { text: string; cut: string } | null = null;
 
   // raw = 所选识别服务的状态；不可用时为 null
   read(raw: unknown, now: Now): Step[] {
     if (raw === null || raw === undefined) {
       this.seq = 0;
       this.first = true;
+      this.last = null;
       return [];
     }
     const state = readState(raw);
@@ -54,7 +68,7 @@ export class Results {
         steps.push({ kind: 'warn', text: `results skipped: seq ${this.seq} -> ${state.seq}` });
       }
       this.seq = state.seq;
-      steps.push(...use(state, now));
+      steps.push(...this.use(state, now));
     } else if (state.seq < this.seq && !this.back) {
       this.back = true;
       steps.push({ kind: 'warn', text: `seq went back: ${this.seq} -> ${state.seq}` });
@@ -62,17 +76,20 @@ export class Results {
     if (now.on && state.failed === now.session) steps.push({ kind: 'failed' });
     return steps;
   }
-}
 
-// 一条没用过的结果要做的事：编号在 floor 和当前这一次之间的才用。没说完的只在是当前这一次并且在语音输入时交给键盘显示；
-// 说完的非空一句，当前这一次的(含已停止的)以 dictated 交给键盘，更早的以 insert 插入，新一次识别正在显示的半句保持不变；启用自动发送时随后发送
-function use(state: RecognizerState, now: Now): Step[] {
-  if (state.session < now.floor || state.session > now.session) return [];
-  const text = state.text.trim();
-  const current = state.session === now.session;
-  if (!state.final) return now.on && current ? [{ kind: 'dictated', text, final: false }] : [];
-  if (!text) return [];
-  const steps: Step[] = [current ? { kind: 'dictated', text, final: true } : { kind: 'insert', text }];
-  if (now.autoSend) steps.push({ kind: 'send' });
-  return steps;
+  // 一条没用过的结果要做的事：编号在 floor 和当前这一次之间的才用，文字按标点方式处理。没说完的只在是当前这一次并且在语音输入时交给键盘显示；
+  // 说完的非空一句，当前这一次的(含已停止的)以 dictated 交给键盘，更早的以 insert 插入，新一次识别正在显示的半句保持不变；启用自动发送时随后发送。
+  // 输入框光标之前仍以最近插入的一句结尾时，该句句末被移除的标点补在这一句之前
+  private use(state: RecognizerState, now: Now): Step[] {
+    if (state.session < now.floor || state.session > now.session) return [];
+    const { text, cut } = shape(state.text.trim(), now.mode, state.final);
+    const lead = text && this.last && now.before?.endsWith(this.last.text) ? this.last.cut : '';
+    const current = state.session === now.session;
+    if (!state.final) return now.on && current ? [{ kind: 'dictated', text: lead + text, final: false }] : [];
+    if (!text) return [];
+    const steps: Step[] = [current ? { kind: 'dictated', text: lead + text, final: true } : { kind: 'insert', text: lead + text }];
+    if (now.autoSend) steps.push({ kind: 'send' });
+    this.last = cut && !now.autoSend ? { text, cut } : null;
+    return steps;
+  }
 }
