@@ -37,22 +37,30 @@ test('发送目标：登记成 output，状态里是它能做的事；收到的�
 
 test('语音输入：登记成 dictation 并发布状态；开始、停止交给实现；登记转为待命时调用 standby，生效时不变', async t => {
   const got: string[] = [];
-  const r = await loadServing(t, ctx => serveDictation(ctx, { start: () => { got.push('start'); }, stop: () => { got.push('stop'); }, standby: () => { got.push('standby'); } }));
-  assert.deepEqual([r.open, r.published], [['dictation'], [['dictation', {}]]]);
+  const r = await loadServing(t, ctx => serveDictation(ctx, {
+    waits: true, start: hold => { got.push(hold ? 'start hold' : 'start'); }, stop: () => { got.push('stop'); }, standby: () => { got.push('standby'); },
+  }));
+  assert.deepEqual([r.open, r.published], [['dictation'], [['dictation', { waits: true, level: null, ending: null }]]]);
   r.activate('dictation');
-  await r.call('dictation', CALLER, 'start');
+  await r.call('dictation', CALLER, 'start', false);
   await r.call('dictation', CALLER, 'stop');
-  assert.deepEqual(got, ['start', 'stop']);
+  // 是否按住开始：只有 true 算，没给和别的值均不算
+  await r.call('dictation', CALLER, 'start', true);
+  await r.call('dictation', CALLER, 'start');
+  await r.call('dictation', CALLER, 'start', 'yes');
+  assert.deepEqual(got, ['start', 'stop', 'start hold', 'start', 'start']);
+  got.length = 0;
   r.activate('dictation', false);
-  assert.deepEqual(got, ['start', 'stop', 'standby']);
+  assert.deepEqual(got, ['standby']);
   r.activate('dictation');
   r.activate('dictation', false);
-  assert.deepEqual(got, ['start', 'stop', 'standby', 'standby']);
+  assert.deepEqual(got, ['standby', 'standby']);
 });
 
 test('语音输入：实现为带状态的对象时，开始、停止、转为待命均以该对象为 this 调用', async t => {
   const dictation = {
     log: [] as string[],
+    waits: false,
     start(): void { this.log.push('start'); },
     stop(): void { this.log.push('stop'); },
     standby(): void { this.log.push('standby'); },
@@ -107,7 +115,7 @@ test('四个接口的提供侧仅接受主进程组件的调用：页面发出�
   const note = (what: string) => (): void => { got.push(what); };
   const r = await loadServing(t, ctx => {
     serveOutput(ctx, { send: note('send'), typing: note('typing'), clear: note('clear') });
-    serveDictation(ctx, { start: note('start'), stop: note('stop'), standby: note('standby') });
+    serveDictation(ctx, { waits: false, start: note('start'), stop: note('stop'), standby: note('standby') });
     serveTranslation(ctx, text => { got.push('translate'); return text; });
     serveSynthesizer(ctx, () => { got.push('synthesize'); return Promise.resolve({ audio: new Uint8Array(1), mime: 'audio/wav' }); });
   });

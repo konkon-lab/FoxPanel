@@ -8,6 +8,7 @@ import { EMPTY_KEYBOARD } from './empty.ts';
 import { NO_MORE } from './engine.ts';
 import { readSlice } from './external.ts';
 import { statusNotice } from './veil.ts';
+import { readVoice } from './voice.ts';
 
 export default {
   name: 'yanuo.ime',
@@ -30,10 +31,18 @@ export default {
       ctx.emit('kb/change', state);
     }));
 
+    // 语音输入的音量和自动结束的倒计时：生效的语音输入提供方发布的状态里的两项，是别的组件给的，收窄后才用
+    const dictation = ctx.relay.use('dictation');
+    const voice = reactive<KbService['voice']>({ level: null, ending: null });
+    const hear = (): void => { Object.assign(voice, readVoice(dictation.state)); };
+    hear();
+    ctx.effect(() => dictation.watch(hear));
+
     const kb: KbService = {
       get state() { return state; },
       get pack() { return state.pack; },
       get mode() { return state.mode; },
+      get voice() { return voice; },
       // 提交给宿主后即返回，不等待输入法处理完成；同一页面发出的操作按顺序送达
       act: a => remote.tell('act', a),
       candidateSlice: async (after, limit = MAX_SLICE) => readSlice(await remote.call('candidateSlice', after, limit), after) ?? NO_MORE,

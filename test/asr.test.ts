@@ -351,7 +351,7 @@ test('语音输入：选用的识别服务生效且可用时才登记为语音�
   t.mock.timers.tick(SETTLE_MS);
   assert.deepEqual(asr.logs, ['warn b.asr is not running']);
   asr.publish(EMPTY);
-  assert.deepEqual([asr.relay.open, asr.relay.published, asr.relay.closed], [['dictation'], [['dictation', {}]], 0]);
+  assert.deepEqual([asr.relay.open, asr.relay.published, asr.relay.closed], [['dictation'], [['dictation', { waits: false, level: null, ending: null }]], 0]);
   // 所选识别服务重复发布时不重新登记；其退出时撤销登记，恢复后重新登记
   asr.publish(st(1, 5, 'x', true));
   asr.publish(st(2, 5, 'y', true));

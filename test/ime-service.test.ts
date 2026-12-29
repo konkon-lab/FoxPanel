@@ -7,7 +7,7 @@ import type { IdleKeyNotice, ImePack, KeyboardEngineResult, KeyboardSettings, Ke
 import type { ImePort } from '../components/ime/src/client.ts';
 import { parseIme } from '../components/ime/src/imepack.ts';
 import type { EngineRemote } from '../components/ime/src/engine-external.ts';
-import { KeyboardService } from '../components/ime/src/keyboard.ts';
+import { KeyboardService, SETTLE_MS } from '../components/ime/src/keyboard.ts';
 import type { ImeReply, ImeRequest, ImeResult } from '../components/ime/src/protocol.ts';
 import { normalizeKeyboard } from '../components/ime/src/settings.ts';
 import { until } from './wait.ts';
@@ -209,7 +209,8 @@ class Rig {
   readonly sent: { payload: OutputPayload; live: boolean }[] = [];
   readonly logs: string[] = [];
   readonly clipboard = { text: '', delayMs: 0, broken: false };
-  readonly dictation = { can: true, on: false, told: [] as boolean[] };   // told = 发给语音输入的提供方的开和关，按先后
+  // told = 发给语音输入的提供方的开和关，按先后；held = 各次开始是否由按住按键开始；waits = 提供方会告知结果到齐
+  readonly dictation = { can: true, on: false, waits: false, told: [] as boolean[], held: [] as boolean[] };
   live = false;                // 有收实时内容的输出
   outputs: KeyboardState['outputs'] = [];   // 已安装的发送目标
   readonly switched: [string, boolean][] = [];   // 开关过的组件
@@ -232,11 +233,13 @@ class Rig {
       setOutput: (id, on) => { this.switched.push([id, on]); },
       outputs: () => this.outputs,
       translate: text => Promise.resolve(text),
-      dictate: on => {
+      dictate: (on, hold) => {
         this.dictation.on = on;
         this.dictation.told.push(on);
+        if (on) this.dictation.held.push(hold);
       },
       canDictate: () => this.dictation.can,
+      dictationWaits: () => this.dictation.waits,
       clipboard: {
         read: async () => {
           if (this.clipboard.delayMs) await new Promise(resolve => setTimeout(resolve, this.clipboard.delayMs));
@@ -1099,6 +1102,82 @@ test('语音输入：说完的一句清除半句，未完成的输入上屏后�
   r.kb.dictated('迟到的一句', true);
   await r.settle();
   assert.deepEqual([r.last.text, r.last.dictation, r.last.dictating], ['[ni]你好。迟到的一句', '', false]);
+  await r.kb.stop();
+});
+
+test('语音输入的一次：按钮和按住各自开始，按住的松开才结束、按钮开始的不受松开影响；说完的文字记进这一次；提供方不告知结果到齐时停止即结束', async () => {
+  const r = await ready('en');
+  assert.deepEqual([r.last.dictationRun], [null]);
+  // 松开时没有按住开始的语音输入：不处理
+  await r.kb.act({ kind: 'dictateHold', on: false });
+  assert.deepEqual(r.dictation.told, []);
+  await r.kb.act({ kind: 'dictateHold', on: true });
+  assert.deepEqual([r.last.dictating, r.last.dictationRun, r.dictation.held], [true, { hold: true, said: '', waiting: false }, [true]]);
+  // 再按一次不重新开始
+  await r.kb.act({ kind: 'dictateHold', on: true });
+  assert.deepEqual(r.dictation.told, [true]);
+  r.kb.dictated('one', true);
+  r.kb.dictated(' two', true);
+  r.kb.dictated('thr', false);
+  await r.settle();
+  assert.deepEqual([r.last.dictationRun?.said, r.last.text, r.last.dictation], ['one two', 'one two', 'thr']);
+  await r.kb.act({ kind: 'dictateHold', on: false });
+  assert.deepEqual([r.last.dictating, r.last.dictationRun, r.last.dictation, r.dictation.told], [false, null, '', [true, false]]);
+
+  // 按钮开始的：松开按键不结束，按钮再按一次才结束
+  await r.kb.act({ kind: 'dictate' });
+  await r.kb.act({ kind: 'dictateHold', on: false });
+  assert.deepEqual([r.last.dictating, r.last.dictationRun, r.dictation.held], [true, { hold: false, said: '', waiting: false }, [true, false]]);
+  await r.kb.act({ kind: 'dictate' });
+  assert.deepEqual([r.last.dictating, r.last.dictationRun], [false, null]);
+
+  // 语音输入不可用时不开始
+  r.dictation.can = false;
+  await r.kb.act({ kind: 'dictateHold', on: true });
+  assert.deepEqual([r.last.dictating, r.last.dictationRun], [false, null]);
+  await r.kb.stop();
+});
+
+test('语音输入的一次：提供方会告知结果到齐时，停止后保留为等待结果，期间到达的整句记进这一次，结果到齐后结束；在别处停止的同样等待；超过时限时结束并记警告', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = await ready('en');
+  r.dictation.waits = true;
+  await r.kb.act({ kind: 'dictate' });
+  await r.kb.act({ kind: 'dictate' });
+  assert.deepEqual([r.last.dictating, r.last.dictationRun], [false, { hold: false, said: '', waiting: true }]);
+  // 没在等待时的告知不处理
+  r.kb.dictated('late', true);
+  await r.settle();
+  assert.deepEqual([r.last.dictationRun?.said, r.last.text], ['late', 'late']);
+  r.kb.dictationSettled();
+  r.kb.dictationSettled();
+  await r.settle();
+  assert.deepEqual([r.last.dictationRun], [null]);
+
+  // 在别处停止(自动结束、麦克风无法打开)
+  await r.kb.act({ kind: 'dictate' });
+  r.kb.dictationEnded();
+  await r.settle();
+  assert.deepEqual([r.last.dictating, r.last.dictationRun?.waiting, r.dictation.told], [false, true, [true, false, true]]);
+  // 等待期间再次开始：换成新的一次，前一次的时限不再起作用
+  await r.kb.act({ kind: 'dictate' });
+  t.mock.timers.tick(SETTLE_MS);
+  await r.settle();
+  assert.deepEqual([r.last.dictating, r.last.dictationRun], [true, { hold: false, said: '', waiting: false }]);
+
+  await r.kb.act({ kind: 'dictate' });
+  t.mock.timers.tick(SETTLE_MS - 1);
+  await r.settle();
+  assert.equal(r.last.dictationRun?.waiting, true);
+  t.mock.timers.tick(1);
+  await r.settle();
+  assert.deepEqual([r.last.dictationRun, r.logs.at(-1)], [null, 'recognition results did not arrive within 60s']);
+
+  // 提供方不再可用：正在进行的和等待结果的均结束
+  await r.kb.act({ kind: 'dictate' });
+  r.kb.dictationLost();
+  await r.settle();
+  assert.deepEqual([r.last.dictating, r.last.dictationRun], [false, null]);
   await r.kb.stop();
 });
 

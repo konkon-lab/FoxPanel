@@ -10,10 +10,11 @@ export interface KeyboardEntry {
   act(a: KeyboardAction): Promise<void>;
   dictated(text: string, final: boolean): void;
   dictationEnded(): void;
+  dictationSettled(): void;
 }
 
 // dictation = 生效的语音输入提供方的组件 id(没有时为 null)。格式错误的操作和文字予以忽略，续取候选的参数无效时返回失败；
-// 识别结果和语音输入结束仅接受该提供方发送的，忽略页面和其他组件发送的
+// 识别结果、语音输入结束和结果到齐仅接受该提供方发送的，忽略页面和其他组件发送的
 export function keyboardCalls(kb: KeyboardEntry, dictation: () => string | null): Served<KeyboardCalls> {
   const fromInput = (caller: Caller): boolean => caller.where === 'process' && caller.component === dictation();
   return {
@@ -32,6 +33,9 @@ export function keyboardCalls(kb: KeyboardEntry, dictation: () => string | null)
     },
     dictationEnded(caller) {
       if (fromInput(caller)) kb.dictationEnded();
+    },
+    dictationSettled(caller) {
+      if (fromInput(caller)) kb.dictationSettled();
     },
   };
 }

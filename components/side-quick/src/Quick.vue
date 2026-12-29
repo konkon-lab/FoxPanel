@@ -1,4 +1,4 @@
-<!-- 快捷设置：四个开关、发送到(已安装的发送目标，点击切换其组件的开关)、清除聊天气泡 -->
+<!-- 快捷设置：五个开关、发送到(已安装的发送目标，点击切换其组件的开关)、清除聊天气泡 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { KeyboardSettings } from '@konkon-lab/foxpanel-sdk';
@@ -6,9 +6,9 @@ import { useCtx, useWords } from '../../_shared/vue.ts';
 import { TEXT } from './words.ts';
 import KbIcon, { type IconName } from '../../_shared/Icon.vue';
 
-type Flag = 'showTyping' | 'autoSend' | 'pinMessage' | 'predict';
-const FLAGS: readonly Flag[] = ['showTyping', 'autoSend', 'pinMessage', 'predict'];
-const FLAG_ICONS: Readonly<Record<Flag, IconName>> = { showTyping: 'typing', autoSend: 'bolt', pinMessage: 'pin', predict: 'link' };
+type Flag = 'showTyping' | 'autoSend' | 'pinMessage' | 'predict' | 'holdToDictate';
+const FLAGS: readonly Flag[] = ['showTyping', 'autoSend', 'pinMessage', 'predict', 'holdToDictate'];
+const FLAG_ICONS: Readonly<Record<Flag, IconName>> = { showTyping: 'typing', autoSend: 'bolt', pinMessage: 'pin', predict: 'link', holdToDictate: 'mic' };
 
 const ctx = useCtx();
 const t = useWords(TEXT);

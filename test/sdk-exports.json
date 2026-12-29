@@ -23,6 +23,8 @@
     "Diagnostic",
     "DiagnosticsService",
     "DictationCalls",
+    "DictationEnding",
+    "DictationRun",
     "DictationState",
     "DisplayOptions",
     "ExternalDef",

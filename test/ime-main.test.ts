@@ -80,7 +80,9 @@ class Host {
       this.done.push(typeof p === 'object' ? `send ${component} ${p.text}|${p.spoken}|${p.notify}` : `${method} ${component}${p === undefined ? '' : ` ${p}`}`);
     },
   });
-  private readonly dictationRemote = fakeRemote<DictationState, DictationCalls>({ tell: method => { this.done.push(`dictation ${method}`); } });
+  private readonly dictationRemote = fakeRemote<DictationState, DictationCalls>({
+    tell: (method, hold?) => { this.done.push(`dictation ${method}${hold ? ' hold' : ''}`); },
+  });
   private readonly translationRemote = fakeRemote<TranslationState, TranslationCalls>({ call: (_method, text) => this.translate(text) });
   private readonly engineRemote = fakeRemote<KeyboardEngineState, KeyboardEngineCalls>({ call: () => this.engineReply });
   private calls: Served<KeyboardCalls> | null = null;
@@ -197,9 +199,9 @@ class Host {
     await settle();
   }
 
-  // 宿主发来远程服务 dictation 的状态和生效的提供方：provider = 它的组件 id(null = 没有)，published = 它发布过状态
-  async dictation(provider: string | null, published = true): Promise<void> {
-    this.dictationRemote.set(provider, provider !== null && published ? {} : null);
+  // 宿主发来远程服务 dictation 的状态和生效的提供方：provider = 它的组件 id(null = 没有)，published = 它发布过状态，state 是状态里与默认不同的项
+  async dictation(provider: string | null, published = true, state: Partial<DictationState> = {}): Promise<void> {
+    this.dictationRemote.set(provider, provider !== null && published ? { waits: false, level: null, ending: null, ...state } : null);
     await settle();
   }
 
@@ -901,6 +903,45 @@ test('输入法组件：生效的语音输入提供方变更时才视为语音�
   await h.act({ kind: 'dictate' });
   await h.dictation('c.asr');
   assert.deepEqual([h.last.dictating, h.last.canDictate], [true, true]);
+});
+
+test('输入法组件：按住说话把 hold 交给提供方；提供方写明会告知结果到齐时，停止后保留这一次到 dictationSettled，仅接受该提供方发出的；收音期间它每帧发布的状态不推键盘状态', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  await h.start();
+  await h.info([l.en]);
+  await h.dictation('a.asr', true, { waits: true });
+  await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
+  h.done.length = 0;
+  await h.act({ kind: 'dictateHold', on: true });
+  assert.deepEqual([h.last.dictating, h.last.dictationRun], [true, { hold: true, said: '', waiting: false }]);
+
+  // 同一提供方发布音量：键盘状态不重新发布
+  const pushed = h.states.length;
+  await h.dictation('a.asr', true, { waits: true, level: 0.5 });
+  await h.dictation('a.asr', true, { waits: true, level: 0.1, ending: { left: 800, span: 1500 } });
+  assert.equal(h.states.length, pushed);
+
+  h.remote().dictated(from('a.asr'), 'one', true);
+  await settle();
+  await h.act({ kind: 'dictateHold', on: false });
+  assert.deepEqual(h.done, ['dictation start hold', 'dictation stop']);
+  assert.deepEqual([h.last.dictating, h.last.dictationRun], [false, { hold: true, said: 'one', waiting: true }]);
+  h.remote().dictationSettled(from('b.asr'));
+  h.remote().dictationSettled(PAGE);
+  await settle();
+  assert.equal(h.last.dictationRun?.waiting, true);
+  h.remote().dictated(from('a.asr'), ' two', true);
+  h.remote().dictationSettled(from('a.asr'));
+  await settle();
+  assert.deepEqual([h.last.dictationRun, h.last.text], [null, 'one two']);
+
+  // 等待结果期间提供方不再可用：这一次随即结束
+  await h.act({ kind: 'dictate' });
+  await h.act({ kind: 'dictate' });
+  assert.deepEqual(h.last.dictationRun, { hold: false, said: '', waiting: true });
+  await h.dictation(null);
+  assert.deepEqual([h.last.dictationRun, h.last.canDictate], [null, false]);
 });
 
 test('输入法组件：卸载时正在语音输入就让它的提供方停下', async t => {

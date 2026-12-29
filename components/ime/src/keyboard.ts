@@ -1,10 +1,10 @@
 // VR 键盘的输入：键盘面板发来的键位交给当前语言和模式的输入引擎(engine.ts：直接打字母、rime、内置韩文、外接输入引擎)，
 // 引擎给出的输入串和候选放进键盘状态，上屏文字插入输入框。发送、自动送出、PIN 在 outbox.ts。
-// 会改输入状态的入口(act、candidateSlice、setMode、refresh、followEngine、dictated、dictationEnded、importSogou、rime 引擎部署前后和工作线程终止后的切换)
+// 会改输入状态的入口(act、candidateSlice、setMode、refresh、followEngine、dictated、dictationEnded、dictationSettled、dictationLost、importSogou、rime 引擎部署前后和工作线程终止后的切换)
 // 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)；
 // 它们只改状态并以 touch 标明，一个操作结束时由队列发布一次。
 
-import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineUpdate, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, CandidateSlice, DictationRun, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineUpdate, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import type { ImePort } from './client.ts';
@@ -24,6 +24,8 @@ import { TextBuffer } from './text.ts';
 
 // Tab 键插入的文字
 const TAB = '    ';
+// 语音输入停止后等待结果到齐的最长时间(毫秒)，超过后这一次按结束处理
+export const SETTLE_MS = 60_000;
 
 // 导入搜狗词库的结果：count 是导入的词条数，error 是给用户看的原因
 type SogouImport = { ok: true; count: number } | { ok: false; error: string };
@@ -33,9 +35,10 @@ export interface KeyboardDeps extends Omit<OutboxDeps, 'text'> {
   clearOutputs(): void;                           // 清除各发送目标显示的内容
   setOutput(id: string, on: boolean): void;       // 启用或停用一个组件；仅以 outputs() 中的 id 调用
   outputs(): KeyboardState['outputs'];            // 装着的发送目标
-  dictate(on: boolean): void;                     // 开关语音输入
+  dictate(on: boolean, hold: boolean): void;      // 开关语音输入；hold = 这一次由按住按键开始(关闭时不看)
   clipboard: { read(): Promise<string>; write(text: string): void };
   canDictate(): boolean;                          // 语音输入可用
+  dictationWaits(): boolean;                      // 语音输入的提供方会在每次停止后告知结果到齐
   broadcast(state: KeyboardState): void;
   ime: ImePort;                                   // 输入法工作线程
   engine: EngineRemote;                           // 外接输入引擎生效的提供方
@@ -65,6 +68,8 @@ export class KeyboardService {
   private committed = false;                   // 正在执行的操作里有引擎转换出的文字上屏，或选了联想词
   private dictating = false;
   private dictation = '';
+  private speech: DictationRun | null = null;   // 这一次语音输入：从开始到结果到齐
+  private settling: ReturnType<typeof setTimeout> | undefined;   // 等待结果到齐的时限
   private heldOutside = false;                // 本次按住的退格或方向键始于输入框为空时
   private idleKey: IdleKeyNotice | null = null;   // 输入框为空时最近一次按下的退格或方向键
   private touched = false;                    // 正在执行的操作改了状态，结束时需要发布
@@ -92,7 +97,8 @@ export class KeyboardService {
 
   // 组件卸载时：若正在语音输入则通知其提供方停止，并停止计时器和工作线程；工作线程退出后返回
   stop(): Promise<void> {
-    if (this.dictating) this.deps.dictate(false);
+    if (this.dictating) this.deps.dictate(false, false);
+    clearTimeout(this.settling);
     this.outbox.stop();
     return this.rime.stop();
   }
@@ -131,7 +137,7 @@ export class KeyboardService {
       text: this.buf.text, caret: this.buf.caret, selStart: this.buf.selStart, selEnd: this.buf.selEnd,
       composition: this.composition, compositionCaret: this.compositionCaret, compositionFixed: this.readings.fixed,
       candidates: this.candidates, candidatesNext: this.candidatesNext, spellings: this.readings.options, spelling: this.readings.current,
-      predictions: this.predictions, dictating: this.dictating, dictation: this.dictation, idleKey: this.idleKey,
+      predictions: this.predictions, dictating: this.dictating, dictation: this.dictation, dictationRun: this.speech, idleKey: this.idleKey,
       canDictate: this.deps.canDictate(), outputs: this.deps.outputs(),
       settings: this.deps.settings(),
     };
@@ -336,11 +342,11 @@ export class KeyboardService {
       case 'clear': return this.clean();
       case 'hidden': return this.active.release();
       case 'send': return this.send();
-      case 'dictate':
-        this.dictating = !this.dictating && this.deps.canDictate();
-        this.deps.dictate(this.dictating);
-        this.dictation = '';
-        return this.touch();
+      case 'dictate': return this.dictating ? this.endListening(true) : this.listen(false);
+      case 'dictateHold':
+        if (a.on && !this.dictating) return this.listen(true);
+        if (!a.on && this.dictating && this.speech?.hold) return this.endListening(true);
+        return;
       case 'clearOutputs':
         this.deps.clearOutputs();
         return;
@@ -400,7 +406,40 @@ export class KeyboardService {
 
   // ---------- 语音输入 ----------
 
-  // 识别结果：没说完的一句仅在语音输入中显示；说完的一句清除显示着的半句后原样插入(只有空白的不插入)，语音输入已停止时同样插入
+  // 开始语音输入；语音输入不可用时不开始。hold = 由按住按键开始
+  private listen(hold: boolean): void {
+    if (!this.deps.canDictate()) return;
+    clearTimeout(this.settling);
+    this.dictating = true;
+    this.dictation = '';
+    this.speech = { hold, said: '', waiting: false };
+    this.deps.dictate(true, hold);
+    this.touch();
+  }
+
+  // 停止收音；tell = 通知提供方停止。提供方会告知结果到齐时，这一次保留到 dictationSettled，最多等待 SETTLE_MS
+  private endListening(tell: boolean): void {
+    if (tell) this.deps.dictate(false, false);
+    this.dictating = false;
+    this.dictation = '';
+    this.speech = this.speech && this.deps.dictationWaits() ? { ...this.speech, waiting: true } : null;
+    if (this.speech) this.settling = setTimeout(() => this.settled(`recognition results did not arrive within ${SETTLE_MS / 1000}s`), SETTLE_MS);
+    this.touch();
+  }
+
+  // 等待结果的那一次结束；warn 是超过时限时记录的警告
+  private settled(warn?: string): void {
+    this.background(() => {
+      if (!this.speech?.waiting) return;
+      clearTimeout(this.settling);
+      if (warn) this.deps.log(warn, 'warn');
+      this.speech = null;
+      this.touch();
+    });
+  }
+
+  // 识别结果：没说完的一句仅在语音输入中显示；说完的一句清除显示着的半句后原样插入(只有空白的不插入)，语音输入已停止时同样插入，
+  // 属于这一次语音输入的记进它已说完的文字
   dictated(text: string, final: boolean): void {
     this.background(() => {
       if (!final) {
@@ -410,16 +449,32 @@ export class KeyboardService {
       }
       this.dictation = '';
       this.touch();
-      if (text.trim()) return this.typeText(text);
+      if (!text.trim()) return;
+      if (this.speech) this.speech = { ...this.speech, said: this.speech.said + text };
+      return this.typeText(text);
     });
   }
 
-  // 麦克风或识别在别处停止时，语音输入随之结束
+  // 麦克风或识别在别处停止时，语音输入随之结束，这一次余下的结果照常等待
   dictationEnded(): void {
     this.background(() => {
-      if (!this.dictating) return;
+      if (this.dictating) this.endListening(false);
+    });
+  }
+
+  // 停止的那一次语音输入的结果已到齐
+  dictationSettled(): void {
+    this.settled();
+  }
+
+  // 语音输入的提供方更换或不再可用：正在进行和等待结果的语音输入均结束
+  dictationLost(): void {
+    this.background(() => {
+      if (!this.dictating && !this.speech) return;
+      clearTimeout(this.settling);
       this.dictating = false;
       this.dictation = '';
+      this.speech = null;
       this.touch();
     });
   }

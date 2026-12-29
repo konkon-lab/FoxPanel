@@ -89,7 +89,7 @@ export default {
       service: 'recognizer',
       remote: recognizer,
       provider,
-      serve: () => serveDictation(ctx, { start, stop, standby: drop }),
+      serve: () => serveDictation(ctx, { waits: false, start, stop, standby: drop }),
       stopped: drop,
     });
     recognizer.watch(look);

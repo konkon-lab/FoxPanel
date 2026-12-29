@@ -60,7 +60,8 @@ export interface KeyboardSettings {
   autoSend: boolean;            // 停笔后自动发到聊天框
   pinMessage: boolean;          // 定时重发输入框文字，使其在 VRChat 中保持显示
   predict: boolean;             // 上屏后给出联想词(当前模式写了 predict 时)
-  lang: string;                 // 选中的语言(ImePack 的 id)；空串 = 没选过，用第一个开着的；当前语言读 KeyboardState.lang
+  holdToDictate: boolean;       // 按住空格说话：按住空格开始语音输入，松开结束
+  lang: string;                // 选中的语言(ImePack 的 id)；空串 = 没选过，用第一个开着的；当前语言读 KeyboardState.lang
   modes: Record<string, string>;   // 各语言当前的模式(键是 ImePack 的 id)
 }
 
@@ -79,6 +80,13 @@ export interface CandidateSlice {
 // 当前语言和模式的输入引擎：deploying = rime 正在部署词库，完成后可用；ready = 能用；failed = rime 无法使用，切换到不用 rime 的语言或模式后仍可输入。
 // 直接打字母的模式、韩文、外接输入引擎的语言始终为 ready
 export type KeyboardStatus = 'deploying' | 'ready' | 'failed';
+
+// 一次语音输入：从开始到这一次的识别结果到齐
+export interface DictationRun {
+  hold: boolean;      // 由按住按键开始(松开结束)；否则由语音输入按钮开始
+  said: string;       // 这一次已说完、已插入输入框的文字
+  waiting: boolean;   // 已停止收音，正在等待这一次余下的识别结果
+}
 
 // 远程服务 keyboard 的状态
 export interface KeyboardState {
@@ -103,6 +111,8 @@ export interface KeyboardState {
   predictions: string[];       // 联想词：输入框光标前的文字之后常接的词；只在刚上屏、不在输入中时有，下一次操作时清除
   dictating: boolean;         // 语音输入中
   dictation: string;           // 语音输入中还没说完的一句
+  // 这一次语音输入；没有时为 null。语音输入停止后，提供方的状态写明会告知结果到齐(waits)时保留到 dictationSettled，否则随即为 null
+  dictationRun: DictationRun | null;
   idleKey: IdleKeyNotice | null;   // 输入框为空时最近一次按下的退格键或方向键；一次都没按过是 null
   canDictate: boolean;        // 语音输入可用(远程服务 dictation 有提供方)
   outputs: { id: string; name: Labels; on: boolean }[];   // 装着的发送目标(清单 provides 里有 output 的组件)，按顺序
@@ -131,6 +141,7 @@ export type KeyboardAction =
   | { kind: 'hidden' }                                // 键盘面板收起了(页面里的 kb 服务自己发)
   | { kind: 'send' }
   | { kind: 'dictate' }                               // 开 / 关语音输入
+  | { kind: 'dictateHold'; on: boolean }              // 按住说话：on = true 按下，不在语音输入时开始；false 松开，结束由按住开始的那一次
   | { kind: 'clearOutputs' }                         // 清除各发送目标上显示的内容(聊天气泡)
   | { kind: 'output'; id: string; on: boolean }      // 开关一个发送目标的组件
   | { kind: 'lang'; lang: string; mode?: string }    // 切换语言，可同时指定模式
@@ -146,6 +157,8 @@ export interface KeyboardCalls {
   // true：说完的一句，清除显示着的半句后按 insert 原样插入(只有空白的不插入)，停止语音输入之后到达的同样插入
   dictated(text: string, final: boolean): void;
   dictationEnded(): void;                         // 语音输入在别处停了；只收生效的 dictation 提供方发的
+  // 停止的那一次语音输入的识别结果已到齐(含失败、取消)；只收生效的 dictation 提供方发的。状态里 waits 为 true 的提供方每次停止后都要调
+  dictationSettled(): void;
 }
 
 // 输入框空着时在框里无事可做的键：退格和四个方向键
@@ -165,6 +178,8 @@ export interface KbService {
   readonly state: Readonly<KeyboardState>;   // 响应式(Vue reactive)，用 Vue 的组件可以直接在 computed 里读；也可以监听 kb/change
   readonly pack: ImePack;                    // 当前语言
   readonly mode: PackMode;                   // 当前语言的模式
+  // 语音输入的音量和自动结束的倒计时(生效的 dictation 提供方状态里的两项，收窄后的)；响应式，没有提供方或不合约定时两项均为 null
+  readonly voice: Readonly<Pick<DictationState, 'level' | 'ending'>>;
   act(a: KeyboardAction): void;
   candidateSlice(after: number, limit?: number): Promise<CandidateSlice>;   // 续取候选，见 KeyboardCalls
   page(dir: -1 | 1): void;                   // 候选翻页：发出 kb/page，由候选栏处理
@@ -204,14 +219,24 @@ export interface OutputCalls {
   clear(): void;                  // 清除显示的内容；状态里 clear 为 true 的才会被调
 }
 
-// 远程服务 dictation 的状态：没有内容，发布即表示语音输入可用
-export type DictationState = Record<string, never>;
+// 没有声音持续了一段时间、即将自动结束语音输入
+export interface DictationEnding {
+  left: number;   // 距自动结束还有多少毫秒
+  span: number;   // 从开始提示到自动结束共多少毫秒
+}
+
+// 远程服务 dictation 的状态：发布即表示语音输入可用。键盘面板里的部件经页面的 kb.voice 读 level 和 ending
+export interface DictationState {
+  waits: boolean;                    // true = 每次停止后，这一次的识别结果到齐时调远程服务 keyboard 的 dictationSettled
+  level: number | null;              // 收音期间麦克风此刻的音量，0–1；不在收音或取不到音量时为 null
+  ending: DictationEnding | null;    // 没有声音、即将自动结束时的倒计时；其余时候为 null
+}
 
 // 远程服务 dictation 能调的方法。识别结果通过远程服务 keyboard 的 dictated 返回；非按钮触发的停止通过 dictationEnded 通知。
 // 输入法组件关了、停了时发不出 stop：实现要订阅远程服务 keyboard，它的状态变成 null 时自己停下
 export interface DictationCalls {
-  start(): void;   // 语音输入按钮按下
-  stop(): void;    // 再按一次
+  start(hold: boolean): void;   // 开始语音输入；hold = 由按住按键开始、松开时结束，期间不应自动结束
+  stop(): void;                 // 结束语音输入：语音输入按钮再按一次，或松开按住的键
 }
 
 // 远程服务 translation 的状态：没有内容，发布即表示翻译可用

@@ -242,6 +242,7 @@ export function typed(relay: RelayService): void {
     insert: () => undefined,
     dictated: () => undefined,
     dictationEnded: () => undefined,
+    dictationSettled: () => undefined,
   });
   serving.publish(EMPTY_KEYBOARD);
   // @ts-expect-error 状态的类型不对

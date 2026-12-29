@@ -21,6 +21,7 @@ export function parseAction(raw: unknown): KeyboardAction | null {
     case 'caret': return isPosition(position) ? { kind, position } : null;
     case 'range': return isPosition(start) && isPosition(end) ? { kind, start, end } : null;
     case 'paste': case 'copy': case 'clear': case 'hidden': case 'send': case 'dictate': case 'clearOutputs': return { kind };
+    case 'dictateHold': return typeof on === 'boolean' ? { kind, on } : null;
     case 'output': return typeof id === 'string' && typeof on === 'boolean' ? { kind, id, on } : null;
     case 'lang':
       if (typeof lang !== 'string' || (mode !== undefined && typeof mode !== 'string')) return null;

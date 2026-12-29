@@ -15,9 +15,10 @@ export interface Output {
 
 // 语音输入
 export interface Dictation {
-  start(): void;      // 语音输入按钮按下
-  stop(): void;       // 再次按下；未处于语音输入时调用亦不报错
-  standby(): void;    // 该登记转为待命
+  waits: boolean;                // 每次停止后，结果到齐时调远程服务 keyboard 的 dictationSettled
+  start(hold: boolean): void;    // 开始；hold = 由按住按键开始、松开时结束
+  stop(): void;                  // 结束；未处于语音输入时调用亦不报错
+  standby(): void;               // 该登记转为待命
 }
 
 // 调用方发来的一句收窄；格式不对时为 null
@@ -41,13 +42,14 @@ export function serveOutput(ctx: MainContext, output: Output): Serving<OutputSta
   return serving;
 }
 
-// 登记成语音输入；忽略页面发起的调用。登记转为待命(不再是生效的提供者)时调用 standby
+// 登记成语音输入，发布一份不在收音的状态；忽略页面发起的调用。登记转为待命(不再是生效的提供者)时调用 standby。
+// 收音期间的音量和自动结束的倒计时由实现经返回的把手发布
 export function serveDictation(ctx: MainContext, dictation: Dictation): Serving<DictationState> {
-  const serving = ctx.relay.serve('dictation', processOnly({ start: () => dictation.start(), stop: () => dictation.stop() }, 'ignore'));
+  const serving = ctx.relay.serve('dictation', processOnly({ start: hold => dictation.start(hold === true), stop: () => dictation.stop() }, 'ignore'));
   serving.watch(on => {
     if (!on) dictation.standby();
   });
-  serving.publish({});
+  serving.publish({ waits: dictation.waits, level: null, ending: null });
   return serving;
 }
 

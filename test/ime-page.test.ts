@@ -21,6 +21,7 @@ interface Rig {
   veils: string[];                         // 弹层的开和关(「open 选项」「close」)
   selects: [string, string | null][];      // 通知面板各插槽所用的部件，按通知先后排列
   push(state: KeyboardState | null): void;
+  say(state: unknown): void;               // 远程服务 dictation 的提供方发布一份状态(null = 没有提供方)
   load(): Promise<KbService>;              // 加载页面部分，返回它提供的 kb；测试结束时卸载
   unload(): Promise<void>;                 // 卸载页面部分
 }
@@ -67,6 +68,7 @@ function rig(t: TestContext, answer?: unknown): Rig {
   return {
     relay, panel, used, called, events, failures, veils, selects,
     push: state => { for (const fn of listeners) fn('keyboard', structuredClone(state), state ? 'yanuo.ime' : null); },
+    say: state => { for (const fn of listeners) fn('dictation', structuredClone(state), state === null ? null : 'a.asr'); },
     load: async () => {
       loaded = await loadPage(t, watched, { relay, panel }, { provided: { overlay, i18n: { locale: 'zh-Hans' } } });
       return (loaded.service('kb') ?? assert.fail('页面部分没有提供 kb')) as KbService;
@@ -81,7 +83,7 @@ const EN = { ...EMPTY_KEYBOARD.pack, id: 'test.en', short: 'EN', lang: 'en', mod
 test('输入法的页面部分：订阅远程服务 keyboard 并提供 kb；状态到之前是空状态', async t => {
   const r = rig(t);
   const kb = await r.load();
-  assert.deepEqual(r.used, ['keyboard']);
+  assert.deepEqual(r.used, ['keyboard', 'dictation']);
   assert.ok(isReactive(kb.state));
   assert.deepEqual(JSON.parse(JSON.stringify(kb.state)), JSON.parse(JSON.stringify(EMPTY_KEYBOARD)));
   assert.equal(kb.state.status, 'deploying');
@@ -167,7 +169,28 @@ test('输入法的页面部分：页面已有键盘状态时，加载后直接�
   assert.equal(remote.state?.text, 'x');
   const kb = await r.load();
   assert.deepEqual([kb.state.status, kb.state.text], ['ready', 'x']);
-  assert.deepEqual(r.used, ['keyboard']);
+  assert.deepEqual(r.used, ['keyboard', 'dictation']);
+});
+
+test('输入法的页面部分：kb.voice 是语音输入提供方状态里收窄后的音量和倒计时，响应式；没有提供方或不合约定时两项均为 null', async t => {
+  const r = rig(t);
+  const kb = await r.load();
+  assert.ok(isReactive(kb.voice));
+  assert.deepEqual({ ...kb.voice }, { level: null, ending: null });
+  r.say({ waits: true, level: 0.4, ending: null });
+  assert.deepEqual({ ...kb.voice }, { level: 0.4, ending: null });
+  r.say({ waits: true, level: 3, ending: { left: 900, span: 1500 } });
+  assert.deepEqual({ ...kb.voice }, { level: 1, ending: { left: 900, span: 1500 } });
+  // 剩余时间不超过总时长；格式不对的倒计时、不是数字的音量不用
+  r.say({ level: -1, ending: { left: 2000, span: 1500 } });
+  assert.deepEqual({ ...kb.voice }, { level: 0, ending: { left: 1500, span: 1500 } });
+  for (const bad of [{ level: '0.5', ending: { left: -1, span: 1500 } }, { level: Number.NaN, ending: { left: 1, span: 0 } }, { ending: 'soon' }, {}, 'x']) {
+    r.say(bad);
+    assert.deepEqual({ ...kb.voice }, { level: null, ending: null }, JSON.stringify(bad));
+  }
+  r.say({ waits: true, level: 0.2, ending: null });
+  r.say(null);
+  assert.deepEqual({ ...kb.voice }, { level: null, ending: null });
 });
 
 test('输入法的页面部分：每次收到状态时发出 kb/change(附带 kb 的状态)，翻页时发出 kb/page', async t => {

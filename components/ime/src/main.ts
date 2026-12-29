@@ -135,8 +135,10 @@ export default {
         if (typeof translated !== 'string') throw new Error('translation returned something other than text');
         return translated;
       },
-      dictate: on => dictation.tell(on ? 'start' : 'stop'),
+      dictate: (on, hold) => (on ? dictation.tell('start', hold) : dictation.tell('stop')),
       canDictate: () => dictation.state !== null,
+      // 提供方发布的状态是别的组件给的：仅在 waits 为 true 时等待它告知结果到齐
+      dictationWaits: () => isObject(dictation.state) && dictation.state['waits'] === true,
       clipboard: ctx.app.clipboard,
       broadcast: state => serving.publish(state),
       log,
@@ -155,12 +157,17 @@ export default {
 
     // 发送目标的名单或各自的能力变化时同步更新键盘状态
     ctx.effect(() => outputs.watch(() => kb.refresh()));
-    // 生效的语音输入提供方变更或撤销时，视为正在进行的语音输入已停止；同一提供方再次发布状态不视为变更。语音输入的可用状态每次均同步更新
+    // 生效的语音输入提供方变更或不再可用时，正在进行和等待结果的语音输入均结束；同一提供方再次发布状态(收音期间每帧发布音量)不视为变更。
+    // 提供方或语音输入的可用状态变化时才更新键盘状态
     let dictationFrom = dictation.provider;
+    let dictationOn = dictation.state !== null;
     ctx.effect(() => dictation.watch(() => {
       const now = dictation.provider;
-      if (now !== dictationFrom) kb.dictationEnded();
+      const on = dictation.state !== null;
+      if (now === dictationFrom && on === dictationOn) return;
+      if (now !== dictationFrom || !on) kb.dictationLost();
       dictationFrom = now;
+      dictationOn = on;
       kb.refresh();
     }));
 
