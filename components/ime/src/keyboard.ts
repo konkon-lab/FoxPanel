@@ -400,7 +400,7 @@ export class KeyboardService {
 
   // ---------- 语音输入 ----------
 
-  // 识别结果：没说完的一句仅在语音输入中显示；说完的一句清除显示着的半句后插入，语音输入已停止时同样插入
+  // 识别结果：没说完的一句仅在语音输入中显示；说完的一句清除显示着的半句后原样插入(只有空白的不插入)，语音输入已停止时同样插入
   dictated(text: string, final: boolean): void {
     this.background(() => {
       if (!final) {
@@ -410,8 +410,7 @@ export class KeyboardService {
       }
       this.dictation = '';
       this.touch();
-      const sentence = text.trim();
-      if (sentence) return this.typeText(sentence);
+      if (text.trim()) return this.typeText(text);
     });
   }
 

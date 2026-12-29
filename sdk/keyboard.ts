@@ -143,7 +143,7 @@ export interface KeyboardCalls {
   act(a: KeyboardAction): void;                   // 按键等操作
   insert(text: string): void;                     // 输入中的内容上屏后，在光标处插入
   // 语音输入的识别结果，只收生效的 dictation 提供方发的。final = false：没说完的一句，仅在语音输入中接受，只显示在光标处(空文字清除显示着的半句)；
-  // true：说完的一句，清除显示着的半句后按 insert 插入，停止语音输入之后到达的同样插入
+  // true：说完的一句，清除显示着的半句后按 insert 原样插入(只有空白的不插入)，停止语音输入之后到达的同样插入
   dictated(text: string, final: boolean): void;
   dictationEnded(): void;                         // 语音输入在别处停了；只收生效的 dictation 提供方发的
 }

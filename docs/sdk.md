@@ -286,7 +286,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | `kb.watch(fn)` | 状态到了回调；输入法组件关了、它的进程停了时参数是 `null` |
 | `kb.tell('act', action)` | 发操作(见「操作」) |
 | `kb.tell('insert', text)` | 在光标处插入；输入中的拼写上屏后再插入 |
-| `kb.tell('dictated', text, final)` | 识别结果。`final = false` 是没说完的一句：只显示在光标处(空文字清除显示中的半句)，仅在语音输入中(状态的 `dictating` 为真)时接受。`true` 是说完的一句：清除显示中的半句，再和 `insert` 一样把输入中的拼写上屏、将去掉首尾空白的文字插入光标处，停止语音输入之后到达的同样插入；空文字只清除半句。仅接受生效的 `dictation` 提供方发的，别的组件和页面发的被丢弃 |
+| `kb.tell('dictated', text, final)` | 识别结果。`final = false` 是没说完的一句：只显示在光标处(空文字清除显示中的半句)，仅在语音输入中(状态的 `dictating` 为真)时接受。`true` 是说完的一句：清除显示中的半句，再和 `insert` 一样把输入中的拼写上屏、将文字原样插入光标处，停止语音输入之后到达的同样插入；空文字和只有空白的文字只清除半句。仅接受生效的 `dictation` 提供方发的，别的组件和页面发的被丢弃 |
 | `kb.tell('dictationEnded')` | 语音输入已由其他方停止。同样仅接受生效的 `dictation` 提供方发的 |
 | `kb.call('candidateSlice', after, limit?)` | 续取候选(等结果)：状态的 `candidatesNext` 不是 `null` 时把它当 `after` 传，回 `{ items, next }`；`limit` 不写是 200，上限 200，参数不对时调用失败 |
 

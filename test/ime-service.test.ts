@@ -1068,10 +1068,10 @@ test('语音输入：开启时未完成的语句仅显示，完成的语句插�
   await r.settle();
   assert.equal(r.last.dictation, '你');
   assert.equal(r.last.text, '');
-  r.kb.dictated(' 你好 ', true);
+  r.kb.dictated(' 你好', true);
   await r.settle();
   assert.equal(r.last.dictation, '');
-  assert.equal(r.last.text, '你好');
+  assert.equal(r.last.text, ' 你好');
   r.kb.dictationEnded();
   await r.settle();
   assert.equal(r.last.dictating, false);
